@@ -266,7 +266,7 @@ priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
 }
 
 /// Nanoseconds a search may take in one tick.
-const HASTE: u64 = 1_000_000
+const HASTE: u64 = 800_000
 
 /// Looks at up to `budget` more places. Call it once a tick until the state is no longer `.Busy`.
 fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -> Hunt needs { Body } {

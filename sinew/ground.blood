@@ -168,8 +168,8 @@ const SIDE: i32 = 16
 const CUBE: u64 = 4096
 /// Sections read in one tick.
 const READS: u32 = 4
-/// Sections that the planner may read in one tick on top of that.
-const MORE_READS: u32 = 6
+/// Sections read in one tick when the planner needs more of them.
+const MOST_READS: u32 = 6
 
 priv fn wrap(v: i32, n: i32) -> i32 { let r = v % n; if r < 0 { r + n } else { r } }
 
@@ -228,7 +228,7 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos, searching: bool = false) need
         g.again = Vec.filled(144, 0)
     }
     if dim != g.dim { g.dim = dim; for h in mut g.held { h = .None }; g.atlas.forget() }
-    g.atlas.reads = MORE_READS
+    g.atlas.reads = MOST_READS
     g.atlas.follow(at, searching)
     let home = corner(at.plus(8, 8, 8))
     g.lo = home.plus(- WIDE / 2, - TALL / 2, - WIDE / 2)
@@ -258,6 +258,7 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos, searching: bool = false) need
         let i = section(low)
         if !Body.is_loaded(dim, low.x >> 4, low.z >> 4) { g.again[i] = g.tick + 20; continue }
         g.read(low)
+        g.atlas.reads -= 1
         g.busy = true
         g.held[i] = .Some(low)
         g.missing -= 1
