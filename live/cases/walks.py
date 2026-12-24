@@ -1,6 +1,9 @@
 import json
+import math
 
-from rig import case
+from rig import WATER, Tick, case
+
+SPRINT = 3.56
 LANE = 151
 
 
@@ -68,3 +71,60 @@ def flow_course(g):
     """The look-ahead of the body fits the game in flowing water."""
     lane(g, ("air", -2, -1, 4, 2, -1, 30), ("water", 0, -1, 16, 0, -1, 16), ("air", 2, -2, 22, 2, -2, 26))
     record(g)
+
+
+def legs(g):
+    """Cuts the run at each line that names the next place, and measures every walk."""
+    found, start, goal, ticks, answer = [], None, None, [], ""
+    for mod, line in list(g.me.entries):
+        if mod == "eyes" and line[:1].isdigit():
+            ticks.append(Tick(*[float(word) if "." in word or "e" in word else int(word) for word in line.split()]))
+        elif line.startswith("no, "):
+            answer = line[4:]
+        elif line.startswith("goes "):
+            if goal and ticks:
+                found.append(measure(goal, ticks, answer))
+            goal = tuple(map(int, line.split()[2:])) if "nowhere" not in line else None
+            ticks, answer = ticks[-1:], ""
+    return found
+
+
+def measure(goal, way, answer):
+    """Numbers of one walk. Turning is counted apart on land and in water."""
+    land, wet, land_turn, wet_turn, still = 0.0, 0.0, 0.0, 0.0, 0
+    for a, b in zip(way, way[1:]):
+        far, turn = math.hypot(b.x - a.x, b.z - a.z), abs((b.yaw - a.yaw + 180) % 360 - 180)
+        still += far < 0.02
+        if b.flags & WATER:
+            wet, wet_turn = wet + far, wet_turn + turn
+        else:
+            land, land_turn = land + far, land_turn + turn
+    straight = math.dist((way[0].x, way[0].z), (goal[0] + 0.5, goal[2] + 0.5))
+    off = math.dist(way[-1][1:4], (goal[0] + 0.5, goal[1], goal[2] + 0.5))
+    ticks = way[-1].n - way[0].n
+    return {
+        "to": goal, "straight": round(straight), "ticks": ticks, "times the sprint": round(ticks / (straight * SPRINT), 2), "land": round(land), "water": round(wet),
+        "degrees on land": round(land_turn / max(land, 1), 1), "degrees in water": round(wet_turn / max(wet, 1), 1), "still": still, "off": round(off, 1),
+        "health": min(t.health for t in way), "answer": answer or "there",
+    }
+
+
+@case("live.trek", places=((280, 344), (2792, 1384), (-3159, -15), (1080, -6696), (4137, 162), (-1526, -1527)), seconds=400)
+def trek(g):
+    """Five walks of 60 to 190 blocks through the wild end with an answer, without harm and without spinning."""
+    g.stand()
+    g.tell("clear Dev")
+    g.play()
+    said = g.finish(400)
+    found = legs(g)
+    g.note("walks", found)
+    g.check("the script says it is done", said == "Trek: done", said)
+    g.check("every walk has an answer", len(found) == 5, len(found))
+    for walk in found:
+        g.check(f"it stands at {walk['to']}", walk["off"] <= 2.6 or walk["answer"] != "there", walk)
+        g.check(f"nothing hurt it on the way to {walk['to']}", walk["health"] >= 20, walk["health"])
+    land, turned = sum(w["land"] for w in found), sum(w["land"] * w["degrees on land"] for w in found)
+    g.check("it turns less than 15 degrees a block on land", land and turned / land < 15, round(turned / max(land, 1), 1))
+    off, late = misses(g)
+    g.note("off", off)
+    g.note("turns that came a tick late", late)

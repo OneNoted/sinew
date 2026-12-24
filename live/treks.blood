@@ -1,0 +1,25 @@
+namespace live
+
+/// Places on the ground of six regions of the world of the live runs: hills, rivers, forests, a lake country, snow and a jungle.
+const TOURS: [[sinew.Pos; 6]; 6] = [
+    [sinew.at(280, 63, 344), sinew.at(395, 65, 264), sinew.at(334, 63, 298), sinew.at(431, 65, 246), sinew.at(371, 65, 410), sinew.at(226, 64, 318)],
+    [sinew.at(2792, 83, 1384), sinew.at(2701, 64, 1365), sinew.at(2788, 64, 1359), sinew.at(2853, 67, 1365), sinew.at(2875, 67, 1286), sinew.at(2943, 64, 1286)],
+    [sinew.at(-3159, 63, -15), sinew.at(-3171, 74, -107), sinew.at(-3094, 70, -23), sinew.at(-2959, 79, 25), sinew.at(-2991, 67, -51), sinew.at(-3067, 65, -4)],
+    [sinew.at(1080, 108, -6696), sinew.at(1110, 89, -6564), sinew.at(989, 70, -6715), sinew.at(1076, 98, -6721), sinew.at(1141, 117, -6715), sinew.at(1163, 87, -6794)],
+    [sinew.at(4137, 65, 162), sinew.at(4235, 82, 54), sinew.at(4292, 72, 1), sinew.at(4297, 67, 185), sinew.at(4311, 71, 51), sinew.at(4247, 68, 142)],
+    [sinew.at(-1526, 63, -1527), sinew.at(-1442, 66, -1404), sinew.at(-1582, 65, -1426), sinew.at(-1421, 63, -1446), sinew.at(-1614, 64, -1436), sinew.at(-1599, 71, -1531)],
+]
+
+/// Visits five places, each 60 to 190 blocks from the last one, and says how each walk ended.
+pub fn trek(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    for tour in TOURS {
+        if tour[0].distance(home) > 60.0 { continue }
+        for i in 1..6u64 {
+            let to = tour[i]
+            bot.log("goes to ${to.x} ${to.y} ${to.z}")?
+            bot.goto(sinew.near(to, 1)) catch { sinew.Stop.Trouble { why, .. } => bot.log("no, $why")?, _ => ? }
+        }
+        bot.log("goes nowhere")?
+    }
+}
