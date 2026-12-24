@@ -206,6 +206,7 @@ priv fn sense(mut bot: Bot) -> bool needs { Body } {
         in_water: v.flags & marrow.PLAYER_FLAG_IN_WATER != 0
         sprinting: v.flags & marrow.PLAYER_FLAG_SPRINTING != 0
         swimming: v.flags & marrow.PLAYER_FLAG_SWIMMING != 0
+        bumps: v.flags & marrow.PLAYER_FLAG_HORIZONTAL_COLLISION != 0
         vel: marrow.Vec3d { x: v.vx, y: v.vy, z: v.vz }
         dead: v.flags & marrow.PLAYER_FLAG_DEAD != 0
         screen_open: Body.gui_screen_open()

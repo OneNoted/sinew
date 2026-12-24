@@ -49,6 +49,7 @@ pub struct Now {
     /// The block under the crosshair.
     pub target: Option<Pos> = .None
     priv swimming: bool = false
+    priv bumps: bool = false
     priv vel: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
 }
 

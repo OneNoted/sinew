@@ -159,7 +159,7 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
         }
         let v = st.local_player_vitals ?? marrow.player_vitals_empty()
         if ate { v.food = std.num.min(v.food + 5, 20) }
-        v.flags = (if body.grounded { marrow.PLAYER_FLAG_ON_GROUND } else { 0u32 }) | (if body.sprints { marrow.PLAYER_FLAG_SPRINTING } else { 0 }) | (if wet { marrow.PLAYER_FLAG_IN_WATER } else { 0 }) | (if body.swims { marrow.PLAYER_FLAG_SWIMMING } else { 0 })
+        v.flags = (if body.grounded { marrow.PLAYER_FLAG_ON_GROUND } else { 0u32 }) | (if body.sprints { marrow.PLAYER_FLAG_SPRINTING } else { 0 }) | (if wet { marrow.PLAYER_FLAG_IN_WATER } else { 0 }) | (if body.swims { marrow.PLAYER_FLAG_SWIMMING } else { 0 }) | (if body.bumped { marrow.PLAYER_FLAG_HORIZONTAL_COLLISION } else { 0 })
         v.vx = body.vel.x
         v.vy = body.vel.y
         v.vz = body.vel.z

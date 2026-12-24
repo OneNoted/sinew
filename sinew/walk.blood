@@ -395,7 +395,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     bot.tick.hold |= keys
     let yaw = (now.yaw.to_f64() + steer(now.yaw.to_f64(), now.feet, spot)) * std.f64.PI / 180.0
     let (sin, cos) = std.f64.sin_cos(yaw)
-    bot.tick.look(marrow.Vec3d { x: now.feet.x - sin * 10.0, y: now.feet.y + EYE - (if now.in_water { 0.0 } else { 1.4 }), z: now.feet.z + cos * 10.0 })
+    bot.tick.look(marrow.Vec3d { x: now.feet.x - sin * 10.0, y: now.feet.y + EYE - (if now.in_water { 0.1 } else { 1.4 }), z: now.feet.z + cos * 10.0 })
     .More { why: "walking to ${goal.text()}, ${last - next} left" }
 }
 

@@ -318,5 +318,6 @@ priv fn observe(mut bot: Bot, was: Now) {
     next.grounded = now.on_ground
     next.sprints = now.sprinting
     next.swims = now.swimming
+    next.bumped = now.bumps && (next.bumped || !now.sprinting)
     bot.kit.body = next
 }
