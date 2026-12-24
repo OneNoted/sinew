@@ -1,5 +1,6 @@
 import json
 import math
+import time
 
 from rig import WATER, Tick, case
 
@@ -115,6 +116,9 @@ def trek(g):
     g.stand()
     g.tell("clear Dev")
     g.play()
+    for number in range(4):
+        time.sleep(12)
+        g.picture(f"way {number + 1}")
     said = g.finish(400)
     found = legs(g)
     g.note("walks", found)
