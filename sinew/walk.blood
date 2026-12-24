@@ -34,6 +34,8 @@ struct Legs {
     sure: u64 = 0
     /// Until this tick it goes from place to place without shortcuts, because one did not work.
     careful: u64 = 0
+    /// It went off before the search was over. It does that once in a walk.
+    hasty: bool = false
     /// It found no way once and looked again.
     doubt: bool = false
 }
@@ -43,6 +45,8 @@ const PATIENCE: u64 = 40
 const TRIES: u32 = 6
 /// Ticks without any movement before it does the same.
 const STILL: u32 = 10
+/// Ticks after which it walks to the most promising place and searches on the way.
+const HURRY: u64 = 5
 /// Places the planner looks at in one tick.
 const BUDGET: u32 = 1500
 /// Ticks the walker looks ahead before it chooses its keys.
@@ -105,7 +109,12 @@ priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } 
     if bot.tick.now.in_water { bot.tick.press(marrow.ACTION_JUMP) }
     if !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != goal || bot.kit.plan.start.distance(here) > 1.8 { bot.kit.plan.begin(bot.kit.ground, here, goal) }
     let found = bot.kit.plan.work(mut bot.kit.ground, bot.kit.grudges, BUDGET)
-    if found is .Busy { return .More { why: "looking for a way to ${goal.text()}" } }
+    if found is .Busy {
+        let far = goal.left(here) - goal.left(bot.kit.plan.hope) > 8.0 * SPRINT
+        if far && !bot.kit.legs.hasty && bot.run.ticks - bot.kit.legs.since >= HURRY { found = bot.kit.plan.guess_now() }
+        if found is .Busy { return .More { why: "looking for a way to ${goal.text()}" } }
+        bot.kit.legs.hasty = true
+    }
     bot.kit.plan.state = .Idle
     if found is .Unseen {
         bot.kit.legs.dark += 1

@@ -42,6 +42,8 @@ struct Planner {
     used: u32 = 0
     round: u32 = 0
     open: std.BinaryHeap<Open> = std.BinaryHeap.new<Open>()
+    /// The place the search looked at last. The way there is the best guess so far.
+    hope: Pos = Pos { x: 0, y: 0, z: 0 }
     edge: Option<Pos> = .None
     edge_rank: f64 = 1.0e9
     /// Places from which the goal can be reached, found from the goal backwards. When there are only a few and the body is not among them, no way leads there.
@@ -285,6 +287,7 @@ fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -
         if !touches(mut g, at) { p.open.push(next); return .Busy }
         p.nodes[page][i].mark = p.round * 2 + 1
         p.seen += 1
+        p.hope = at
         if p.goal.met(g, at) && !(g.atlas.foot(at).how is .No) {
             p.state = .Found
             p.finish(at)
@@ -300,6 +303,17 @@ fn Planner.learned_of(p: Planner, at: Pos) -> f64 { p.learned.get_cloned(square(
 
 /// Remembers that the way from here is longer than it looks. Without this a walk could go back and forth between two edges for ever.
 fn Planner.regret(mut p: Planner, at: Pos, ticks: f64) { if ticks > p.learned_of(at) { p.learned.insert(square(at), ticks) }
+}
+
+/// Answers with the way to the most promising place while the search is not over, so nobody has to stand and wait for it.
+/// It ends before the first step that cannot be taken back. When that leaves only a few steps the search goes on.
+fn Planner.guess_now(mut p: Planner) -> Hunt {
+    p.finish(p.hope)
+    for i in 1..p.route.len() { if p.route[i].y < p.route[i - 1].y - 1 { p.route.truncate(i); break } }
+    if p.route.len() < 8 { p.route.clear(); return .Busy }
+    p.guess = p.cost + p.goal.left(p.hope)
+    p.state = .Idle
+    .Partly
 }
 
 /// Ends a search that did not reach its goal: at the best edge of the known world, or without a way.
