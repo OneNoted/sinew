@@ -19,7 +19,7 @@ priv fn foresee(mut bot: Bot, keys: u32, yaw: f64, on: u32) -> (f64, bool) needs
 
 /// Checks the wanted keys against the look-ahead and takes the nearest safe ones instead.
 priv fn guard(mut bot: Bot) needs { Body } {
-    if bot.tick.now.in_water || bot.tick.now.screen_open { return }
+    if bot.tick.now.in_water || bot.tick.now.screen_open || bot.kit.legs.sure == bot.run.ticks { return }
     let (yaw, _) = view_after(bot)
     let want = bot.tick.hold
     let move_keys = want & MOVES

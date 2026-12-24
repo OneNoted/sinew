@@ -20,148 +20,305 @@ enum Hunt {
 @derive(Copy, Eq, Show, std.Json)
 struct Grudge { at: Pos, until: u64 }
 
+/// What the search knows of one cell. `mark` tells in which search that was, and whether the cell is finished.
+@derive(Copy)
+priv struct Node { cost: u32 = 0, from: u32 = NONE, mark: u32 = 0 }
+
 /// Looks for the cheapest way, a little in each tick. All costs are game ticks.
 struct Planner {
     state: Hunt = .Idle
     goal: Goal = .Column { x: 0, z: 0 }
+    /// Where the atlas was when the search began.
     lo: Pos = Pos { x: 0, y: 0, z: 0 }
+    start: Pos = Pos { x: 0, y: 0, z: 0 }
     seen: u32 = 0
     route: Vec<Pos> = []
     cost: f64 = 0.0
-    cost_to: Vec<u32> = []
-    from: Vec<u32> = []
-    stamp: Vec<u32> = []
-    shut: Vec<u32> = []
+    /// What the way will cost in all, with a guess for the part nobody has seen.
+    guess: f64 = 0.0
+    nodes: Vec<Vec<Node>> = []
+    leaf: Vec<u32> = []
+    leaf_round: Vec<u32> = []
+    used: u32 = 0
     round: u32 = 0
     open: std.BinaryHeap<Open> = std.BinaryHeap.new<Open>()
-    start: u32 = 0
-    edge: u32 = NONE
-    edge_rank: f64 = 0.0
+    edge: Option<Pos> = .None
+    edge_rank: f64 = 1.0e9
+    /// Places from which the goal can be reached, found from the goal backwards. When there are only a few and the body is not among them, no way leads there.
+    behind: Vec<Pos> = []
+    known: Set<Pos> = Set.new()
+    tested: u64 = 0
+    /// True when the search from the goal has said all it can say.
+    open_goal: bool = false
+    /// It gave up because the goal is closed off.
+    shut: bool = false
+    /// What earlier walks learned about squares of 16 blocks: how many ticks more than the straight line the way from there takes.
+    learned: Map<Pos, f64> = Map.new()
 }
 
 const NONE: u32 = 0xFFFF_FFFF
-/// Costs are kept in thousandths of a tick.
-const FINE: f64 = 1000.0
+/// Costs are kept in hundredths of a tick.
+const FINE: f64 = 100.0
+/// Places a search looks at before it gives up.
+const MOST: u32 = 150_000
+/// Ticks for a block of swimming, of wading, of a dive and of climbing out.
+const SWIM: f64 = 5.2
+const WADE: f64 = 8.0
+const DIVE: f64 = 6.0
+const LEAVE: f64 = 5.0
+/// Nobody walks over a field when a way around it is shorter than this for each cell.
+const TRAMPLE: f64 = 20.0
 
-/// Ticks to fall this many blocks.
-priv fn fall_ticks(blocks: i32) -> f64 { match blocks { 1 => 5.6, 2 => 7.8, _ => 9.5 } }
+/// Places behind a goal that prove that it is not closed off.
+const CLOSED: u64 = 4000
+/// How many of them are looked at in one tick.
+const BACK: u32 = 60
+
+priv fn square(c: Pos) -> Pos { at(c.x >> 4, 0, c.z >> 4) }
 
 fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
-    let cells = g.rooms.len()
-    if p.stamp.len() < cells {
-        p.cost_to = Vec.filled(cells, 0)
-        p.from = Vec.filled(cells, NONE)
-        p.stamp = Vec.filled(cells, 0)
-        p.shut = Vec.filled(cells, 0)
-        p.round = 0
+    if p.leaf.is_empty() {
+        p.leaf = Vec.filled(SECTIONS, 0)
+        p.leaf_round = Vec.filled(SECTIONS, 0)
     }
     p.round += 1
+    p.used = 0
+    if p.goal != goal { p.known = Set.new(); p.behind.clear(); p.tested = 0; p.open_goal = false }
     p.goal = goal
-    p.lo = g.lo
+    p.lo = g.atlas.lo
+    p.start = start
     p.seen = 0
     p.route.clear()
     p.open.clear()
-    let .Some(s) = g.slot(start) else { p.state = .Hopeless; return }
-    p.start = s.to_u32()
-    p.edge = NONE
-    p.stamp[s] = p.round
-    p.cost_to[s] = 0
-    p.from[s] = NONE
-    p.open.push(Open { rank: NONE, slot: p.start })
-    p.state = .Busy
+    p.edge = .None
+    p.edge_rank = 1.0e9
+    p.shut = false
+    p.state = if g.atlas.covers(start) { .Busy } else { .Hopeless }
+    if p.state is .Busy { p.offer(NONE, start, 0, 0.0) }
 }
 
-fn Planner.offer(mut p: Planner, g: Ground, from: u32, at: Pos, base: u32, ticks: f64, grudges: [Grudge]) {
-    let .Some(slot) = g.slot(at) else { return }
-    if p.shut[slot] == p.round { return }
+/// Where the knowledge about a cell is kept.
+priv fn Planner.place(mut p: Planner, slot: u32) -> (u64, u64) {
+    let s = (slot >> 12).to_u64()
+    if p.leaf_round[s] != p.round {
+        if p.used.to_u64() == p.nodes.len() { p.nodes.push(Vec.filled(CUBE, Node {})) }
+        p.leaf_round[s] = p.round
+        p.leaf[s] = p.used
+        p.used += 1
+    }
+    (p.leaf[s].to_u64(), (slot & 4095).to_u64())
+}
+
+priv fn Planner.offer(mut p: Planner, from: u32, at: Pos, base: u32, ticks: f64) {
+    let slot = number(at)
+    let (page, i) = p.place(slot)
+    let old = p.nodes[page][i]
+    if old.mark == p.round * 2 + 1 { return }
+    let total = base + (ticks * FINE).to_u32()
+    if old.mark == p.round * 2 && old.cost <= total { return }
+    p.nodes[page][i] = Node { cost: total, from, mark: p.round * 2 }
+    p.open.push(Open { rank: NONE - total - (p.goal.left(at) * FINE).to_u32(), slot })
+}
+
+/// True when both cells are free, so a body can pass there.
+priv fn passes(g: Ground, c: Pos) -> bool {
+    let (feet, head) = (g.atlas.code(c), g.atlas.kind(c.up()))
+    let kind = feet & 7
+    (kind >= FREE && kind <= STREAM || kind == SOLID && feet >> 3 <= 9) && head >= FREE && head <= STREAM
+}
+
+priv const SIDES: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+
+/// Ticks for one step from a place, or nothing when there is no way. The place below or above is found here too.
+priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(Pos, f64)> {
+    let to = from.plus(dx, 0, dz)
+    let slant = dx != 0 && dz != 0
+    let far: f64 = if slant { ROOT2 } else { 1.0 }
+    let wet = foot.how is .Wet
+    let beside = !slant || passes(g, from.plus(dx, 0, 0)) && passes(g, from.plus(0, 0, dz))
+    if !beside && !wet && around_corner(g, from, foot, dx, dz) is .Some(way) { return .Some(way) }
+    let level = g.atlas.foot(to)
+    if !(level.how is .No) {
+        if !beside { return .None }
+        let rise = level.low - foot.high
+        if rise <= 9 && !(wet && rise > 4) { return .Some((to, cost_of(g, foot, to, level, far))) }
+        if rise <= 20 && !wet && g.atlas.kind(from.up(2)) == FREE { return .Some((to, cost_of(g, foot, to, level, far) + JUMP)) }
+        return .None
+    }
+    let above = g.atlas.foot(to.up())
+    if !(above.how is .No) {
+        let rise = above.low - foot.high
+        if rise > (if wet { 4 } else { 20 }) || g.atlas.kind(from.up(2)) != FREE { return .None }
+        if slant && !(passes(g, from.plus(dx, 1, 0)) && passes(g, from.plus(0, 1, dz))) { return .None }
+        return .Some((to.up(), cost_of(g, foot, to.up(), above, far) + (if rise > 9 { JUMP } else { 0.0 })))
+    }
+    if !beside || !passes(g, to) { return .None }
+    for d in 1..13i32 {
+        let down = to.down(d)
+        let low = g.atlas.foot(down)
+        if low.how is .No { if g.atlas.kind(down) != FREE { return .None }; continue }
+        if foot.high - low.high > 50 && !(low.how is .Wet && g.atlas.kind(down.down()) == POOL) { return .None }
+        return .Some((down, cost_of(g, foot, down, low, far) + (if low.how is .Wet { 0.0 } else { FALL * d.to_f64() })))
+    }
+    .None
+}
+
+/// A jump past a corner: one side is a wall and the other has no floor but room for the body.
+priv fn around_corner(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(Pos, f64)> {
+    let (a, b) = (from.plus(dx, 0, 0), from.plus(0, 0, dz))
+    let side = if passes(g, a) { a } else if passes(g, b) { b } else { return .None }
+    if g.atlas.kind(side.up(2)) != FREE || g.atlas.kind(from.up(2)) != FREE || !(g.atlas.foot(side).how is .No) { return .None }
+    for y in [0i32, 1, -1] {
+        let to = from.plus(dx, y, dz)
+        let next = g.atlas.foot(to)
+        if next.how is .Dry && next.high - foot.high <= 18 && g.atlas.kind(to.up(1)) == FREE && (y == 0 || g.atlas.kind(from.plus(dx, 2, dz)) == FREE) { return .Some((to, cost_of(g, foot, to, next, ROOT2) + JUMP * 2.0)) }
+    }
+    .None
+}
+
+priv fn cost_of(g: Ground, foot: Foot, to: Pos, next: Foot, far: f64) -> f64 {
+    if next.how is .Wet {
+        let deep = g.atlas.kind(to.down()) == POOL
+        let stream = if g.atlas.kind(to) == STREAM { 4.0 } else { 0.0 }
+        return (if deep { SWIM } else { WADE }) * far + stream + (if foot.how is .Wet || !deep { 0.0 } else { DIVE })
+    }
+    let field = if g.atlas.kind(to.down()) == FIELD { TRAMPLE } else { 0.0 }
+    SPRINT * far + field + (if foot.how is .Wet { LEAVE } else { 0.0 })
+}
+
+priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32, grudges: [Grudge]) {
+    let foot = g.atlas.foot(at)
+    if foot.how is .No {
+        if g.atlas.is_wet(at) {
+            for (x, y, z) in [(0i32, 1i32, 0i32), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)] {
+                let c = at.plus(x, y, z)
+                if y > 0 && !g.atlas.is_wet(c.up()) && g.atlas.kind(c.up()) != FREE { continue }
+                if g.atlas.is_wet(c) || y == 0 && !(g.atlas.foot(c).how is .No) { p.offer(slot, c, base, SWIM + (if y < 0 { 2.0 } else { 0.0 })) }
+            }
+            return
+        } else {
+            for d in 1..4i32 { if !(g.atlas.foot(at.down(d)).how is .No) { p.offer(slot, at.down(d), base, 6.0 + FALL * d.to_f64()); return } }
+        }
+    }
     let extra: f64 = 0.0
     for old in grudges { if old.at == at { extra += 80.0 } }
-    let total = base + ((ticks + extra) * FINE).to_u32()
-    if p.stamp[slot] == p.round && p.cost_to[slot] <= total { return }
-    p.stamp[slot] = p.round
-    p.cost_to[slot] = total
-    p.from[slot] = from
-    let left = p.goal.left(at)
-    p.open.push(Open { rank: NONE - total - (left * FINE).to_u32(), slot: slot.to_u32() })
+    for (dx, dz) in SIDES[0..4] {
+        let kind = g.atlas.kind(at.plus(dx, 0, dz))
+        if kind == HARM || g.atlas.kind(at.plus(dx, -1, dz)) == HARM { extra += 4.0 }
+        if kind == UNREAD {
+            let rank = base.to_f64() / FINE + p.goal.left(at) * 1.2 + 10.0 + p.learned_of(at)
+            if rank < p.edge_rank { p.edge = .Some(at); p.edge_rank = rank }
+        }
+    }
+    if foot.how is .No && at == p.start {
+        for dy in -1..3i32 { for dx in -2..3i32 { for dz in -2..3i32 {
+            let c = at.plus(dx, dy, dz)
+            if !(g.atlas.foot(c).how is .No) { p.offer(slot, c, base, 10.0 * c.distance(at)) }
+        } } }
+    }
+    if foot.how is .No { return }
+    for (dx, dz) in SIDES {
+        if step_to(g, at, foot, dx, dz) is .Some(way) { p.offer(slot, way.0, base, way.1 + extra) }
+    }
 }
 
-/// True when both cells at a height are free, so a body can pass a corner.
-priv fn clear(g: Ground, c: Pos) -> bool { g.room(c) is .Open | .Low | .Water && g.room(c.up(1)) is .Open | .Water }
+/// Reads what a step from this cell can touch. `Later` means the reading has to go on in the next tick.
+priv fn touches(mut g: Ground, c: Pos) -> bool needs { Body } {
+    let (x0, x1) = (if c.x & 15 == 0 { -1 } else { 0i32 }, if c.x & 15 == 15 { 1 } else { 0i32 })
+    let (z0, z1) = (if c.z & 15 == 0 { -1 } else { 0i32 }, if c.z & 15 == 15 { 1 } else { 0i32 })
+    let (y0, y1) = (if c.y & 15 < 4 { -4 } else { 0i32 }, if c.y & 15 > 12 { 3 } else { 0i32 })
+    for x in [x0, x1] { for z in [z0, z1] { for y in [y0, y1] { if g.reads(c.plus(x, y, z)) is .Later { return false } } } }
+    true
+}
 
-fn Planner.spread(mut p: Planner, g: Ground, slot: u32, grudges: [Grudge]) {
-    let at = g.cell_of(slot.to_u64())
-    let base = p.cost_to[slot.to_u64()]
-    let here = g.footing(at)
-    let pace: f64 = if here is .Wet { 9.1 } else { SPRINT }
-    if here is .No && g.room(at) is .Water {
-        for u in 1..24i32 { if g.footing(at.up(u)) is .Wet { p.offer(g, slot, at.up(u), base, 9.1 * u.to_f64(), grudges); return } }
-        return
+/// Goes backwards from the goal for a few places. Answers true when the goal is closed off and the start is not inside.
+priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
+    let .Some(spot) = p.goal.spot() else { p.open_goal = true; return false }
+    if p.behind.is_empty() {
+        let r = match p.goal { .Near { within, .. } => within.to_i32(), .Reach { .. } => 5, _ => 0i32 }
+        if r > 5 { p.open_goal = true; return false }
+        for x in [- r - 1, r + 1] { for y in [- r - 4, r + 4] { for z in [- r - 1, r + 1] {
+            match g.reads(spot.plus(x, y, z)) { .Yes => (), _ => return false }
+        } } }
+        for x in - r..=r { for y in - r..=r { for z in - r..=r {
+            let c = spot.plus(x, y, z)
+            if !(g.atlas.foot(c).how is .No) && p.goal.met(g, c) { let _ = p.known.insert(c); p.behind.push(c) }
+        } } }
+        if p.behind.is_empty() { return true }
     }
-    if here is .No {
-        for d in 1..4i32 { if !(g.footing(at.up(- d)) is .No) { p.offer(g, slot, at.up(- d), base, fall_ticks(d), grudges); return } }
-        return
-    }
-    for dz in -1..2i32 {
-        for dx in -1..2i32 {
-            if dx == 0 && dz == 0 { continue }
-            let to = at.plus(dx, 0, dz)
-            let slant = dx != 0 && dz != 0
-            if !slant && g.room(to) is .Unknown {
-                let rank = base.to_f64() / FINE + p.goal.left(at)
-                if p.edge == NONE || rank < p.edge_rank { p.edge = slot; p.edge_rank = rank }
-                continue
-            }
-            if slant && !(clear(g, at.plus(dx, 0, 0)) && clear(g, at.plus(0, 0, dz))) { continue }
-            let step = if slant { pace * ROOT2 } else { pace }
-            if !(g.footing(to) is .No) { p.offer(g, slot, to, base, step, grudges); continue }
-            if slant { continue }
-            if g.footing(to.up(1)) is .Dry && g.room(at.up(2)) is .Open {
-                p.offer(g, slot, to.up(1), base, step + JUMP, grudges)
-                continue
-            }
-            if !clear(g, to) { continue }
-            for d in 1..4i32 {
-                let down = to.up(- d)
-                let foot = g.footing(down)
-                if foot is .No { if !(g.room(down) is .Open) { break }; continue }
-                p.offer(g, slot, down, base, step + fall_ticks(d), grudges)
-                break
+    for _ in 0..BACK {
+        if p.tested >= p.behind.len() { return !p.known.contains(p.start) }
+        if p.behind.len() >= CLOSED { p.open_goal = true; return false }
+        let c = p.behind[p.tested]
+        if !touches(mut g, c) || !touches(mut g, c.up(4)) { return false }
+        p.tested += 1
+        for (dx, dz) in SIDES {
+            if g.atlas.kind(c.plus(dx, 0, dz)) == UNREAD { p.tested -= 1; return false }
+            for y in -1..5i32 {
+                let from = c.plus(dx, y, dz)
+                let foot = g.atlas.foot(from)
+                if foot.how is .No || p.known.contains(from) { continue }
+                if step_to(g, from, foot, - dx, - dz) is .Some(way) && way.0 == c { let _ = p.known.insert(from); p.behind.push(from) }
             }
         }
     }
+    false
 }
+
+/// Nanoseconds a search may take in one tick.
+const HASTE: u64 = 1_000_000
 
 /// Looks at up to `budget` more places. Call it once a tick until the state is no longer `.Busy`.
-fn Planner.work(mut p: Planner, g: Ground, grudges: [Grudge], budget: u32) -> Hunt {
+fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -> Hunt needs { Body } {
     if !(p.state is .Busy) { return p.state }
-    for _ in 0..budget {
-        let .Some(next) = p.open.pop() else {
-            let known = p.goal.spot() is .Some(c) && !(g.room(c) is .Unknown)
-            p.state = if known || p.edge == NONE { .Hopeless } else if p.edge == p.start { .Unseen } else { .Partly }
-            if p.state is .Partly { p.finish(g, p.edge) }
-            return p.state
-        }
-        let slot = next.slot.to_u64()
-        if p.shut[slot] == p.round { continue }
-        p.shut[slot] = p.round
+    if !p.open_goal && p.closed(mut g) { p.shut = true; p.state = .Hopeless; return .Hopeless }
+    if p.lo != g.atlas.lo { let (start, goal) = (p.start, p.goal); p.begin(g, start, goal) }
+    let from = Body.now_ns()
+    for i in 0..budget {
+        if i & 31 == 31 && Body.now_ns() - from > HASTE { return .Busy }
+        let next = p.open.pop() ?? Open { rank: 0, slot: NONE }
+        if (NONE - next.rank).to_f64() / FINE >= p.edge_rank || next.slot == NONE || p.seen >= MOST { return p.give_in(g) }
+        let (page, i) = p.place(next.slot)
+        let node = p.nodes[page][i]
+        if node.mark == p.round * 2 + 1 { continue }
+        let at = numbered(p.lo, next.slot)
+        if !touches(mut g, at) { p.open.push(next); return .Busy }
+        p.nodes[page][i].mark = p.round * 2 + 1
         p.seen += 1
-        let at = g.cell_of(slot)
-        if p.goal.met(g, at) && !(g.footing(at) is .No) {
+        if p.goal.met(g, at) && !(g.atlas.foot(at).how is .No) {
             p.state = .Found
-            p.finish(g, next.slot)
+            p.finish(at)
+            p.guess = p.cost
             return .Found
         }
-        p.spread(g, next.slot, grudges)
+        p.spread(g, next.slot, at, node.cost, grudges)
     }
     .Busy
 }
 
-fn Planner.finish(mut p: Planner, g: Ground, last: u32) {
-    p.cost = p.cost_to[last.to_u64()].to_f64() / FINE
-    let slot = last
+fn Planner.learned_of(p: Planner, at: Pos) -> f64 { p.learned.get_cloned(square(at)) ?? 0.0 }
+
+/// Remembers that the way from here is longer than it looks. Without this a walk could go back and forth between two edges for ever.
+fn Planner.regret(mut p: Planner, at: Pos, ticks: f64) { if ticks > p.learned_of(at) { p.learned.insert(square(at), ticks) }
+}
+
+/// Ends a search that did not reach its goal: at the best edge of the known world, or without a way.
+priv fn Planner.give_in(mut p: Planner, g: Ground) -> Hunt {
+    let .Some(edge) = p.edge else { p.state = .Hopeless; return .Hopeless }
+    p.state = if edge == p.start { .Unseen } else { .Partly }
+    p.guess = p.edge_rank
+    if p.state is .Partly { p.finish(edge) }
+    p.state
+}
+
+priv fn Planner.finish(mut p: Planner, last: Pos) {
+    let slot = number(last)
+    let (page, i) = p.place(slot)
+    p.cost = p.nodes[page][i].cost.to_f64() / FINE
     while slot != NONE {
-        p.route.push(g.cell_of(slot.to_u64()))
-        slot = p.from[slot.to_u64()]
+        p.route.push(numbered(p.lo, slot))
+        let (page, i) = p.place(slot)
+        slot = p.nodes[page][i].from
     }
     p.route.reverse()
 }
