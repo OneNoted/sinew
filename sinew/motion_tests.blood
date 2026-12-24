@@ -1,0 +1,104 @@
+namespace sinew
+
+/// What `tools/live land-course` pressed: the tick, the keys, the yaw and the pitch, each time one of them changed.
+const LAND_KEYS: [str; 28] = [
+    "1 0 0 0", "9 1 0 0", "33 65 0 0", "53 0 0 0", "66 65 30 0", "67 65 40 0",
+    "77 69 10 0", "79 69 -20 0", "80 69 -40 0", "90 85 -40 0", "91 81 -10 0", "93 81 0 0",
+    "148 65 0 0", "546 81 0 0", "596 32 0 0", "597 81 0 0", "598 32 0 0", "599 81 0 0",
+    "600 1 0 0", "601 32 0 0", "602 81 0 0", "603 1 0 0", "605 65 0 0", "607 81 0 0",
+    "616 1 0 0", "640 81 0 0", "696 65 0 0", "766 0 0 0",
+]
+
+/// Where the player of the real game was every 20 ticks.
+const LAND_WAY: [str; 40] = [
+    "0 0.5000 151.0000 0.5000", "20 0.5000 151.0000 2.8309", "40 0.5000 151.0000 7.5887", "60 0.5000 151.0000 11.2881", "80 -0.8260 151.0000 14.1641",
+    "100 3.6578 151.1213 16.4071", "120 4.2174 152.1768 23.1091", "140 4.2549 152.0013 30.2694", "160 4.2568 151.0000 33.7000", "180 4.2568 151.0000 33.7000",
+    "200 4.2568 151.0000 33.7000", "220 4.2568 151.0000 33.7000", "240 4.2568 151.0000 33.7000", "260 4.2568 151.0000 33.7000", "280 4.2568 151.0000 33.7000",
+    "300 4.2568 151.0000 33.7000", "320 4.2568 151.0000 33.7000", "340 4.2568 151.0000 33.7000", "360 4.2568 151.0000 33.7000", "380 4.2568 151.0000 33.7000",
+    "400 4.2568 151.0000 33.7000", "420 4.2568 151.0000 33.7000", "440 4.2568 151.0000 33.7000", "460 4.2568 151.0000 33.7000", "480 4.2568 151.0000 33.7000",
+    "500 4.2568 151.0000 33.7000", "520 4.2568 151.0000 33.7000", "540 4.2568 151.0000 33.7000", "560 4.2568 153.2492 36.0951", "580 4.2568 151.5000 42.4988",
+    "600 4.2568 152.1768 49.4238", "620 4.2568 149.2522 54.7946", "640 4.2568 148.4200 61.0096", "660 4.2568 148.7967 67.9600", "680 4.2568 149.2492 76.9483",
+    "700 4.2568 147.8750 81.4169", "720 4.2568 147.8750 84.6732", "740 4.2568 148.3750 90.0265", "760 4.2568 148.0000 95.4839", "780 4.2568 148.0000 97.2196",
+]
+
+/// What `tools/live water-course` pressed: the tick, the keys, the yaw and the pitch, each time one of them changed.
+const WATER_KEYS: [str; 25] = [
+    "1 0 0 0", "10 65 0 0", "36 97 0 0", "52 65 0 0", "90 81 0 0", "103 81 0 20",
+    "104 65 0 20", "122 65 25 -10", "123 65 25 -30", "146 65 10 -15", "147 65 -20 0", "148 65 -25 0",
+    "170 65 0 0", "171 0 0 0", "194 16 0 0", "233 17 0 0", "262 25 0 0", "263 9 0 0",
+    "281 41 0 0", "282 32 0 0", "295 113 0 0", "296 81 0 0", "370 65 0 0", "768 81 0 0",
+    "849 0 0 0",
+]
+
+/// Where the player of the real game was every 20 ticks.
+const WATER_WAY: [str; 44] = [
+    "0 0.5000 151.0000 0.5000", "20 0.5000 151.0000 3.2497", "40 0.5000 149.3171 7.7018", "60 0.5000 146.9675 10.5109", "80 0.5000 146.9400 14.2959",
+    "100 0.5000 148.1680 18.1994", "120 0.5000 147.3437 22.1174", "140 -0.4290 148.7655 25.8312", "160 -0.8012 149.7857 29.4208", "180 0.0581 149.6473 31.9259",
+    "200 0.0841 149.9284 32.0011", "220 0.0841 150.6195 32.0011", "240 0.0841 150.8526 32.4589", "260 0.0841 151.0915 34.6552", "280 -1.0028 149.0305 36.5177",
+    "300 -1.3518 146.4380 37.1620", "320 -1.3662 149.2306 40.2093", "340 -1.3679 150.2250 43.9999", "360 -1.3680 151.6998 46.0072", "380 -1.3680 150.5358 51.2218",
+    "400 -1.3680 150.0000 53.7236", "420 -1.3680 150.0000 55.6898", "440 -1.3680 150.0000 57.6499", "460 -1.3680 150.0000 57.7000", "480 -1.3680 150.0000 57.7000",
+    "500 -1.3680 150.0000 57.7000", "520 -1.3680 150.0000 57.7000", "540 -1.3680 150.0000 57.7000", "560 -1.3680 150.0000 57.7000", "580 -1.3680 150.0000 57.7000",
+    "600 -1.3680 150.0000 57.7000", "620 -1.3680 150.0000 57.7000", "640 -1.3680 150.0000 57.7000", "660 -1.3680 150.0000 57.7000", "680 -1.3680 150.0000 57.7000",
+    "700 -1.3680 150.0000 57.7000", "720 -1.3680 150.0000 57.7000", "740 -1.3680 150.0000 57.7000", "760 -1.3680 150.0000 57.7000", "780 -1.3680 151.7277 58.1244",
+    "800 -1.3680 152.1661 63.9714", "820 -1.3680 151.0000 70.7669", "840 -1.3680 152.0244 78.0429", "860 -1.3680 151.0000 83.1385",
+]
+
+test "the body walks, sprints, jumps, steps, slides and falls like in the game" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.fill("stone", at(-6, 141, -6), at(6, 150, 126))
+    stage.fill("air", at(-6, 148, 50), at(6, 150, 126))
+    stage.fill("stone", at(-6, 151, 34), at(6, 151, 37))
+    stage.fill("stone_slab", at(-6, 151, 42), at(6, 151, 44))
+    stage.fill("ice", at(-6, 147, 62), at(6, 147, 74))
+    stage.fill("soul_sand", at(-6, 147, 78), at(6, 147, 84))
+    stage.fill("snow[layers=4]", at(-6, 148, 88), at(6, 148, 90))
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert drift(LAND_KEYS, LAND_WAY) < 0.01 }
+}
+
+test "the body dives, swims, treads water and climbs out like in the game" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.fill("stone", at(-6, 141, -6), at(6, 150, 126))
+    stage.fill("water", at(-6, 146, 6), at(6, 150, 45))
+    stage.fill("water", at(-6, 150, 50), at(6, 150, 57))
+    stage.fill("water", at(-6, 149, 62), at(6, 150, 64))
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert drift(WATER_KEYS, WATER_WAY) < 0.01 }
+}
+
+test "a body that sneaks stays on the edge and one that walks does not" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.fill("air", at(-24, 63, 3), at(24, 63, 24))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        let (g, near): (Ground, Vec<Cube>) = (Ground {}, [])
+        for _ in 0..40 { g.follow(0, at(0, 64, 0)) }
+        let start = Moving { pos: marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 }, vel: marrow.Vec3d { y: -0.0784, ..ZERO } }
+        let (sneaks, walks) = (start, start)
+        let (forward, sneak) = (1u32 << marrow.ACTION_FORWARD, 1u32 << marrow.ACTION_SNEAK)
+        for _ in 0..100 { sneaks.step(forward | sneak, 0.0, mut g, mut near); walks.step(forward, 0.0, mut g, mut near) }
+        assert sneaks.grounded && sneaks.pos.z > 2.9 && sneaks.pos.z < 3.3
+        assert walks.pos.y < 60.0
+    }
+}
+
+/// Presses the recorded keys and answers how far the body ever was from the place where the game had it. Nothing is corrected on the way.
+fn drift(keys: [str], way: [str]) -> f64 needs { Body } {
+    let (g, near): (Ground, Vec<Cube>) = (Ground {}, [])
+    let first = numbers(way[0])
+    let b = Moving { pos: marrow.Vec3d { x: first[1], y: first[2], z: first[3] }, vel: marrow.Vec3d { y: -0.0784, ..ZERO } }
+    for _ in 0..40 { g.follow(0, pos_of(b.pos)) }
+    let (now, next, worst): (Vec<f64>, u64, f64) = ([0.0, 0.0, 0.0, 0.0], 0, 0.0)
+    for spot in way {
+        let real = numbers(spot)
+        for i in std.num.max(real[0], 20.0).to_u64() - 19..real[0].to_u64() + 1 {
+            if next < keys.len() && numbers(keys[next])[0].to_u64() == i { now = numbers(keys[next]); next += 1 }
+            g.follow(0, pos_of(b.pos))
+            b.step(now[1].to_u32(), now[2], mut g, mut near, now[3])
+        }
+        worst = std.num.max(worst, apart(b.pos, marrow.Vec3d { x: real[1], y: real[2], z: real[3] }))
+    }
+    worst
+}
+
+fn numbers(text: str) -> Vec<f64> { [(std.num.parse_f64(word) ?? 0.0) for word in text.split(" ")] }

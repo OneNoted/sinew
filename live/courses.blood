@@ -1,0 +1,53 @@
+namespace live
+
+/// One leg of a course: keys as a mask, the view, and where or when the leg ends.
+@derive(Copy)
+priv struct Leg { keys: u32, yaw: f32 = 0.0, pitch: f32 = 0.0, z: f64 = 1.0e9, ticks: u32 = 400, beat: u32 = 0 }
+
+const W: u32 = 1
+const A: u32 = 4
+const D: u32 = 8
+const J: u32 = 16
+const C: u32 = 32
+const S: u32 = 64
+
+const LAND: [Leg; 13] = [
+    Leg { keys: 0, ticks: 5 }, Leg { keys: W, ticks: 25 }, Leg { keys: W | S, ticks: 20 }, Leg { keys: 0, ticks: 15 },
+    Leg { keys: W | S, yaw: 40.0, ticks: 12 }, Leg { keys: W | S | A, yaw: -40.0, ticks: 14 }, Leg { keys: W | S | J, z: 31.5 },
+    Leg { keys: W | S, z: 41.0 }, Leg { keys: W | S | J, z: 52.0 }, Leg { keys: W, z: 60.0 }, Leg { keys: W | S | J, z: 80.0 }, Leg { keys: W | S, z: 96.0 }, Leg { keys: 0, ticks: 20 },
+]
+
+const WATER: [Leg; 17] = [
+    Leg { keys: 0, ticks: 5 }, Leg { keys: W | S, z: 6.5 }, Leg { keys: W | S | C, ticks: 16 }, Leg { keys: W | S, ticks: 40 },
+    Leg { keys: W | S | J, ticks: 14 }, Leg { keys: W | S, pitch: 20.0, ticks: 20 }, Leg { keys: W | S, pitch: -30.0, yaw: 25.0, ticks: 25 },
+    Leg { keys: W | S, yaw: -25.0, ticks: 25 }, Leg { keys: 0, ticks: 25 }, Leg { keys: J, ticks: 40 }, Leg { keys: W | J, ticks: 30 }, Leg { keys: W | D, ticks: 20 },
+    Leg { keys: C, ticks: 15 }, Leg { keys: W | S | J, z: 47.0 }, Leg { keys: W | S, z: 58.0 }, Leg { keys: W | S | J, z: 80.0 }, Leg { keys: 0, ticks: 20 },
+]
+
+const FLOWS: [Leg; 9] = [
+    Leg { keys: 0, ticks: 5 }, Leg { keys: W, z: 6.0 }, Leg { keys: 0, ticks: 60 }, Leg { keys: J, ticks: 40 }, Leg { keys: W, yaw: 60.0, ticks: 30 },
+    Leg { keys: W | J, ticks: 40 }, Leg { keys: W | S | J, z: 30.0 }, Leg { keys: W | S, z: 40.0 }, Leg { keys: 0, ticks: 10 },
+]
+
+priv fn course(mut bot: sinew.Bot, legs: [Leg]) fails { sinew.Stop } {
+    let from = bot.ask("from") { now => now.feet.z }?
+    for i in 0..legs.len() {
+        let leg = legs[i]
+        bot.act("leg $i", 500) { t =>
+            for action in 0..7u32 { if leg.keys >> action & 1 != 0 { t.press(action) } }
+            let (sin, cos) = std.f64.sin_cos(leg.yaw.to_f64() * std.f64.PI / 180.0)
+            let (down, level) = std.f64.sin_cos(leg.pitch.to_f64() * std.f64.PI / 180.0)
+            t.look(marrow.Vec3d { x: t.now.feet.x - sin * level * 1000.0, y: t.now.feet.y + 1.62 - down * 1000.0, z: t.now.feet.z + cos * level * 1000.0 })
+            t.ticks >= leg.ticks || t.now.feet.z - from >= leg.z
+        }?
+    }
+}
+
+/// Runs, jumps, steps and falls over a course that `tools/live` builds.
+pub fn land_course(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } { course(mut bot, LAND)? }
+
+/// Dives, swims and climbs out again.
+pub fn water_course(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } { course(mut bot, WATER)? }
+
+/// Stands and walks in flowing water.
+pub fn flow_course(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } { course(mut bot, FLOWS)? }

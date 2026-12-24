@@ -1,29 +1,26 @@
 namespace sinew
 
-const FORWARD_SPRINT_JUMP: u32 = 0b101_0001
 const MOVES: u32 = 0b111_1111
 
 /// What happens when these keys are held for `on` ticks and then let go: the deepest fall and whether it ends in something that hurts.
 priv fn foresee(mut bot: Bot, keys: u32, yaw: f64, on: u32) -> (f64, bool) needs { Body } {
     let body = bot.kit.body
-    let top = body.pos.y
     let deepest: f64 = 0.0
     for i in 0..24u32 {
         body.step(if i < on { keys } else { 0 }, yaw, mut bot.kit.ground, mut bot.kit.near)
-        let at = pos_of(marrow.Vec3d { y: body.pos.y + 0.01, ..body.pos })
-        if bot.kit.ground.room(at) is .Harm || bot.kit.ground.room(at.up(-1)) is .Harm { return (deepest, true) }
-        if body.grounded || bot.kit.ground.room(at) is .Water { top = body.pos.y } else { top = std.num.max(top, body.pos.y) }
-        deepest = std.num.max(deepest, top - body.pos.y)
-        if body.grounded && i > on + 6 { break }
+        let at = pos_of(body.pos)
+        if bot.kit.ground.room(at) is .Harm || bot.kit.ground.room(at.down()) is .Harm { return (deepest, true) }
+        if bot.kit.ground.room(at) is .Water { return (deepest, false) }
+        deepest = std.num.max(deepest, body.fell)
+        if body.grounded && i > on + 6 { return (deepest, false) }
     }
-    (deepest, false)
+    (std.num.max(deepest, body.fall()), false)
 }
 
 /// Checks the wanted keys against the look-ahead and takes the nearest safe ones instead.
 priv fn guard(mut bot: Bot) needs { Body } {
     if bot.tick.now.in_water || bot.tick.now.screen_open { return }
-    let yaw = bot.tick.now.yaw.to_f64()
-    if bot.tick.look is .Some(to) { let (d, _) = turn_to(bot, to); yaw += std.num.clamp(d, - bot.rules.turn, bot.rules.turn).to_f64() }
+    let (yaw, _) = view_after(bot)
     let want = bot.tick.hold
     let move_keys = want & MOVES
     if move_keys == 0 && bot.tick.now.on_ground { return }
@@ -46,13 +43,23 @@ priv fn predict(mut bot: Bot) needs { Body } {
         let off = apart(e.pos, bot.tick.now.feet)
         bot.kit.off = off
         if off < 1.0 { bot.kit.drift = std.num.max(bot.kit.drift, off) }
+        if off > 0.01 && off > bot.kit.drift * 0.99 { bot.note("off by $off at ${bot.tick.now.feet.x} ${bot.tick.now.feet.y} ${bot.tick.now.feet.z}") }
     }
     bot.kit.expect = .None
-    bot.kit.off = if bot.tick.now.in_water { 0.0 } else { bot.kit.off }
-    if bot.tick.now.in_water || bot.tick.now.screen_open { return }
-    let yaw = bot.tick.now.yaw.to_f64()
-    if bot.tick.look is .Some(to) { let (d, _) = turn_to(bot, to); yaw += std.num.clamp(d, - bot.rules.turn, bot.rules.turn).to_f64() }
+    if bot.tick.now.screen_open { return }
+    let (yaw, pitch) = view_after(bot)
     let body = bot.kit.body
-    body.step(bot.tick.hold, yaw, mut bot.kit.ground, mut bot.kit.near)
+    body.step(bot.tick.hold, yaw, mut bot.kit.ground, mut bot.kit.near, pitch)
     bot.kit.expect = .Some(body)
+}
+
+/// Where the view points when this tick has made its turn.
+priv fn view_after(bot: Bot) -> (f64, f64) {
+    let (yaw, pitch) = (bot.tick.now.yaw, bot.tick.now.pitch)
+    if bot.tick.look is .Some(to) {
+        let (dy, dp) = turn_to(bot, to)
+        yaw += std.num.clamp(dy, - bot.rules.turn, bot.rules.turn)
+        pitch += std.num.clamp(dp, - bot.rules.turn, bot.rules.turn)
+    }
+    (yaw.to_f64(), pitch.to_f64())
 }
