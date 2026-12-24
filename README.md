@@ -63,12 +63,11 @@ If a program is not on your `PATH`, copy `local.env.example` to `local.env` and 
 | Chat | `say`, `listen`, `log` |
 | Order | `part`, `forever`, `whenever`, `until`, `wait`, `ask`, `act`, `step` |
 
-He walks, sprints, climbs one block and drops up to three. He looks ahead before each step and does not walk off a cliff. He only digs what grew or lay there by nature. A script goes on after a hot reload, also when you changed it.
+He walks, sprints, jumps on long straights, climbs one block and drops up to three. He swims through lakes with a level view. He looks ahead before each step and does not walk off a cliff. He only digs what grew or lay there by nature. A script goes on after a hot reload, also when you changed it.
 
 ## What does not work yet
 
-- Water costs him a lot of time and he turns too much in it.
-- On long ways he sometimes walks back and forth and then says that there is no way.
+- He climbs no ladders and vines, opens no doors and does not jump over gaps. When only that leads to a place he says that there is no way.
 - He leaves parts of trees hanging in the air.
 - Taking out of chests, placing, crafting, fighting, sleeping and doors are not built.
 - He only uses tools and food from the hotbar.
