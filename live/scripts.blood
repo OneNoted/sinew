@@ -1,0 +1,18 @@
+namespace live
+
+/// Walks seventy blocks away and back home.
+pub fn roam(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    bot.goto(sinew.Goal.Column { x: home.x + 70, z: home.z + 20 })?
+    bot.log("turns back")?
+    bot.goto(sinew.near(home, 2))?
+}
+
+/// Walks a bit, talks and waits. `tools/live edit` changes the second line while the third one runs.
+pub fn edited(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    bot.goto(sinew.Goal.Column { x: home.x + 6, z: home.z })?
+    bot.say("before the edit")?
+    bot.wait(1200)?
+    bot.goto(sinew.near(home, 1))?
+}

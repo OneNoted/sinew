@@ -1,0 +1,6 @@
+Package {
+    name: "eyes"
+    caps: []
+    unloaded: ["live/mods/eyes/marrow.blood"]
+    deps: [Dep { name: "marrow", caps: [] }]
+}

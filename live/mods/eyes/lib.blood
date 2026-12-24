@@ -1,0 +1,42 @@
+namespace eyes
+
+/// What happened since the last tick, and what is only looked up now and then.
+priv struct Seen { tick: u64 = 0, frames: u32 = 0, yaw: f32 = 0.0, most: f32 = 0.0, loaded: u32 = 0 }
+
+/// Writes one line a tick for `tools/live`: what the game itself says about the player, the keys, the camera and the chunks.
+pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.WorldRead } {
+    let .Some(lease) = marrow.state_claim<Seen>({ => Seen {} }) else { return }
+    defer marrow.state_release(move lease)
+    lease.value.tick += 1
+    let .Some(v) = marrow.WorldRead.player_vitals(0) else { return }
+    let p = marrow.WorldRead.player_pos(0)
+    if lease.value.tick % 5 == 1 { lease.value.loaded = loaded_around(p) }
+    let (held, own): (u32, u32) = (0, 0)
+    for a in 0..marrow.ACTION_COUNT {
+        if marrow.Input.action_down(a) { held |= 1u32 << a }
+        if marrow.Input.action_raw_down(a) { own |= 1u32 << a }
+    }
+    let (yaw, pitch) = marrow.Input.view_angles()
+    let s = lease.value
+    marrow.Core.log(.Info, "${s.tick} ${p.x} ${p.y} ${p.z} $yaw $pitch $held $own ${v.flags} ${v.health} ${v.food} ${s.loaded} ${s.frames} ${s.most}")
+    lease.value.frames = 0
+    lease.value.most = 0.0
+}
+
+/// Keeps the largest step the camera made in one frame.
+pub fn on_world_render_instanced() needs { marrow.Core, marrow.Gpu } {
+    let .Ready { lease } = marrow.state_try_claim<Seen>() else { return }
+    defer marrow.state_release(move lease)
+    let yaw = marrow.Gpu.camera_pose().yaw
+    let d = yaw - lease.value.yaw
+    if lease.value.frames > 0 { lease.value.most = std.num.max(lease.value.most, std.f32.abs(d - std.f32.floor((d + 180.0) / 360.0) * 360.0)) }
+    lease.value.yaw = yaw
+    lease.value.frames += 1
+}
+
+priv fn loaded_around(p: marrow.Vec3d) -> u32 needs { marrow.WorldRead } {
+    let (cx, cz) = (std.f64.floor(p.x).to_i32() >> 4, std.f64.floor(p.z).to_i32() >> 4)
+    let n: u32 = 0
+    for x in -4..5i32 { for z in -4..5i32 { if marrow.WorldRead.is_loaded(marrow.WorldRead.player_dim(0), cx + x, cz + z) { n += 1 } } }
+    n
+}

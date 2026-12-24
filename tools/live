@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+import argparse
+import importlib
+import json
+import shutil
+import signal
+import sys
+import time
+
+sys.dont_write_bytecode = True
+from common import ROOT, WORK, fuse, run, stage, stop
+
+sys.path.insert(0, str(ROOT / "live"))
+import rig
+
+for path in sorted((ROOT / "live/cases").glob("*.py")):
+    importlib.import_module(f"cases.{path.stem}")
+
+RUNS = WORK / "live"
+AGAIN = [sys.executable, ROOT / "tools/live"]
+
+
+def prepare(scripts):
+    """Packs the scripts and makes the world, which needs the compiler and a server."""
+    for script in scripts:
+        fuse(WORK / "stage" / f"live-{script}", WORK / f"live-{script}.clot")
+    rig.the_world()
+
+
+def play(name, single, place, label):
+    """One run in this process."""
+    what, folder = rig.CASES[name], RUNS / label
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    result = {"case": name, "where": "single player" if single else "server", "place": " ".join(map(str, place)), "checks": [], "notes": {}, "broken": ""}
+    began = time.time()
+    shutil.copytree(WORK / "stage" / f"live-{what.script}", folder / "stage")
+    game = rig.Game(what, folder, folder / "stage", single, place)
+    try:
+        game.open(WORK / f"live-{what.script}.clot")
+        what.play(game)
+        result.update(game.measure())
+        game.saved()
+    except rig.Broken as why:
+        result["broken"] = str(why)
+    finally:
+        result["checks"], result["notes"] = game.checks, game.notes
+        game.leave()
+        result["whole"] = round(time.time() - began)
+        (folder / "result.json").write_text(json.dumps(result, indent=1))
+
+
+def verdict(result):
+    if result["broken"]:
+        return "no answer"
+    return "good" if result["checks"] and all(good for _, good, _ in result["checks"]) else "BAD"
+
+
+def table(results):
+    rows = [["case", "where", "place", "result", "checks", "seconds", "blocks", "degrees a block", "cost"]]
+    for r in results:
+        good = sum(good for _, good, _ in r["checks"])
+        rows.append([r["case"], r["where"], r["place"], verdict(r), f"{good} of {len(r['checks'])}", r.get("took", ""), r.get("walked", ""), r.get("turned") or "", r.get("cost", "")])
+    rows = [[str(cell) for cell in row] for row in rows]
+    wide = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    lines = ["| " + " | ".join(cell.ljust(w) for cell, w in zip(row, wide)) + " |" for row in rows]
+    lines.insert(1, "|" + "|".join("-" * (w + 2) for w in wide) + "|")
+    for r in results:
+        if r["broken"]:
+            lines.append(f"\n{r['label']}: {r['broken']}")
+        for what, good, seen in r["checks"]:
+            if not good:
+                lines.append(f"\n{r['label']}: not true that {what}. Seen: {seen[-900:]}")
+    return "\n".join(lines)
+
+
+def main():
+    ask = argparse.ArgumentParser(description="Plays Sinew in the real game and writes one table of results. Without names it plays every case.")
+    ask.add_argument("case", nargs="*")
+    ask.add_argument("--list", action="store_true", help="show the cases")
+    ask.add_argument("--single", action="store_true", help="only single player")
+    ask.add_argument("--server", action="store_true", help="only on a server")
+    ask.add_argument("--places", action="store_true", help="every place of a case, not only the first")
+    ask.add_argument("--at", nargs=2, type=int, metavar=("X", "Z"), help="another place")
+    ask.add_argument("--times", type=int, default=1)
+    ask.add_argument("--prepare", nargs="*", help=argparse.SUPPRESS)
+    ask.add_argument("--play", help=argparse.SUPPRESS)
+    said = ask.parse_args()
+    if said.prepare is not None:
+        return prepare(said.prepare)
+    if said.play:
+        return play(*json.loads(said.play))
+    if said.list:
+        for one in rig.CASES.values():
+            print(f"{one.name.ljust(14)} {one.about}")
+        return 0
+    for name in said.case:
+        if name not in rig.CASES:
+            stop(f"there is no case {name}, see tools/live --list")
+    chosen = [rig.CASES[name] for name in said.case] or list(rig.CASES.values())
+    runs = []
+    for one in chosen:
+        stage([one.script, "eyes"], WORK / "stage" / f"live-{one.script}")
+        places = [tuple(said.at)] if said.at else one.places if said.places else one.places[:1]
+        for single in (False, True):
+            if (single and (not one.single or said.server)) or (not single and (not one.server or said.single)):
+                continue
+            runs += [(one, single, place, turn) for place in places for turn in range(said.times)]
+    runs.sort(key=lambda one: bool(one[0].friend))
+    if run([*AGAIN, "--prepare", *sorted({one.script for one in chosen})], 4).returncode:
+        stop("the packs could not be made")
+    results = []
+    for one, single, place, turn in runs:
+        label = "-".join([one.name, "single" if single else "server", *map(str, place), str(turn + 1)])
+        (RUNS / label / "result.json").unlink(missing_ok=True)
+        run([*AGAIN, "--play", json.dumps([one.name, single, place, label])], 6 if one.friend else 4)
+        file = RUNS / label / "result.json"
+        result = json.loads(file.read_text()) if file.exists() else {"case": one.name, "where": "single player" if single else "server", "place": " ".join(map(str, place)), "checks": [], "broken": "the run left no result"}
+        result["label"] = label
+        results.append(result)
+        print(f"{time.strftime('%H:%M:%S')} {label}: {verdict(result)}", flush=True)
+    text = table(results)
+    print("\n" + text)
+    with (RUNS / "results.md").open("a") as file:
+        file.write(f"{time.strftime('%Y-%m-%d %H:%M')}\n\n{text}\n\n")
+    return 0 if all(verdict(r) == "good" for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,11 @@
+Mod {
+    id: "eyes"
+    name: "Eyes"
+    version: "0.1.0"
+    sdk: "^0.3.6"
+    side: .Client
+    mc: ["26.4.1"]
+    caps: [.Input, .Render, .WorldRead]
+    hooks: [.ClientTick, .WorldRenderInstanced]
+    deps: []
+}

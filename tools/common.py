@@ -84,17 +84,19 @@ def check_sdk():
 def stage(names, folder, edits=()):
     """Copies the library and the mods into one folder without tests, the way `marrow fuse` wants them.
 
-    A name with a dot, such as `cookbook.echo`, is a single script. It gets the frame of the lumberjack."""
+    A name with a dot, such as `cookbook.echo`, is a single script from any file of that folder. It gets the frame of the lumberjack."""
     shutil.rmtree(folder, ignore_errors=True)
     known = packages()
     for name in ["sinew", *names]:
         package, _, script = name.partition(".")
         if script:
+            files = {path.name: path.read_text() for path in (ROOT / package).glob("*.blood") if path.name != "package.blood" and not path.name.endswith("tests.blood")}
+            if not any(f"pub fn {script}(" in text for text in files.values()):
+                stop(f"no file in {package}/ has a script called {script}")
             frame(folder / script, script)
-            text = (ROOT / package / "scripts.blood").read_text()
-            if f"pub fn {script}(" not in text:
-                stop(f"{package}/scripts.blood has no script called {script}")
-            (folder / script / "lib.blood").write_text(text.replace(f"namespace {package}", f"namespace {script}"))
+            (folder / script / "lib.blood").unlink()
+            for file, text in files.items():
+                (folder / script / file).write_text(text.replace(f"namespace {package}\n", f"namespace {script}\n"))
             change(folder / script / "hooks.blood", "script(mut bot)", f"{script}(mut bot)")
             continue
         if name not in known:
