@@ -37,12 +37,13 @@ def record(g):
 
 
 def misses(g):
-    """Ticks in which the look-ahead was wrong. A game with less than two pictures a tick makes some turns a tick late, those are counted apart."""
-    off, late, frames = [], 0, 0
+    """Ticks in which the look-ahead was wrong. A turn is shared among as many pictures as the last tick had. When there are fewer
+    in the next one, a part of the turn comes a tick late. Those ticks are counted apart."""
+    off, late, before, frames = [], 0, 0, 0
     for mod, line in list(g.me.entries):
         if mod == "eyes" and line[:1].isdigit():
-            frames = int(line.split()[12])
-        elif "off by" in line and frames == 1:
+            before, frames = frames, int(line.split()[12])
+        elif "off by" in line and frames < before:
             late += 1
         elif "off by" in line:
             off.append(line)
