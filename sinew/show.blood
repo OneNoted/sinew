@@ -1,0 +1,55 @@
+namespace sinew
+
+/// Turns the view a bit further and draws the sign: name, step and the key that stops it. Call it from `on_hud_2d`.
+pub fn frame() needs { marrow.Core, marrow.InputWrite, marrow.Ui } {
+    let .Ready { lease } = marrow.state_try_claim<Bot>() else { return }
+    defer marrow.state_release(move lease)
+    lease.value.turn_a_bit()
+    let (top, low) = lease.value.sign()
+    if top == "" { return }
+    let w = std.num.max(marrow.Ui.measure_text(top, 0, 1.0, 0), marrow.Ui.measure_text(low, 0, 1.0, 0)) + 12.0
+    marrow.Ui.surface(marrow.rect(6.0, 6.0, w, 28.0), marrow.SurfaceStyle {
+        mode: marrow.SURF_SOLID_RECT, rgba0: 0x100A12D8, rgba1: 0x100A12D8, radius_px: 0, border_half_px: 2,
+        uv: (0, 0, 0, 0), aux: (0, 0, 0, 0), flags: marrow.SURF_FLAG_BORDER,
+    })
+    marrow.Ui.glyph_run("sinew.top", top, 12.0, 11.0, 0, 1.0, 0xFAFAFAFF, marrow.GLYPH_FLAG_SHADOW)
+    marrow.Ui.glyph_run("sinew.low", low, 12.0, 22.0, 0, 1.0, 0xB8B0BCFF, marrow.GLYPH_FLAG_SHADOW)
+}
+
+priv fn Bot.turn_a_bit(mut bot: Bot) needs { marrow.InputWrite } {
+    bot.kit.frames += 1
+    let t = bot.kit.turn
+    if t.frames == 0 { return }
+    let share = 1.0 / t.frames.to_f32()
+    marrow.InputWrite.turn_view(t.yaw * share, t.pitch * share)
+    bot.kit.turn = Turn { yaw: t.yaw * (1.0 - share), pitch: t.pitch * (1.0 - share), frames: t.frames - 1 }
+}
+
+priv fn Bot.sign(b: Bot) -> (str, str) {
+    if b.run.name == "" { return ("", "") }
+    let key = std.text.from_utf8_lossy([b.run.key.to_u8()])
+    match b.run.mode {
+        .Off => ("${b.run.name}: ${b.run.note}", ""),
+        .Paused => ("${b.run.name}: ${b.run.note}", "$key goes on, Shift $key stops"),
+        .Running => ("${b.run.name}: ${b.status}", "$key pauses, Shift $key stops"),
+    }
+}
+
+/// Draws the route and the next block in the world. Call it from `on_world_render_instanced`.
+pub fn draw_plan() needs { marrow.Core, marrow.Gpu } {
+    let .Ready { lease } = marrow.state_try_claim<Bot>() else { return }
+    defer marrow.state_release(move lease)
+    let eye = marrow.Gpu.camera_pose()
+    let lines: Vec<marrow.BeamSegment> = []
+    for i in 1..lease.value.kit.legs.route.len() { lines.push(segment(eye, lease.value.kit.legs.route[i - 1], lease.value.kit.legs.route[i])) }
+    if lines.len() > 0 { marrow.Gpu.line_draw(lines, false) }
+}
+
+priv fn segment(eye: marrow.CameraPose, a: Pos, b: Pos) -> marrow.BeamSegment {
+    let (p, q) = (a.middle(), b.middle())
+    marrow.BeamSegment {
+        rel_start: [(p.x - eye.x).to_f32(), (p.y - eye.y).to_f32(), (p.z - eye.z).to_f32()], width: 0.05,
+        rel_end: [(q.x - eye.x).to_f32(), (q.y - eye.y).to_f32(), (q.z - eye.z).to_f32()], glow_or_dash: 0.0,
+        rgba_start: 0xFF66CCFF, rgba_end: 0xFF66CCFF, uv_flags: [0, 0, 0, 0],
+    }
+}

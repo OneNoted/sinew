@@ -1,0 +1,53 @@
+namespace sinew
+
+/// One line somebody else wrote in chat.
+@derive(Eq, Show, std.Json)
+pub struct Line { pub who: str, pub text: str }
+
+/// Writes a line in chat, or runs a command when it starts with `/`. At most one line a second.
+pub fn Bot.say(mut bot: Bot, text: str) needs { Body } fails { Stop } {
+    let _ = bot.drive<bool>("say $text", 100) { bot =>
+        if bot.tick.ticks % 20 != 1 || !Body.send_chat(text) { return .More { why: "waiting for the chat" } }
+        .Done { value: true }
+    }?
+}
+
+/// Writes a line in the game log.
+pub fn Bot.log(mut bot: Bot, text: str) needs { Body } fails { Stop } {
+    let _ = bot.drive<bool>("log $text", 1) { _ => Body.log(.Info, text); .Done { value: true } }?
+}
+
+/// Waits for the next line another player writes. Lines from before the script started do not count.
+pub fn Bot.listen(mut bot: Bot) -> Line needs { Body } fails { Stop } {
+    let heard = bot.drive<Heard>("listen", std.u32.MAX) { bot =>
+        if next_line(bot.run.heard) is .Some(h) { .Done { value: h } } else { .More { why: "listening to the chat" } }
+    }?
+    bot.run.heard = std.num.max(bot.run.heard, heard.seq)
+    heard.line
+}
+
+@derive(std.Json)
+priv struct Heard { seq: u64, line: Line }
+
+priv fn next_line(after: u64) -> Option<Heard> needs { Body } {
+    let raw: [u8; 512] = [0; 512]
+    let at = after
+    while Body.client_message_next(at, mut raw) is .Some(m) {
+        at = m.seq
+        if m.kind != marrow.MSG_KIND_CHAT { continue }
+        let text = std.text.from_utf8_lossy(raw[..std.num.min(m.text_len.to_u64(), 512)])
+        let end = text.find("> ") ?? 0
+        if !text.starts_with("<") || end == 0 || text[1..end] == Body.player_name(ME) { continue }
+        let who: str = text[1..end].clone()
+        let said: str = text[end + 2..].clone()
+        return .Some(Heard { seq: m.seq, line: Line { who, text: said } })
+    }
+    .None
+}
+
+priv fn newest_line() -> u64 needs { Body } {
+    let raw: [u8; 8] = [0; 8]
+    let at: u64 = 0
+    while Body.client_message_next(at, mut raw) is .Some(m) { at = m.seq }
+    at
+}

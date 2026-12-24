@@ -1,0 +1,167 @@
+namespace sinew
+
+/// One entry of the open list. The cheapest guess comes out first.
+@derive(Copy, Eq, Ord)
+priv struct Open { rank: u32, slot: u32 }
+
+@derive(Copy, Eq, Show)
+enum Hunt {
+    Idle
+    Busy
+    Found
+    /// The target is outside the known world. The route leads to the best place at its edge.
+    Partly
+    /// The body already stands at the edge of the known world.
+    Unseen
+    Hopeless
+}
+
+/// A route that failed before. It costs extra until `until`, so the next plan tries another way.
+@derive(Copy, Eq, Show, std.Json)
+struct Grudge { at: Pos, until: u64 }
+
+/// Looks for the cheapest way, a little in each tick. All costs are game ticks.
+struct Planner {
+    state: Hunt = .Idle
+    goal: Goal = .Column { x: 0, z: 0 }
+    lo: Pos = Pos { x: 0, y: 0, z: 0 }
+    seen: u32 = 0
+    route: Vec<Pos> = []
+    cost: f64 = 0.0
+    cost_to: Vec<u32> = []
+    from: Vec<u32> = []
+    stamp: Vec<u32> = []
+    shut: Vec<u32> = []
+    round: u32 = 0
+    open: std.BinaryHeap<Open> = std.BinaryHeap.new<Open>()
+    start: u32 = 0
+    edge: u32 = NONE
+    edge_rank: f64 = 0.0
+}
+
+const NONE: u32 = 0xFFFF_FFFF
+/// Costs are kept in thousandths of a tick.
+const FINE: f64 = 1000.0
+
+/// Ticks to fall this many blocks.
+priv fn fall_ticks(blocks: i32) -> f64 { match blocks { 1 => 5.6, 2 => 7.8, _ => 9.5 } }
+
+fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
+    let cells = g.rooms.len()
+    if p.stamp.len() < cells {
+        p.cost_to = Vec.filled(cells, 0)
+        p.from = Vec.filled(cells, NONE)
+        p.stamp = Vec.filled(cells, 0)
+        p.shut = Vec.filled(cells, 0)
+        p.round = 0
+    }
+    p.round += 1
+    p.goal = goal
+    p.lo = g.lo
+    p.seen = 0
+    p.route.clear()
+    p.open.clear()
+    let .Some(s) = g.slot(start) else { p.state = .Hopeless; return }
+    p.start = s.to_u32()
+    p.edge = NONE
+    p.stamp[s] = p.round
+    p.cost_to[s] = 0
+    p.from[s] = NONE
+    p.open.push(Open { rank: NONE, slot: p.start })
+    p.state = .Busy
+}
+
+fn Planner.offer(mut p: Planner, g: Ground, from: u32, at: Pos, base: u32, ticks: f64, grudges: [Grudge]) {
+    let .Some(slot) = g.slot(at) else { return }
+    if p.shut[slot] == p.round { return }
+    let extra: f64 = 0.0
+    for old in grudges { if old.at == at { extra += 80.0 } }
+    let total = base + ((ticks + extra) * FINE).to_u32()
+    if p.stamp[slot] == p.round && p.cost_to[slot] <= total { return }
+    p.stamp[slot] = p.round
+    p.cost_to[slot] = total
+    p.from[slot] = from
+    let left = p.goal.left(at)
+    p.open.push(Open { rank: NONE - total - (left * FINE).to_u32(), slot: slot.to_u32() })
+}
+
+/// True when both cells at a height are free, so a body can pass a corner.
+priv fn clear(g: Ground, c: Pos) -> bool { g.room(c) is .Open | .Low | .Water && g.room(c.up(1)) is .Open | .Water }
+
+fn Planner.spread(mut p: Planner, g: Ground, slot: u32, grudges: [Grudge]) {
+    let at = g.cell_of(slot.to_u64())
+    let base = p.cost_to[slot.to_u64()]
+    let here = g.footing(at)
+    let pace: f64 = if here is .Wet { 9.1 } else { SPRINT }
+    if here is .No && g.room(at) is .Water {
+        for u in 1..24i32 { if g.footing(at.up(u)) is .Wet { p.offer(g, slot, at.up(u), base, 9.1 * u.to_f64(), grudges); return } }
+        return
+    }
+    if here is .No {
+        for d in 1..4i32 { if !(g.footing(at.up(- d)) is .No) { p.offer(g, slot, at.up(- d), base, fall_ticks(d), grudges); return } }
+        return
+    }
+    for dz in -1..2i32 {
+        for dx in -1..2i32 {
+            if dx == 0 && dz == 0 { continue }
+            let to = at.plus(dx, 0, dz)
+            let slant = dx != 0 && dz != 0
+            if !slant && g.room(to) is .Unknown {
+                let rank = base.to_f64() / FINE + p.goal.left(at)
+                if p.edge == NONE || rank < p.edge_rank { p.edge = slot; p.edge_rank = rank }
+                continue
+            }
+            if slant && !(clear(g, at.plus(dx, 0, 0)) && clear(g, at.plus(0, 0, dz))) { continue }
+            let step = if slant { pace * ROOT2 } else { pace }
+            if !(g.footing(to) is .No) { p.offer(g, slot, to, base, step, grudges); continue }
+            if slant { continue }
+            if g.footing(to.up(1)) is .Dry && g.room(at.up(2)) is .Open {
+                p.offer(g, slot, to.up(1), base, step + JUMP, grudges)
+                continue
+            }
+            if !clear(g, to) { continue }
+            for d in 1..4i32 {
+                let down = to.up(- d)
+                let foot = g.footing(down)
+                if foot is .No { if !(g.room(down) is .Open) { break }; continue }
+                p.offer(g, slot, down, base, step + fall_ticks(d), grudges)
+                break
+            }
+        }
+    }
+}
+
+/// Looks at up to `budget` more places. Call it once a tick until the state is no longer `.Busy`.
+fn Planner.work(mut p: Planner, g: Ground, grudges: [Grudge], budget: u32) -> Hunt {
+    if !(p.state is .Busy) { return p.state }
+    for _ in 0..budget {
+        let .Some(next) = p.open.pop() else {
+            let known = p.goal.spot() is .Some(c) && !(g.room(c) is .Unknown)
+            p.state = if known || p.edge == NONE { .Hopeless } else if p.edge == p.start { .Unseen } else { .Partly }
+            if p.state is .Partly { p.finish(g, p.edge) }
+            return p.state
+        }
+        let slot = next.slot.to_u64()
+        if p.shut[slot] == p.round { continue }
+        p.shut[slot] = p.round
+        p.seen += 1
+        let at = g.cell_of(slot)
+        if p.goal.met(g, at) && !(g.footing(at) is .No) {
+            p.state = .Found
+            p.finish(g, next.slot)
+            return .Found
+        }
+        p.spread(g, next.slot, grudges)
+    }
+    .Busy
+}
+
+fn Planner.finish(mut p: Planner, g: Ground, last: u32) {
+    p.cost = p.cost_to[last.to_u64()].to_f64() / FINE
+    let slot = last
+    while slot != NONE {
+        p.route.push(g.cell_of(slot.to_u64()))
+        slot = p.from[slot.to_u64()]
+    }
+    p.route.reverse()
+}

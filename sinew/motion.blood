@@ -1,0 +1,78 @@
+namespace sinew
+
+/// The part of the player that the game moves. The guard and the test stage both use it to look ahead.
+@derive(Copy)
+struct Moving {
+    pos: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
+    vel: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
+    grounded: bool = true
+    /// The game starts a sprint with the key and keeps it until the body stops or hits a wall.
+    sprints: bool = false
+}
+
+priv fn held(keys: u32, action: u32) -> bool { keys & (1u32 << action) != 0 }
+
+priv fn walls(mut g: Ground, box: ai.ColliderBox, mut out: Vec<ai.ColliderBox>) needs { Body } {
+    out.clear()
+    let lo = pos_of(marrow.Vec3d { x: box.min_x - 0.4, y: box.min_y - 1.1, z: box.min_z - 0.4 })
+    let hi = pos_of(marrow.Vec3d { x: box.max_x + 0.4, y: box.max_y + 0.7, z: box.max_z + 0.4 })
+    for y in lo.y..=hi.y {
+        for z in lo.z..=hi.z {
+            for x in lo.x..=hi.x {
+                let .Some(slot) = g.slot(at(x, y, z)) else { continue }
+                if g.rooms[slot] is .Open | .Water { continue }
+                let kind = g.shapes.of(g.states[slot])
+                let (fx, fy, fz) = (x.to_f64(), y.to_f64(), z.to_f64())
+                for b in 0..kind.boxes.to_u64() {
+                    let at = (kind.first_box.to_u64() + b) * 6
+                    let v = g.shapes.boxes.view_of()[at..at + 6]
+                    out.push(ai.collider_box(fx + v[0].to_f64(), fy + v[1].to_f64(), fz + v[2].to_f64(), fx + v[3].to_f64(), fy + v[4].to_f64(), fz + v[5].to_f64()))
+                }
+            }
+        }
+    }
+}
+
+priv fn calm(v: f64) -> f64 { if std.f64.abs(v) < 0.003 { 0.0 } else { v } }
+
+/// Moves the body one tick the way the game moves a player on foot. Swimming, ladders and ice are not in here yet.
+fn Moving.step(mut b: Moving, keys: u32, yaw: f64, mut g: Ground, mut near: Vec<ai.ColliderBox>) needs { Body } {
+    let ahead: f64 = if held(keys, marrow.ACTION_FORWARD) { 1.0 } else { 0.0 }
+    if held(keys, marrow.ACTION_BACK) { ahead -= 1.0 }
+    let side: f64 = if held(keys, marrow.ACTION_LEFT) { 1.0 } else { 0.0 }
+    if held(keys, marrow.ACTION_RIGHT) { side -= 1.0 }
+    let push_share: f64 = if held(keys, marrow.ACTION_SNEAK) { 0.98 * 0.3 } else { 0.98 }
+    let fast = b.sprints
+    let sprint = ahead > 0.0 && !held(keys, marrow.ACTION_SNEAK) && (b.sprints || held(keys, marrow.ACTION_SPRINT))
+    let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)
+    let v = marrow.Vec3d { x: calm(b.vel.x), y: calm(b.vel.y), z: calm(b.vel.z) }
+    if held(keys, marrow.ACTION_JUMP) && b.grounded {
+        v.y = 0.42
+        if sprint { v.x -= sin * 0.2; v.z += cos * 0.2 }
+    }
+    let push = push_share * (if b.grounded { if sprint && fast { 0.13 } else { 0.1 } } else if sprint { 0.026 } else { 0.02 })
+    let slide: f64 = if b.grounded { 0.546 } else { 0.91 }
+    v.x += (side * cos - ahead * sin) * push
+    v.z += (ahead * cos + side * sin) * push
+    let box = ai.collider_from_entity(b.pos.x, b.pos.y, b.pos.z, 0.3, 1.8)
+    walls(mut g, box, mut near)
+    let hit = ai.move_and_collide(mut box, v.x, v.y, v.z, 0.6, near)
+    if hit.hit_x { v.x = 0.0 }
+    if hit.hit_y { v.y = 0.0 }
+    if hit.hit_z { v.z = 0.0 }
+    b.grounded = hit.on_ground
+    b.sprints = sprint && !(hit.hit_x || hit.hit_z)
+    b.vel = marrow.Vec3d { x: v.x * slide, y: (v.y - 0.08) * 0.98, z: v.z * slide }
+    b.pos = marrow.Vec3d { x: (box.min_x + box.max_x) / 2.0, y: box.min_y, z: (box.min_z + box.max_z) / 2.0 }
+}
+
+/// Works out the speed of the body from two positions. When the last look-ahead was right its speed is better.
+priv fn observe(mut bot: Bot, was: Now) {
+    let now = bot.tick.now
+    let slide: f64 = if was.on_ground { 0.546 } else { 0.91 }
+    let fall: f64 = if now.on_ground { 0.0 } else { now.feet.y - was.feet.y }
+    let vel = marrow.Vec3d { x: (now.feet.x - was.feet.x) * slide, y: (fall - 0.08) * 0.98, z: (now.feet.z - was.feet.z) * slide }
+    if apart(was.feet, now.feet) > 4.0 { vel = marrow.Vec3d { y: -0.0784, ..ZERO } }
+    if bot.kit.expect is .Some(e) && apart(e.pos, now.feet) < 0.003 { vel = e.vel }
+    bot.kit.body = Moving { pos: now.feet, vel, grounded: now.on_ground, sprints: now.sprinting }
+}

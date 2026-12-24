@@ -1,0 +1,72 @@
+namespace cookbook
+
+/// Says everything back.
+pub fn echo(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.forever { bot =>
+        let line = bot.listen()?
+        bot.say("${line.who} said ${line.text}")?
+    }?
+}
+
+/// Walks to whoever writes "come".
+pub fn come_here(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.forever { bot =>
+        let line = bot.listen()?
+        if line.text != "come" { return }
+        let friend = bot.player(line.who)?
+        bot.goto(friend) catch { sinew.Stop.Trouble { why, .. } => bot.say("I cannot come, $why")?, _ => ? }
+    }?
+}
+
+/// Digs a room of 3 by 3 by 3 in front of the player.
+pub fn dig_room(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let corner = bot.here()?.plus(-1, 0, 2)
+    for y in 0..3i32 { for z in 0..3i32 { for x in 0..3i32 { bot.dig(corner.plus(x, 2 - y, z))? } } }
+}
+
+/// Cuts wood all day, walks away when it is hurt and says when there is no more wood.
+pub fn woodcutter(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    bot.whenever("low health", { now => now.health < 10.0 }) { bot => bot.goto(sinew.away_from(home, 24))? }?
+    bot.forever { bot =>
+        bot.collect("oak_log", 16) catch { sinew.Stop.Trouble { kind: .Missing, why } => { bot.say(why)?; bot.wait(1200)? }, _ => ? }
+        bot.store("oak_log")?
+        bot.goto(sinew.near(home))?
+    }?
+}
+
+/// A step of your own: hops on the spot until three hops are done.
+pub fn hop(mut bot: sinew.Bot) fails { sinew.Stop } {
+    let hops = bot.step<i64>("hop", 200) { t =>
+        if t.now.on_ground && t.phase == 1 { t.count += 1 }
+        t.phase = if t.now.on_ground { 0 } else { 1 }
+        if t.count == 3 { return .Done { value: t.count } }
+        t.press(marrow.ACTION_JUMP)
+        .More { why: "hop ${t.count + 1}" }
+    }?
+    assert hops == 3
+}
+
+/// Makes a pickaxe from nothing.
+pub fn first_tools(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.collect("oak_log", 3)?
+    bot.craft("oak_planks", 12)?
+    bot.craft("crafting_table")?
+    bot.craft("stick", 4)?
+    bot.craft("wooden_pickaxe")?
+    bot.equip("wooden_pickaxe")?
+    bot.collect("cobblestone", 3, from: "stone")?
+    bot.craft("stone_pickaxe")?
+}
+
+/// Keeps a field cut and sown, and the harvest in a chest.
+pub fn farm(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.forever { bot =>
+        for ripe in bot.find_all("wheat[age=7]", radius: 12, height: 2)? {
+            bot.dig(ripe)?
+            bot.place("wheat_seeds", ripe)?
+        }
+        bot.store("wheat", keep: 6)?
+        bot.wait(200)?
+    }?
+}

@@ -1,0 +1,11 @@
+namespace lumberjack
+
+pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead } {
+    provide { sinew.Body.Live } { sinew.play("Lumberjack", key: 'K') { bot => try script(mut bot) } }
+}
+
+pub fn on_hud_2d() needs { marrow.Core, marrow.InputWrite, marrow.Ui } { sinew.frame() }
+pub fn on_world_render_instanced() needs { marrow.Core, marrow.Gpu } { sinew.draw_plan() }
+pub fn on_shutdown() needs { marrow.Core, marrow.InputWrite } { sinew.close() }
+pub fn on_state_save() -> Vec<u8> needs { marrow.Core } { sinew.save() }
+pub fn on_state_load(raw: [u8]) needs { marrow.Core } { sinew.load(raw) }

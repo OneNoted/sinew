@@ -1,0 +1,65 @@
+namespace lumberjack
+
+fn forest() -> sinew.Stage {
+    let stage = sinew.Stage.flat()
+    for i in 0..16i32 { stage.put("oak_log", sinew.at(i - 8, 64, 6)) }
+    stage.put("chest", sinew.at(-3, 64, 0))
+    stage.give(8, "bread", 16)
+    stage.tap('K')
+    stage
+}
+
+test "sixteen logs end up in the chest" {
+    let stage = forest()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), sinew.Body.Live } { stage.run(3000) { => on_client_tick() } }
+    dbg(stage.log())
+    assert stage.stored == 16
+    assert stage.said == ["16 logs are in the chest"]
+    assert stage.hands_off()
+}
+
+test "it eats in between and goes on" {
+    let stage = forest()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), sinew.Body.Live } {
+        stage.run(100) { => on_client_tick() }
+        stage.set_food(6)
+        stage.run(3000) { => on_client_tick() }
+    }
+    assert stage.stored == 16
+}
+
+test "a touched key takes over and K goes on" {
+    let stage = forest()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), sinew.Body.Live } {
+        stage.run(100) { => on_client_tick() }
+        assert !stage.hands_off()
+        stage.player_holds(marrow.ACTION_BACK, true)
+        stage.run(1) { => on_client_tick() }
+        assert stage.hands_off()
+        stage.player_holds(marrow.ACTION_BACK, false)
+        stage.run(200) { => on_client_tick() }
+        assert stage.hands_off()
+        assert stage.stored == 0
+        stage.tap('K')
+        stage.run(3000) { => on_client_tick() }
+    }
+    assert stage.stored == 16
+}
+
+test "a reload every 50 ticks loses nothing" {
+    let stage = forest()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), sinew.Body.Live } {
+        for _ in 0..60 {
+            stage.run(50) { => on_client_tick() }
+            let saved = on_state_save()
+            on_shutdown()
+            on_state_load(saved)
+        }
+    }
+    assert stage.stored == 16
+    assert stage.said == ["16 logs are in the chest"]
+}

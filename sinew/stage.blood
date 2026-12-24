@@ -1,0 +1,161 @@
+namespace sinew
+
+/// An item on the ground, and the tick from which it can be picked up.
+@derive(Copy)
+priv struct Drop { id: ai.EntityId, item: u64, at: marrow.Vec3d, from: u64 }
+
+/// A small world for tests. It moves the player the way the game moves one on foot, and it needs no game.
+pub struct Stage {
+    pub sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>
+    priv body: Moving = Moving { pos: marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 } }
+    priv ground: Ground = Ground {}
+    priv near: Vec<ai.ColliderBox> = []
+    priv slot: u32 = 0
+    priv dug: u32 = 0
+    priv chewed: u32 = 0
+    priv drops: Vec<Drop> = []
+    priv names: Vec<str> = []
+    /// Ticks until any block breaks.
+    pub dig_ticks: u32 = 20
+    /// Where the chest is.
+    pub chest: Pos = Pos { x: 0, y: -999, z: 0 }
+    /// What was put into the chest.
+    pub stored: u32 = 0
+    /// Lines the script wrote in chat.
+    pub said: Vec<str> = []
+    pub ticks: u64 = 0
+}
+
+/// A flat stone floor at height 63 with the player on top of it at 0 64 0.
+pub fn Stage.flat() -> Stage {
+    let g = Stage { sim: marrow.sim_new() }
+    let _ = marrow.sim_add_player(g.sim, ME, 0, marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 })
+    marrow.sim_register_def(g.sim, 4, hash_of("item"), 1)
+    marrow.sim_set_player_name(g.sim, ME, "Dev")
+    g.set_food(20)
+    provide { marrow.SimHost(g.sim) } {
+        for x in -4..4i32 { for z in -4..4i32 { let _ = marrow.WorldWrite.chunk_force(0, x, z, true) } }
+        marrow.WorldWrite.fill_box(0, -24, 63, -24, 24, 63, 24, g.state("stone"))
+    }
+    g
+}
+
+/// Puts a block into the world.
+pub fn Stage.put(mut g: Stage, name: str, at: Pos) {
+    let state = g.state(name)
+    if name == "chest" { g.chest = at }
+    provide { marrow.SimHost(g.sim) } { marrow.WorldWrite.set_block(0, at.x, at.y, at.z, state) }
+}
+
+/// Puts items into a hotbar slot, counted from 0.
+pub fn Stage.give(mut g: Stage, slot: u32, item: str, count: u32) {
+    let key = resource.ResourceKey { bits: hash_of(item) }
+    g.sim.with_mutex { st => st.players[0].inv[slot.to_u64()] = marrow.StackHandle { key, amount: count.to_i64(), aux_val: 0 } }
+}
+
+/// Sets the food bar.
+pub fn Stage.set_food(mut g: Stage, food: u32) {
+    marrow.sim_set_player_vitals(g.sim, ME, .Some(marrow.PlayerVitals { food, health: 20.0, flags: marrow.PLAYER_FLAG_ON_GROUND, ..marrow.player_vitals_empty() }))
+}
+
+/// Taps a key of the keyboard.
+pub fn Stage.tap(mut g: Stage, key: u32) { marrow.sim_tap_key(g.sim, key) }
+
+/// Holds or lets go of a key as the player.
+pub fn Stage.player_holds(mut g: Stage, action: u32, down: bool) {
+    g.sim.with_mutex { st => st.raw_actions = if down { st.raw_actions | 1u32 << action } else { st.raw_actions & ~(1u32 << action) } }
+}
+
+/// Another player writes a line in chat.
+pub fn Stage.hears(mut g: Stage, who: str, text: str) {
+    let _ = g.sim.with_mutex { st => marrow.sim_push_client_message_locked(mut st, marrow.MSG_KIND_CHAT, 1, 2, "<$who> $text") }
+}
+
+/// Calls `tick` and moves the world one tick further, `count` times. Use it inside `provide { marrow.SimHost(stage.sim), sinew.Body.Live }`.
+@inline
+pub fn Stage.run(mut g: Stage, count: u64, tick: () -> () fails E) needs { Body, marrow.WorldRead, marrow.WorldWrite } fails E {
+    for _ in 0..count { tick()?; g.move_on() }
+}
+
+/// True when no key is held for the script.
+pub fn Stage.hands_off(g: Stage) -> bool { marrow.sim_mod_held_actions(g.sim) == 0 }
+
+/// Lines of the game log.
+pub fn Stage.log(g: Stage) -> Vec<str> { g.sim.with_mutex { st => [line.1.clone() for line in st.logs] } }
+
+/// Ends the test world.
+pub fn Stage.close(move g: Stage) { let Stage { sim, .. } = move g; marrow.sim_close(move sim) }
+
+priv fn Stage.state(mut g: Stage, name: str) -> u32 {
+    for i in 0..g.names.len() { if g.names[i] == name { return i.to_u32() + 1 } }
+    g.names.push(name.clone())
+    let id = g.names.len().to_u32()
+    marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, 0, 2.0, [0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+    id
+}
+
+priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.WorldWrite } {
+    let (yaw, pitch, keys, clicks) = g.sim.with_mutex { st => (st.yaw.to_f64(), st.pitch.to_f64() * std.f64.PI / 180.0, st.raw_actions | st.mod_held_actions, st.action_clicks) }
+    g.ticks += 1
+    for i in 0..9u32 { if held(clicks, marrow.ACTION_HOTBAR_1 + i) { g.slot = i } }
+    g.ground.follow(0, pos_of(g.body.pos))
+    g.body.step(keys, yaw, mut g.ground, mut g.near)
+    let (body, here) = (g.body, g.body.pos)
+    let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)
+    let (drop, level) = std.f64.sin_cos(pitch)
+    let eye = marrow.Vec3d { y: here.y + EYE, ..here }
+    let aim = marrow.WorldRead.raycast(0, eye, marrow.Vec3d { x: - sin * level, y: - drop, z: cos * level }, 4.5)
+    g.dug = if held(keys, marrow.ACTION_ATTACK) && aim.is_some() { g.dug + 1 } else { 0 }
+    if g.dug >= g.dig_ticks && aim is .Some(b) {
+        let item = hash_of(short(state_name(marrow.WorldRead.get_block(0, b.x, b.y, b.z))))
+        let place = marrow.Vec3d { x: b.x.to_f64() + 0.5, y: b.y.to_f64() + 0.1, z: b.z.to_f64() + 0.5 }
+        g.drops.push(Drop { id: marrow.WorldWrite.spawn_entity(1, 0, place, 0.125, 0.25, 0.0), item, at: place, from: g.ticks + 10 })
+        marrow.WorldWrite.set_block(0, b.x, b.y, b.z, 0)
+        g.dug = 0
+    }
+    let now = g.ticks
+    let got: Vec<u64> = [d.item for d in g.drops if now >= d.from && flat(d.at, here) <= 1.3]
+    for d in g.drops { if now >= d.from && flat(d.at, here) <= 1.3 { let _ = marrow.WorldWrite.entity_despawn(d.id) } }
+    g.drops.retain { d => now < d.from || flat(d.at, here) > 1.3 }
+    g.chewed = if held(keys, marrow.ACTION_USE) { g.chewed + 1 } else { 0 }
+    let ate = g.chewed == 32
+    if ate { g.chewed = 0 }
+    let opens = held(clicks, marrow.ACTION_USE) && aim is .Some(b) && at(b.x, b.y, b.z) == g.chest
+    let (slot, stored): (u32, i64) = (g.slot, 0)
+    let said: Vec<str> = []
+    g.sim.with_mutex { st =>
+        st.pos = eye
+        st.players[0].pos = here
+        st.players[0].selected_slot = slot
+        st.players[0].yaw = st.yaw
+        st.players[0].pitch = st.pitch
+        for key in got {
+            let put: u64 = 0
+            while st.players[0].inv[put].amount > 0 && st.players[0].inv[put].key.bits != key { put += 1 }
+            st.players[0].inv[put] = marrow.StackHandle { key: resource.ResourceKey { bits: key }, amount: st.players[0].inv[put].amount + 1, aux_val: 0 }
+        }
+        let v = st.local_player_vitals ?? marrow.player_vitals_empty()
+        if ate { v.food = std.num.min(v.food + 5, 20) }
+        v.flags = (if body.grounded { marrow.PLAYER_FLAG_ON_GROUND } else { 0u32 }) | (if body.sprints { marrow.PLAYER_FLAG_SPRINTING } else { 0u32 })
+        v.target_kind = if aim.is_some() { marrow.TARGET_BLOCK } else { marrow.TARGET_NONE }
+        if aim is .Some(b) { v.target_bx = b.x; v.target_by = b.y; v.target_bz = b.z }
+        st.local_player_vitals = .Some(v)
+        for a in st.menu_actions {
+            if a.kind != marrow.MENU_CLICK_QUICK_MOVE || a.slot < 54 { continue }
+            let from = a.slot.to_u64() - 54
+            stored += st.players[0].inv[from].amount
+            st.players[0].inv[from] = marrow.stack_handle_empty()
+        }
+        st.menu_actions.clear()
+        if opens { st.menu_info = .Some(marrow.MenuInfo { container_id: 1, slot_count: 63, player_slot_count: 36, ..marrow.menu_info_empty() }) }
+        if st.menu_info.is_some() {
+            st.menu_slots.clear()
+            for i in 0..63u64 { st.menu_slots.push(if i >= 54 { st.players[0].inv[i - 54] } else { marrow.stack_handle_empty() }) }
+        }
+        for line in st.pending_chats { said.push(line.clone()) }
+        st.pending_chats.clear()
+    }
+    for line in said { g.said.push(line.clone()) }
+    g.stored += stored.to_u32()
+    marrow.sim_advance_frame(g.sim)
+}

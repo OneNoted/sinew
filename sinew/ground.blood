@@ -1,0 +1,263 @@
+namespace sinew
+
+/// What a cell means to a body that wants to go through it or stand on it.
+@derive(Copy, Eq, Show)
+enum Room {
+    /// Free to walk through.
+    Open
+    /// A full floor. It can be stood on and it stops the body.
+    Floor
+    /// Low enough to walk onto without a jump, such as a slab or a carpet.
+    Low
+    Water
+    /// Hurts: lava, fire, cactus, magma and the like.
+    Harm
+    /// Stops the body and is no good floor: fences, closed gates, doors, chests.
+    Wall
+    /// Not loaded.
+    Unknown
+}
+
+/// What the bot knows about one block state. It is asked for once and kept.
+@derive(Copy)
+struct Shape {
+    room: Room = .Unknown
+    known: bool = false
+    /// Hash of the name without its properties.
+    name: u64 = 0
+    first_box: u32 = 0
+    boxes: u32 = 0
+    falls: bool = false
+}
+
+priv fn harms(name: str) -> bool {
+    for bad in ["lava", "fire", "soul_fire", "cactus", "magma_block", "campfire", "soul_campfire", "sweet_berry_bush", "wither_rose"] { if name == bad { return true } }
+    false
+}
+
+/// Every block state the bot has met.
+struct Shapes {
+    all: Vec<Shape> = []
+    /// Six numbers for each collision box, copied from the game.
+    boxes: Vec<f32> = []
+}
+
+
+priv fn state_name(state: u32) -> str needs { Body } {
+    let raw: [u8; 200] = [0; 200]
+    let n = Body.block_state_name(state, mut raw)
+    if n <= 0 || n > 200 { return "" }
+    std.text.from_utf8_slice(raw[0..n.to_u64()]) ?? ""
+}
+
+fn Shapes.learn(mut k: Shapes, state: u32) needs { Body } {
+    let i = state.to_u64()
+    while k.all.len() <= i { k.all.push(Shape {}) }
+    let facts: [marrow.BlockFacts; 1] = [marrow.block_facts_empty(); 1]
+    let _ = Body.block_facts([state], mut facts)
+    let f = facts[0]
+    let name = short(state_name(state))
+    let kind = Shape { known: true, name: hash_of(name), first_box: (k.boxes.len() / 6).to_u32(), boxes: f.box_count, falls: f.flags & marrow.BLOCK_FALLS != 0 }
+    let (top, full): (f32, bool) = (0.0, false)
+    for b in 0..f.box_count {
+        let box: [f32; 6] = [0.0; 6]
+        let _ = Body.block_boxes(f.first_box + b, mut box)
+        for v in box { k.boxes.push(v) }
+        top = std.num.max(top, box[4])
+        full = full || (box[0] <= 0.07 && box[2] <= 0.07 && box[3] >= 0.93 && box[5] >= 0.93)
+    }
+    kind.room = if harms(name) || f.flags & marrow.BLOCK_FLUID_LAVA != 0 {
+        .Harm
+    } else if f.flags & marrow.BLOCK_KNOWN == 0 {
+        .Wall
+    } else if f.box_count == 0 && f.flags & marrow.BLOCK_FLUID_WATER != 0 {
+        .Water
+    } else if f.box_count == 0 {
+        .Open
+    } else if top <= 0.57 {
+        .Low
+    } else if full && top > 0.85 && top <= 1.0 {
+        .Floor
+    } else {
+        .Wall
+    }
+    k.all[i] = kind
+}
+
+fn Shapes.of(mut k: Shapes, state: u32) -> Shape needs { Body } {
+    if state == marrow.BLOCK_UNLOADED { return Shape {} }
+    if state == 0 { return Shape { room: .Open, known: true } }
+    let i = state.to_u64()
+    if state > 1_000_000 { return Shape { room: .Wall, known: true } }
+    if i >= k.all.len() || !k.all[i].known { k.learn(state) }
+    k.all[i]
+}
+
+/// A piece of the world around the player: 6 by 4 by 6 sections of 16 blocks. It moves with him and only reads what is new.
+struct Ground {
+    lo: Pos = Pos { x: 0, y: 0, z: 0 }
+    states: Vec<u32> = []
+    rooms: Vec<Room> = []
+    /// The lowest cell of the section that each place holds, or nothing when it has to be read.
+    held: Vec<Option<Pos>> = []
+    /// The next tick in which an unloaded section is tried again.
+    again: Vec<u64> = []
+    shapes: Shapes = Shapes {}
+    dim: i32 = 0
+    /// Sections that still have to be read.
+    missing: u32 = 0
+    /// True while sections were read in this tick, so more may come in the next one.
+    busy: bool = false
+    seq: u64 = 0
+    /// Goes up by one each time a cell changes, so a plan can tell that it is old.
+    edition: u64 = 0
+    tick: u64 = 0
+}
+
+const WIDE: i32 = 96
+const TALL: i32 = 64
+const SIDE: i32 = 16
+const CUBE: u64 = 4096
+/// Sections read in one tick.
+const READS: u32 = 4
+
+priv fn wrap(v: i32, n: i32) -> i32 { let r = v % n; if r < 0 { r + n } else { r } }
+
+priv fn place(c: Pos) -> u64 { ((wrap(c.y, TALL) * WIDE + wrap(c.z, WIDE)) * WIDE + wrap(c.x, WIDE)).to_u64() }
+
+priv fn section(c: Pos) -> u64 { ((wrap(c.y, TALL) / SIDE * 6 + wrap(c.z, WIDE) / SIDE) * 6 + wrap(c.x, WIDE) / SIDE).to_u64() }
+
+priv fn corner(c: Pos) -> Pos { at(c.x & -16, c.y & -16, c.z & -16) }
+
+/// Where a cell is kept, or nothing when it is outside the piece.
+fn Ground.slot(g: Ground, c: Pos) -> Option<u64> {
+    let (x, y, z) = (c.x - g.lo.x, c.y - g.lo.y, c.z - g.lo.z)
+    if g.rooms.is_empty() || x < 0 || y < 0 || z < 0 || x >= WIDE || y >= TALL || z >= WIDE { return .None }
+    .Some(place(c))
+}
+
+fn Ground.cell_of(g: Ground, slot: u64) -> Pos {
+    let i = slot.to_i32()
+    let (x, y, z) = (i % WIDE, i / (WIDE * WIDE), i / WIDE % WIDE)
+    Pos { x: g.lo.x + wrap(x - g.lo.x, WIDE), y: g.lo.y + wrap(y - g.lo.y, TALL), z: g.lo.z + wrap(z - g.lo.z, WIDE) }
+}
+
+fn Ground.room(g: Ground, c: Pos) -> Room { if g.slot(c) is .Some(i) { g.rooms[i] } else { .Unknown } }
+
+fn Ground.forget(mut g: Ground, low: Pos) {
+    for y in 0..SIDE { for z in 0..SIDE {
+        let row = place(low.plus(0, y, z))
+        for x in 0..SIDE.to_u64() { g.rooms[row + x] = .Unknown; g.states[row + x] = marrow.BLOCK_UNLOADED }
+    } }
+}
+
+fn Ground.read(mut g: Ground, low: Pos) needs { Body } {
+    let raw: [u32; 4096] = [0; 4096]
+    let _ = Body.get_blocks(g.dim, low.x, low.y, low.z, 16, 16, 16, mut raw)
+    let (last, room, from): (u32, Room, u64) = (0, .Open, 0)
+    for y in 0..SIDE { for z in 0..SIDE {
+        let row = place(low.plus(0, y, z))
+        for x in 0..SIDE.to_u64() {
+            let s = raw[from + x]
+            if s != last { last = s; room = g.shapes.of(s).room }
+            g.states[row + x] = s
+            g.rooms[row + x] = room
+        }
+        from += 16
+    } }
+}
+
+/// Moves the piece along, takes over what changed and reads a few missing sections, the nearest first.
+fn Ground.follow(mut g: Ground, dim: i32, at: Pos) needs { Body } {
+    g.tick += 1
+    if g.rooms.is_empty() {
+        g.states = Vec.filled(CUBE * 144, marrow.BLOCK_UNLOADED)
+        g.rooms = Vec.filled(CUBE * 144, .Unknown)
+        g.held = Vec.filled(144, .None)
+        g.again = Vec.filled(144, 0)
+    }
+    if dim != g.dim { g.dim = dim; for h in mut g.held { h = .None } }
+    let home = corner(at.plus(8, 8, 8))
+    g.lo = home.plus(- WIDE / 2, - TALL / 2, - WIDE / 2)
+    g.hear()
+    g.missing = 0
+    g.busy = false
+    let (best, far): ([Option<Pos>; 4], [f64; 4]) = ([.None; 4], [1.0e9; 4])
+    for y in 0..4i32 { for z in 0..6i32 { for x in 0..6i32 {
+        let low = g.lo.plus(x * SIDE, y * SIDE, z * SIDE)
+        let i = section(low)
+        if g.held[i] is .Some(have) && have == low { continue }
+        if g.held[i].is_some() { g.held[i] = .None; g.forget(low); g.again[i] = 0 }
+        g.missing += 1
+        if g.again[i] > g.tick { continue }
+        let d = low.plus(8, 8, 8).distance(at)
+        for k in 0..READS.to_u64() {
+            if d >= far[k] { continue }
+            let j = READS.to_u64() - 1
+            while j > k { far[j] = far[j - 1]; best[j] = best[j - 1]; j -= 1 }
+            far[k] = d
+            best[k] = .Some(low)
+            break
+        }
+    } } }
+    for one in best {
+        let .Some(low) = one else { break }
+        let i = section(low)
+        if !Body.is_loaded(dim, low.x >> 4, low.z >> 4) { g.again[i] = g.tick + 20; continue }
+        g.read(low)
+        g.busy = true
+        g.held[i] = .Some(low)
+        g.missing -= 1
+        g.edition += 1
+    }
+}
+
+/// Takes over single changes. A gap in the numbers means changes were missed, so every section is read again.
+fn Ground.hear(mut g: Ground) needs { Body } {
+    let news: [marrow.BlockChange; 128] = [marrow.block_change_empty(); 128]
+    let missed = false
+    loop {
+        let n = Body.block_changes(g.seq, mut news)
+        for i in 0..n.to_u64() {
+            let c = news[i]
+            if g.seq != 0 && c.seq != g.seq + 1 { missed = true }
+            g.seq = c.seq
+            let spot = at(c.x, c.y, c.z)
+            if c.dim != g.dim || g.held[section(spot)] != .Some(corner(spot)) { continue }
+            let s = place(spot)
+            g.states[s] = c.state
+            g.rooms[s] = g.shapes.of(c.state).room
+            g.edition += 1
+        }
+        if n < 128 { break }
+    }
+    if missed { for h in mut g.held { h = .None } }
+}
+
+/// True when everything within `reach` blocks is known.
+fn Ground.knows(g: Ground, at: Pos, reach: i32) -> bool {
+    for x in [- reach, reach] { for z in [- reach, reach] { if g.room(at.plus(x, 0, z)) is .Unknown || g.room(at.plus(x, -1, z)) is .Unknown { return false } } }
+    !(g.room(at) is .Unknown)
+}
+
+/// How a body can be in this cell: not at all, standing, or swimming with the head out of the water.
+@derive(Copy, Eq, Show)
+enum Footing { No, Dry, Wet }
+
+fn Ground.footing(g: Ground, c: Pos) -> Footing {
+    let (feet, head) = (g.room(c), g.room(c.up(1)))
+    if feet is .Water { return if head is .Open { .Wet } else { .No } }
+    if !(head is .Open) { return .No }
+    if feet is .Low { return if g.room(c.up(2)) is .Open { .Dry } else { .No } }
+    if feet is .Open && g.room(c.up(-1)) is .Floor { .Dry } else { .No }
+}
+
+/// The rooms around a cell as text, for the log.
+fn Ground.draw(g: Ground, c: Pos) -> str {
+    let out = "around ${c.text()}:"
+    for y in -1..3i32 {
+        out.push(" y$y")
+        for z in -1..2i32 { out.push(" "); for x in -1..2i32 { out.push(match g.room(c.plus(x, y, z)) { .Open => ".", .Floor => "#", .Low => "_", .Water => "~", .Harm => "!", .Wall => "W", .Unknown => "?" }) } }
+    }
+    out
+}

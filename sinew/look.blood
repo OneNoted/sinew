@@ -1,0 +1,111 @@
+namespace sinew
+
+/// Options of every search. Write them behind the name: `bot.find("chest", radius: 16)`.
+@derive(Copy)
+pub struct Search {
+    /// How far to look to the sides.
+    pub radius: u32 = 32
+    /// How far to look up and down.
+    pub height: u32 = 16
+    /// At most this many answers.
+    pub count: u32 = 64
+}
+
+/// Finds the nearest block with this name, or fails with `.Missing`. `"*_log"` fits every kind of log.
+pub fn Bot.find(mut bot: Bot, what: str, o: Search = Search {}) -> Block needs { Body } fails { Stop } {
+    bot.drive<Block>("find $what", 200) { bot =>
+        if bot.kit.ground.busy && bot.tick.ticks < 60 { return .More { why: "looking around for $what" } }
+        if scan(bot, what, o, 1).get_cloned(0) is .Some(first) { .Done { value: first } } else { .Failed { kind: .Missing, why: "no $what within ${o.radius} blocks" } }
+    }?
+}
+
+/// Finds all blocks with this name, nearest first. The list may be empty.
+pub fn Bot.find_all(mut bot: Bot, what: str, o: Search = Search {}) -> Vec<Block> needs { Body } fails { Stop } {
+    bot.drive<Vec<Block>>("find all $what", 200) { bot =>
+        if bot.kit.ground.busy && bot.tick.ticks < 60 { .More { why: "looking around for $what" } } else { .Done { value: scan(bot, what, o, o.count) } }
+    }?
+}
+
+/// The name of the block at a place, such as `"oak_log"`.
+pub fn Bot.block(mut bot: Bot, at: Pos) -> str needs { Body } fails { Stop } {
+    bot.drive<str>("block ${at.text()}", 1) { bot => .Done { value: block_name(bot, at) } }?
+}
+
+/// Finds the nearest entity of this kind, such as `"zombie"`, or fails with `.Missing`.
+pub fn Bot.nearest(mut bot: Bot, kind: str, o: Search = Search {}) -> Entity needs { Body } fails { Stop } {
+    bot.drive<Entity>("nearest $kind", 1) { bot =>
+        if around(bot, kind, o).get_cloned(0) is .Some(e) { .Done { value: e } } else { .Failed { kind: .Missing, why: "no $kind within ${o.radius} blocks" } }
+    }?
+}
+
+/// Finds all entities of this kind, nearest first. The list may be empty.
+pub fn Bot.find_entities(mut bot: Bot, kind: str, o: Search = Search {}) -> Vec<Entity> needs { Body } fails { Stop } {
+    bot.drive<Vec<Entity>>("find all $kind", 1) { bot => .Done { value: around(bot, kind, o) } }?
+}
+
+/// Finds a player by name.
+pub fn Bot.player(mut bot: Bot, name: str) -> Entity needs { Body } fails { Stop } {
+    bot.drive<Entity>("player $name", 1) { bot =>
+        if player_named(bot, name) is .Some(e) { .Done { value: e } } else { .Failed { kind: .Missing, why: "I cannot see $name" } }
+    }?
+}
+
+/// Where the player stands. The answer is kept for the whole job, so it is the way to remember home.
+pub fn Bot.here(mut bot: Bot) -> Pos fails { Stop } { bot.ask("here") { now => pos_of(now.feet) }? }
+
+/// Health now, 20 is full.
+pub fn Bot.health(mut bot: Bot) -> f32 fails { Stop } { bot.drive<f32>("health", 1) { bot => .Done { value: bot.tick.now.health } }? }
+
+/// Food now, 20 is full.
+pub fn Bot.food(mut bot: Bot) -> u32 fails { Stop } { bot.drive<u32>("food", 1) { bot => .Done { value: bot.tick.now.food } }? }
+
+priv fn block_name(bot: Bot, at: Pos) -> str needs { Body } { short(state_name(Body.get_block(bot.kit.dim, at.x, at.y, at.z))) }
+
+priv fn nearer(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+priv fn scan(bot: Bot, what: str, o: Search, count: u32) -> Vec<Block> needs { Body } {
+    let home = here_of(bot)
+    let known: Map<u32, bool> = Map.new()
+    let hits: Vec<(f64, u32, Pos)> = []
+    let (last, fit): (u32, bool) = (0, false)
+    for i in 0..bot.kit.ground.states.len() {
+        let s = bot.kit.ground.states[i]
+        if s == 0 || s == marrow.BLOCK_UNLOADED { continue }
+        if s != last {
+            if !known.contains(s) { known.insert(s, fits(what, state_name(s))) }
+            last = s
+            fit = known.get_cloned(s) ?? false
+        }
+        if !fit { continue }
+        let c = bot.kit.ground.cell_of(i)
+        if std.i32.abs(c.x - home.x) > o.radius.to_i32() || std.i32.abs(c.z - home.z) > o.radius.to_i32() || std.i32.abs(c.y - home.y) > o.height.to_i32() { continue }
+        if !bot.kit.shunned.contains(c) { hits.push((c.distance(home), s, c)) }
+    }
+    hits.sort_by { a, b => nearer(a.0, b.0) }
+    hits.truncate(count.to_u64())
+    [Block { at: h.2, name: short(state_name(h.1)) } for h in hits]
+}
+
+priv fn around(bot: Bot, kind: str, o: Search) -> Vec<Entity> needs { Body } {
+    let (home, r, h, want) = (bot.tick.now.feet, o.radius.to_f64(), o.height.to_f64(), hash_of(kind))
+    let ids: [ai.EntityId; 256] = [ai.ENTITY_NULL; 256]
+    let n = Body.entity_query_box(bot.kit.dim, marrow.Vec3d { x: home.x - r, y: home.y - h, z: home.z - r }, marrow.Vec3d { x: home.x + r, y: home.y + h, z: home.z + r }, mut ids)
+    let hits: Vec<(f64, Entity)> = []
+    for i in 0..n.to_u64() {
+        let .Some(e) = Body.entity_get(ids[i]) else { continue }
+        if e.type_hash == want { hits.push((apart(e.pos, home), Entity { id: ids[i].bits, at: pos_of(e.pos), health: e.health })) }
+    }
+    hits.sort_by { a, b => nearer(a.0, b.0) }
+    hits.truncate(o.count.to_u64())
+    [h.1 for h in hits]
+}
+
+priv fn player_named(bot: Bot, name: str) -> Option<Entity> needs { Body } {
+    let ids: [u32; 256] = [0; 256]
+    for i in 0..Body.player_list(mut ids).to_u64() {
+        if Body.player_name(ids[i]) != name { continue }
+        let .Some(p) = Body.player_pose(ids[i]) else { continue }
+        for e in around(bot, "player", Search { radius: 128, height: 128 }) { if e.at.distance(pos_of(p.0)) < 2.0 { return .Some(e) } }
+    }
+    .None
+}

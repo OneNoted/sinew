@@ -1,0 +1,76 @@
+namespace sinew
+
+/// The right to move the player. Every script says `needs { sinew.Body }`.
+/// Its operations are private, so a script can only see and act through the verbs of `Bot`.
+pub service Body {
+    priv fn action_click(action: u32)
+    priv fn action_raw_down(action: u32) -> bool
+    priv fn action_set_held(action: u32, held: bool)
+    priv fn block_boxes(first_box: u32, mut out: [f32]) -> u32
+    priv fn block_break_ticks(player_id: u32, slot: u32, states: [u32], mut out: [i32]) -> u32
+    priv fn block_changes(after_seq: u64, mut out: [marrow.BlockChange]) -> u32
+    priv fn block_facts(states: [u32], mut out: [marrow.BlockFacts]) -> u32
+    priv fn block_state_name(state: u32, mut out: [u8]) -> i64
+    priv fn client_message_next(after_seq: u64, mut text: [u8]) -> Option<marrow.ClientMessage>
+    priv fn close_local_screen() -> bool
+    priv fn entity_get(entity: ai.EntityId) -> Option<marrow.EntityInfo>
+    priv fn entity_query_box(dim: i32, min_p: marrow.Vec3d, max_p: marrow.Vec3d, mut out: [ai.EntityId]) -> u32
+    priv fn get_block(dim: i32, x: i32, y: i32, z: i32) -> u32
+    priv fn get_blocks(dim: i32, x: i32, y: i32, z: i32, size_x: u32, size_y: u32, size_z: u32, mut out: [u32]) -> u32
+    priv fn gui_screen_open() -> bool
+    priv fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool
+    priv fn key_just_pressed(key: u32) -> bool
+    priv fn log(level: marrow.LogLevel, msg: str)
+    priv fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool
+    priv fn menu_info() -> Option<marrow.MenuInfo>
+    priv fn menu_slots(mut out: [marrow.StackHandle]) -> u32
+    priv fn mods_mask() -> u8
+    priv fn player_dim(player_id: u32) -> i32
+    priv fn player_list(mut out: [u32]) -> u32
+    priv fn player_name(player_id: u32) -> str
+    priv fn player_pos(player_id: u32) -> marrow.Vec3d
+    priv fn player_pose(player_id: u32) -> Option<(marrow.Vec3d, f32, f32)>
+    priv fn player_selected_slot(player_id: u64) -> u32
+    priv fn player_slot_get(player_id: u32, slot: u16) -> marrow.StackHandle
+    priv fn player_vitals(player_id: u32) -> Option<marrow.PlayerVitals>
+    priv fn send_chat(text: str) -> bool
+    priv fn turn_view(delta_yaw: f32, delta_pitch: f32)
+    priv fn view_angles() -> (f32, f32)
+}
+
+/// Moves the body with the real keys of the game. Only `hooks.blood` and tests name it.
+pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead } {
+    fn action_click(action: u32) { marrow.InputWrite.action_click(action) }
+    fn action_raw_down(action: u32) -> bool { marrow.Input.action_raw_down(action) }
+    fn action_set_held(action: u32, held: bool) { marrow.InputWrite.action_set_held(action, held) }
+    fn block_boxes(first_box: u32, mut out: [f32]) -> u32 { marrow.WorldRead.block_boxes(first_box, mut out) }
+    fn block_break_ticks(player_id: u32, slot: u32, states: [u32], mut out: [i32]) -> u32 { marrow.WorldRead.block_break_ticks(player_id, slot, states, mut out) }
+    fn block_changes(after_seq: u64, mut out: [marrow.BlockChange]) -> u32 { marrow.WorldRead.block_changes(after_seq, mut out) }
+    fn block_facts(states: [u32], mut out: [marrow.BlockFacts]) -> u32 { marrow.WorldRead.block_facts(states, mut out) }
+    fn block_state_name(state: u32, mut out: [u8]) -> i64 { marrow.WorldRead.block_state_name(state, mut out) }
+    fn client_message_next(after_seq: u64, mut text: [u8]) -> Option<marrow.ClientMessage> { marrow.Ui.client_message_next(after_seq, mut text) }
+    fn close_local_screen() -> bool { marrow.Ui.close_local_screen() }
+    fn entity_get(entity: ai.EntityId) -> Option<marrow.EntityInfo> { marrow.WorldRead.entity_get(entity) }
+    fn entity_query_box(dim: i32, min_p: marrow.Vec3d, max_p: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 { marrow.WorldRead.entity_query_box(dim, min_p, max_p, mut out) }
+    fn get_block(dim: i32, x: i32, y: i32, z: i32) -> u32 { marrow.WorldRead.get_block(dim, x, y, z) }
+    fn get_blocks(dim: i32, x: i32, y: i32, z: i32, size_x: u32, size_y: u32, size_z: u32, mut out: [u32]) -> u32 { marrow.WorldRead.get_blocks(dim, x, y, z, size_x, size_y, size_z, mut out) }
+    fn gui_screen_open() -> bool { marrow.Ui.gui_screen_open() }
+    fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool { marrow.WorldRead.is_loaded(dim, cx, cz) }
+    fn key_just_pressed(key: u32) -> bool { marrow.Input.key_just_pressed(key) }
+    fn log(level: marrow.LogLevel, msg: str) { marrow.Core.log(level, msg) }
+    fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool { marrow.MenuWrite.menu_click(container_id, slot, button, kind) }
+    fn menu_info() -> Option<marrow.MenuInfo> { marrow.Ui.menu_info() }
+    fn menu_slots(mut out: [marrow.StackHandle]) -> u32 { marrow.Ui.menu_slots(mut out) }
+    fn mods_mask() -> u8 { marrow.Input.mods_mask() }
+    fn player_dim(player_id: u32) -> i32 { marrow.WorldRead.player_dim(player_id) }
+    fn player_list(mut out: [u32]) -> u32 { marrow.WorldRead.player_list(mut out) }
+    fn player_name(player_id: u32) -> str { marrow.WorldRead.player_name(player_id) }
+    fn player_pos(player_id: u32) -> marrow.Vec3d { marrow.WorldRead.player_pos(player_id) }
+    fn player_pose(player_id: u32) -> Option<(marrow.Vec3d, f32, f32)> { marrow.WorldRead.player_pose(player_id) }
+    fn player_selected_slot(player_id: u64) -> u32 { marrow.WorldRead.player_selected_slot(player_id) }
+    fn player_slot_get(player_id: u32, slot: u16) -> marrow.StackHandle { marrow.WorldRead.player_slot_get(player_id, slot) }
+    fn player_vitals(player_id: u32) -> Option<marrow.PlayerVitals> { marrow.WorldRead.player_vitals(player_id) }
+    fn send_chat(text: str) -> bool { marrow.Ui.send_chat(text) }
+    fn turn_view(delta_yaw: f32, delta_pitch: f32) { marrow.InputWrite.turn_view(delta_yaw, delta_pitch) }
+    fn view_angles() -> (f32, f32) { marrow.Input.view_angles() }
+}

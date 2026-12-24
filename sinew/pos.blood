@@ -1,0 +1,120 @@
+namespace sinew
+
+/// A block position.
+@derive(Copy, Eq, Ord, Hash, Show, std.Json)
+pub struct Pos { pub x: i32, pub y: i32, pub z: i32 }
+
+/// Writes a position: `sinew.at(10, 64, -3)`.
+pub fn at(x: i32, y: i32, z: i32) -> Pos { Pos { x, y, z } }
+
+/// The block `n` above.
+pub fn Pos.up(p: Pos, n: i32 = 1) -> Pos { Pos { y: p.y + n, ..p } }
+
+/// The block `n` below.
+pub fn Pos.down(p: Pos, n: i32 = 1) -> Pos { Pos { y: p.y - n, ..p } }
+
+/// Moved by some blocks.
+pub fn Pos.plus(p: Pos, x: i32, y: i32, z: i32) -> Pos { Pos { x: p.x + x, y: p.y + y, z: p.z + z } }
+
+/// The middle of the block.
+pub fn Pos.middle(p: Pos) -> marrow.Vec3d { marrow.Vec3d { x: p.x.to_f64() + 0.5, y: p.y.to_f64() + 0.5, z: p.z.to_f64() + 0.5 } }
+
+/// Straight distance between two block middles.
+pub fn Pos.distance(p: Pos, q: Pos) -> f64 { apart(p.middle(), q.middle()) }
+
+fn Pos.text(p: Pos) -> str { "${p.x} ${p.y} ${p.z}" }
+
+/// A block that was found, with its name at that time.
+@derive(Eq, Show, std.Json)
+pub struct Block { pub at: Pos, pub name: str }
+
+/// An animal, monster, player or dropped item, as it was when it was found.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Entity { pub id: u64, pub at: Pos, pub health: f32 }
+
+/// The player at this moment. Alarms, `until` and own steps get one. A script asks `bot`.
+@derive(Copy)
+pub struct Now {
+    pub feet: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
+    pub yaw: f32 = 0.0
+    pub pitch: f32 = 0.0
+    pub health: f32 = 20.0
+    pub food: u32 = 20
+    pub air: i32 = 300
+    pub on_ground: bool = true
+    pub in_water: bool = false
+    pub sprinting: bool = false
+    pub dead: bool = false
+    pub screen_open: bool = false
+    /// The block under the crosshair.
+    pub target: Option<Pos> = .None
+}
+
+/// Where a walk should end. A goal is a question about a place, so arriving anywhere that fits is arriving.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Goal {
+    /// Stand on this block position.
+    On { to: Pos }
+    /// Be at most `within` blocks away.
+    Near { to: Pos, within: u32 }
+    /// Stand where the hand reaches this block and the eye sees it.
+    Reach { to: Pos }
+    /// Follow this entity up to `within` blocks.
+    Beside { who: u64, within: u32 }
+    /// Any height at this column.
+    Column { x: i32, z: i32 }
+    /// Get at least this far away.
+    AwayFrom { from: Pos, blocks: u32 }
+}
+
+/// Everything `goto` accepts: a position, a found block, an entity or a `Goal`.
+pub trait Place { fn goal(p: Self) -> Goal }
+impl Place for Pos { fn goal(p: Pos) -> Goal { .On { to: p } } }
+impl Place for Goal { fn goal(p: Goal) -> Goal { p } }
+impl Place for Block { fn goal(p: Block) -> Goal { .Reach { to: p.at } } }
+impl Place for Entity { fn goal(p: Entity) -> Goal { .Beside { who: p.id, within: 2 } } }
+
+/// Everything the hand works on: a position or a found block.
+pub trait Spot { fn spot(p: Self) -> Pos }
+impl Spot for Pos { fn spot(p: Pos) -> Pos { p } }
+impl Spot for Block { fn spot(p: Block) -> Pos { p.at } }
+
+/// A goal some blocks around a place.
+pub fn near(to: Pos, within: u32 = 3) -> Goal { .Near { to, within } }
+
+/// A goal from which the hand reaches a block.
+pub fn reach(to: Pos) -> Goal { .Reach { to } }
+
+/// A goal away from a place.
+pub fn away_from(from: Pos, blocks: u32 = 16) -> Goal { .AwayFrom { from, blocks } }
+
+const ME: u32 = marrow.LOCAL_PLAYER_ID
+const EYE: f64 = 1.62
+const ZERO: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
+
+priv fn apart(a: marrow.Vec3d, b: marrow.Vec3d) -> f64 { std.f64.hypot(std.f64.hypot(a.x - b.x, a.z - b.z), a.y - b.y) }
+
+priv fn flat(a: marrow.Vec3d, b: marrow.Vec3d) -> f64 { std.f64.hypot(a.x - b.x, a.z - b.z) }
+
+priv fn pos_of(p: marrow.Vec3d) -> Pos { at(std.f64.floor(p.x).to_i32(), std.f64.floor(p.y + 0.01).to_i32(), std.f64.floor(p.z).to_i32()) }
+
+priv fn turn_between(from: f32, to: f32) -> f32 {
+    let d = to - from
+    d - std.f32.floor((d + 180.0) / 360.0) * 360.0
+}
+
+priv fn hash_of(name: str) -> u64 { prim.id_hash_full(if name.contains(":") { name.clone() } else { "minecraft:$name" }) }
+
+/// True when `name` fits `pattern`. `*` at one end stands for any text. Both may leave out `minecraft:`.
+pub fn fits(pattern: str, name: str) -> bool {
+    let (p, n) = (short(pattern), short(name))
+    if p.starts_with("*") { return n.ends_with(p[1..]) }
+    if p.ends_with("*") { return n.starts_with(p[..p.len() - 1]) }
+    p == n
+}
+
+priv fn short(name: str) -> str {
+    let bare = name.replace("minecraft:", "")
+    let end = bare.find("[") ?? bare.len()
+    bare[..end].clone()
+}

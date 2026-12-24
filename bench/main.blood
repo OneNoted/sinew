@@ -1,0 +1,30 @@
+namespace bench
+
+fn many(mut b: sinew.Bot, steps: u32) needs { sinew.Body } fails { sinew.Stop } {
+    for n in 0..steps { let _ = b.block(sinew.at(n.to_i32(), 63, -30))? }
+    b.until("end", 1_000_000) { _ => false }?
+}
+
+fn grouped(mut b: sinew.Bot, steps: u32) needs { sinew.Body } fails { sinew.Stop } {
+    for n in 0..steps / 10 { let _ = b.part<bool>("ten $n") { b => for _ in 0..10 { b.wait(0)? }; true }? }
+    b.until("end", 1_000_000) { _ => false }?
+}
+
+fn cost(steps: u32, parts: bool) -> u64 needs { std.sys.Clock } {
+    let stage = sinew.Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), sinew.Body.Live } {
+        stage.tap('T')
+        for _ in 0..steps + 10 {
+            sinew.play("bench", key: 'T') { b => if parts { try grouped(mut b, steps) } else { try many(mut b, steps) } }
+            marrow.sim_advance_frame(stage.sim)
+        }
+        let from = std.sys.Clock.now()
+        for _ in 0..200 { sinew.play("bench", key: 'T') { b => if parts { try grouped(mut b, steps) } else { try many(mut b, steps) } } }
+        (std.sys.Clock.now() - from) / 200
+    }
+}
+
+pub fn main() needs { std.sys.Clock, std.sys.Stdio } {
+    for steps in [0u32, 10, 100, 1000, 5000] { std.sys.Stdio.eprintln("$steps steps: ${cost(steps, false)} ns a tick, in groups of ten ${cost(steps, true)} ns") }
+}

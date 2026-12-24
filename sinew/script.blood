@@ -1,0 +1,283 @@
+namespace sinew
+
+/// Why a step gave up.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Kind {
+    /// No way leads there.
+    NoPath
+    /// The body stopped making progress and other ways did not help.
+    Stuck
+    /// Something else is in front of the target.
+    Blocked
+    /// Something is not there: a block, a tool, an item, a player.
+    Missing
+    /// No room for one more item.
+    Full
+    /// The server took it back, or the game did not do it.
+    Refused
+    /// The rules forbid it.
+    NotAllowed
+    /// It would hurt the player.
+    Danger
+    /// The step ran longer than it may.
+    TimeUp
+    /// The script itself gave up.
+    GaveUp
+    /// The script took another way than its finished steps say.
+    Changed
+}
+
+/// The one failure of every verb. Hand it up with `?`.
+@derive(Eq, Show, std.Json)
+pub enum Stop {
+    /// The step needs another tick. Never handle this one, write `_ => ?`.
+    Later
+    /// The step ended without doing its work. `why` is a sentence for the player.
+    Trouble { kind: Kind, why: str }
+}
+
+/// Builds the failure a script gives up with: `fail sinew.trouble("no trees here")`.
+pub fn trouble(why: str) -> Stop { .Trouble { kind: .GaveUp, why: why.clone() } }
+
+/// What one tick of a step answers. A step that needs more ticks says what it waits for.
+pub enum Step<T> { More { why: str }, Done { value: T }, Failed { kind: Kind, why: str } }
+
+/// One tick of your own step: what is true now, and what the body should do. A key counts for this tick only.
+pub struct Tick {
+    pub now: Now = Now {}
+    /// How many ticks this step has had the body.
+    pub ticks: u32 = 0
+    /// Two numbers of your own. They start at 0 again when something else had the body.
+    pub phase: u32 = 0
+    pub count: i64 = 0
+    priv hold: u32 = 0
+    priv click: u32 = 0
+    priv look: Option<marrow.Vec3d> = .None
+}
+
+/// Holds a key of the game in this tick, such as `marrow.ACTION_SNEAK`.
+pub fn Tick.press(mut t: Tick, action: u32) { t.hold |= 1u32 << action }
+
+/// Taps a key of the game once.
+pub fn Tick.tap(mut t: Tick, action: u32) { t.click |= 1u32 << action }
+
+/// Turns the view towards a point.
+pub fn Tick.look(mut t: Tick, to: marrow.Vec3d) { t.look = .Some(to) }
+
+/// One finished step.
+@derive(std.Json)
+priv struct Mark { name: str, bad: Option<Kind> = .None, value: str = "", fact: bool = false }
+
+/// The finished steps of the script or of one side job.
+@derive(std.Json)
+priv struct Lane {
+    name: str = ""
+    marks: Vec<Mark> = []
+    at: u64 = 0
+    /// The running step and the ticks it had the body.
+    step: str = ""
+    spent: u32 = 0
+}
+
+/// Steps in a row before the job ends. A finished step costs about 0.1 microseconds a tick.
+const MOST_MARKS: u64 = 5_000
+
+/// The body, and the memory of the script that moves it.
+pub struct Bot {
+    priv lanes: Vec<Lane> = []
+    priv lane: u64 = 0
+    priv later: bool = false
+    priv edited: bool = false
+    priv doing: str = ""
+    priv fresh: bool = false
+    priv status: str = ""
+    priv groups: Vec<str> = []
+    /// Lines for the game log that were not written yet.
+    priv notes: Vec<str> = []
+    priv tick: Tick = Tick {}
+    priv run: Run = Run {}
+    priv rules: Rules = Rules {}
+    priv kit: Kit = Kit {}
+}
+
+/// Runs `body` once a tick until it answers `.Done` or `.Failed`, and remembers the answer. A step of your own is made with this.
+/// After `limit` ticks it ends with `.TimeUp`. Ticks in which something else had the body do not count.
+@inline
+pub fn Bot.step<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Tick) -> Step<T>) -> T fails { Stop } {
+    bot.drive<T>(name, limit) { bot => body(mut bot.tick) }?
+}
+
+/// Runs `body` once a tick until it answers true.
+@inline
+pub fn Bot.act(mut bot: Bot, name: str, limit: u32, body: (mut Tick) -> bool) fails { Stop } {
+    let _ = bot.drive<bool>(name, limit) { bot => if body(mut bot.tick) { .Done { value: true } } else { .More { why: name.clone() } } }?
+}
+
+/// Looks something up one time and keeps the answer for the whole job. Use it for everything of your own that steers the script.
+@inline
+pub fn Bot.ask<T: std.Json>(mut bot: Bot, name: str, body: Now -> T) -> T fails { Stop } {
+    let value = bot.drive<T>(name, 1) { bot => .Done { value: body(bot.tick.now) } }?
+    bot.pin()
+    value
+}
+
+/// Waits until `ready` answers true.
+@inline
+pub fn Bot.until(mut bot: Bot, name: str, limit: u32, ready: Now -> bool) fails { Stop } {
+    let _ = bot.drive<bool>(name, limit) { bot => if ready(bot.tick.now) { .Done { value: true } } else { .More { why: "waiting for $name" } } }?
+}
+
+/// Waits some game ticks. Twenty are one second.
+pub fn Bot.wait(mut bot: Bot, ticks: u32) fails { Stop } { bot.act("wait $ticks", ticks + 1) { t => t.ticks > ticks }? }
+
+/// Names a group of steps. When the group is done its steps are forgotten and only its answer stays, so long jobs stay small.
+/// A finished group does not run again. Take what it worked out from its answer and not from a variable outside.
+@inline
+pub fn Bot.part<T: std.Json>(mut bot: Bot, name: str, body: (mut Bot) -> T fails E) -> T fails { Stop, E } {
+    let .Some(from) = bot.enter(name)? else { return bot.verdict<T>()? }
+    let value = body(mut bot)?
+    bot.fold(name, from, std.json.encode(value))
+    value
+}
+
+/// Does `body` again and again until the player stops it. Only the running round is remembered.
+@inline
+pub fn Bot.forever(mut bot: Bot, body: (mut Bot) -> () fails E) fails { Stop, E } {
+    let from = bot.enter("forever")? ?? 0
+    body(mut bot)?
+    bot.cut(from)
+    fail bot.pause_here("next round")
+}
+
+/// Watches over everything below this line. When `alarm` answers true, `body` runs to its end and then the script goes on.
+/// The step that was interrupted starts again from what the world looks like then. Of two alarms the upper one wins.
+@inline
+pub fn Bot.whenever(mut bot: Bot, name: str, alarm: Now -> bool, body: (mut Bot) -> () fails E) fails { Stop, E } {
+    let .Some(back) = bot.breaks_in(name, alarm(bot.tick.now))? else { return }
+    body(mut bot)?
+    bot.breaks_out(back)
+}
+
+@inline
+fn Bot.drive<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -> Step<T>) -> T fails { Stop } {
+    if bot.past(name)? is .Some(m) { return m.answer<T>()? }
+    if bot.enters(name)? > limit { fail bot.give_up(name, .TimeUp, "$name took more than ${(limit + 19) / 20} seconds") }
+    match body(mut bot) {
+        .Done { value } => { bot.keep(name, std.json.encode(value)); value },
+        .More { why } => fail bot.pause_here(why),
+        .Failed { kind, why } => fail bot.give_up(name, kind, why),
+    }
+}
+
+priv fn rewind(mut bot: Bot) {
+    if bot.lanes.is_empty() { bot.lanes.push(Lane {}) }
+    for lane in mut bot.lanes { lane.at = 0 }
+    bot.lane = 0
+    bot.later = false
+    bot.groups.clear()
+}
+
+priv fn Bot.pause_here(mut bot: Bot, why: str) -> Stop {
+    bot.later = true
+    bot.status = why.clone()
+    .Later
+}
+
+/// Answers the next finished step if it is `name`. After an edit the steps from the first difference on are done again,
+/// because every verb looks at the world first. A kept fact cannot be looked up again, so losing one ends the job.
+priv fn Bot.past(mut bot: Bot, name: str) -> Option<Mark> fails { Stop } {
+    if bot.later { fail .Later }
+    let (lane, at) = (bot.lane, bot.lanes[bot.lane].at)
+    let was = match bot.lanes[lane].marks.get_view(at) {
+        .None => return .None,
+        .Some(m) => m.to_owned(),
+    }
+    if was.name == name { bot.lanes[lane].at += 1; return .Some(was) }
+    let loses = false
+    for i in at..bot.lanes[lane].marks.len() { loses = loses || bot.lanes[lane].marks[i].fact }
+    if !bot.edited || loses { fail .Trouble { kind: .Changed, why: "the script changed, step '${was.name}' is now '$name'" } }
+    bot.lanes[lane].marks.truncate(at)
+    bot.note("the script was edited, it goes on from '$name'")
+    .None
+}
+
+priv fn Bot.enters(mut bot: Bot, name: str) -> u32 fails { Stop } {
+    let at = bot.lanes[bot.lane].at
+    if at >= MOST_MARKS { fail trouble("more than $MOST_MARKS steps in a row, put the body of the loop into bot.part") }
+    let here = "${bot.lane}/$at/$name"
+    bot.fresh = bot.doing != here
+    if bot.fresh { bot.doing = here; bot.tick.phase = 0; bot.tick.count = 0 }
+    if bot.lanes[bot.lane].step != name { bot.lanes[bot.lane].step = name.clone(); bot.lanes[bot.lane].spent = 0 }
+    bot.lanes[bot.lane].spent += 1
+    bot.tick.ticks = bot.lanes[bot.lane].spent
+    bot.tick.ticks
+}
+
+priv fn Bot.keep(mut bot: Bot, name: str, move value: str) { bot.push(Mark { name: name.clone(), value }) }
+
+priv fn Bot.push(mut bot: Bot, move mark: Mark) {
+    let lane = bot.lane
+    bot.lanes[lane].marks.push(mark)
+    bot.lanes[lane].at += 1
+    bot.lanes[lane].step = ""
+    bot.doing = ""
+}
+
+priv fn Bot.pin(mut bot: Bot) {
+    let at = bot.lanes[bot.lane].at - 1
+    bot.lanes[bot.lane].marks[at].fact = true
+}
+
+priv fn Bot.give_up(mut bot: Bot, name: str, kind: Kind, why: str) -> Stop {
+    bot.push(Mark { name: name.clone(), bad: .Some(kind), value: why.clone() })
+    .Trouble { kind, why: why.clone() }
+}
+
+priv fn Mark.answer<T: std.Json>(m: Mark) -> T fails { Stop } {
+    if m.bad is .Some(kind) { fail .Trouble { kind, why: m.value.clone() } }
+    std.json.decode<T>(m.value) catch { std.json.Bad { .. } => fail .Trouble { kind: .Changed, why: "step '${m.name}' has another kind of answer now" } }
+}
+
+priv fn Bot.verdict<T: std.Json>(bot: Bot) -> T fails { Stop } {
+    let at = bot.lanes[bot.lane].at - 1
+    bot.lanes[bot.lane].marks[at].answer<T>()?
+}
+
+priv fn Bot.enter(mut bot: Bot, name: str) -> Option<u64> fails { Stop } {
+    if bot.later { fail .Later }
+    let (lane, at) = (bot.lane, bot.lanes[bot.lane].at)
+    if bot.lanes[lane].marks.get_view(at) is .Some(m) && m.name == "all of $name" { bot.lanes[lane].at += 1; return .None }
+    bot.groups.push(name.clone())
+    .Some(at)
+}
+
+priv fn Bot.cut(mut bot: Bot, from: u64) {
+    bot.lanes[bot.lane].marks.truncate(from)
+    bot.lanes[bot.lane].at = from
+    bot.lanes[bot.lane].step = ""
+    bot.doing = ""
+}
+
+priv fn Bot.fold(mut bot: Bot, name: str, from: u64, move value: str) {
+    bot.cut(from)
+    let _ = try bot.groups.pop()
+    bot.push(Mark { name: "all of $name", value })
+}
+
+priv fn Bot.breaks_in(mut bot: Bot, name: str, alarm: bool) -> Option<u64> fails { Stop } {
+    if bot.later { fail .Later }
+    let back = bot.lane
+    for i in 1..bot.lanes.len() { if bot.lanes[i].name == name { bot.lane = i; return .Some(back) } }
+    if !alarm || !(bot.tick.now.on_ground || bot.tick.now.in_water) { return .None }
+    bot.note("breaks in: $name")
+    bot.lanes.push(Lane { name: name.clone() })
+    bot.lane = bot.lanes.len() - 1
+    .Some(back)
+}
+
+priv fn Bot.breaks_out(mut bot: Bot, back: u64) {
+    bot.note("goes on after ${bot.lanes[bot.lane].name}")
+    let _ = try bot.lanes.remove(bot.lane)
+    bot.lane = back
+    bot.doing = ""
+}

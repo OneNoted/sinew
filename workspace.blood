@@ -1,0 +1,22 @@
+Workspace {
+    members: [
+        "sinew",
+        "lumberjack",
+        "roam",
+        "cookbook",
+        "bench",
+        "sdk/packages/core/prim",
+        "sdk/packages/core/wire",
+        "sdk/packages/core/abi_vtable",
+        "sdk/packages/core/math",
+        "sdk/packages/core/pack",
+        "sdk/packages/core/bcfg",
+        "sdk/packages/engine/theme",
+        "sdk/packages/engine/mesh",
+        "sdk/packages/game/resource",
+        "sdk/packages/game/content",
+        "sdk/packages/game/combat",
+        "sdk/packages/game/ai",
+        "sdk/packages/sdk",
+    ]
+}

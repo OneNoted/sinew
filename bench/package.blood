@@ -1,0 +1,9 @@
+Package {
+    name: "bench"
+    entry: "bench.main"
+    caps: [.Stdio, .Clock]
+    deps: [
+        Dep { name: "marrow", caps: [] },
+        Dep { name: "sinew", source: .Path { path: "../sinew" }, caps: [] },
+    ]
+}

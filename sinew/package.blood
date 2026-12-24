@@ -1,0 +1,11 @@
+Package {
+    name: "sinew"
+    caps: []
+    unloaded: ["sinew/marrow.blood"]
+    deps: [
+        Dep { name: "marrow", caps: [] },
+        Dep { name: "ai", caps: [] },
+        Dep { name: "prim", caps: [] },
+        Dep { name: "resource", caps: [] },
+    ]
+}

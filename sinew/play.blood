@@ -1,0 +1,253 @@
+namespace sinew
+
+/// What the body may do on its own. A script cannot change it. The defaults hurt nobody.
+@derive(Copy)
+pub struct Rules {
+    /// Eat when the food bar falls to this. 0 turns it off.
+    pub eat_at: u32 = 14
+    /// Stop and tell the player when health falls to this.
+    pub stop_at_health: f32 = 6.0
+    /// Longest planned fall.
+    pub most_fall: u32 = 3
+    /// Most degrees the view turns in one tick.
+    pub turn: f32 = 30.0
+    /// Dig blocks that did not grow there by nature.
+    pub break_builds: bool = false
+}
+
+/// How a script is started.
+@derive(Copy)
+pub struct Play {
+    /// Starts, pauses and resumes. With Shift it stops.
+    pub key: u32 = 'K'
+    pub rules: Rules = Rules {}
+}
+
+@derive(Copy, Eq, std.Json)
+priv enum Mode { Off, Running, Paused }
+
+priv struct Run {
+    name: str = ""
+    key: u32 = 0
+    mode: Mode = .Off
+    note: str = ""
+    heard: u64 = 0
+    ticks: u64 = 0
+    /// The view the bot asked for, and how far the real one drifted from it.
+    view: Option<(f32, f32)> = .None
+    pull: f32 = 0.0
+}
+
+/// A turn that the next frames still have to make, in even parts.
+@derive(Copy)
+priv struct Turn { yaw: f32 = 0.0, pitch: f32 = 0.0, frames: u32 = 0 }
+
+/// What the verbs of the library know about the world and the body. None of it is saved.
+struct Kit {
+    dim: i32 = 0
+    ground: Ground = Ground {}
+    plan: Planner = Planner {}
+    legs: Legs = Legs {}
+    hands: Hands = Hands {}
+    grudges: Vec<Grudge> = []
+    shunned: Vec<Pos> = []
+    body: Moving = Moving {}
+    expect: Option<Moving> = .None
+    near: Vec<ai.ColliderBox> = []
+    drift: f64 = 0.0
+    off: f64 = 0.0
+    held: u32 = 0
+    /// The part of the turn that the frames of this tick still have to make.
+    turn: Turn = Turn {}
+    frames: u32 = 0
+    idle: u32 = 0
+}
+
+/// Runs `script` one tick further. Call it from `on_client_tick`, once for each script of the mod.
+@inline
+pub fn play(name: str, o: Play = Play {}, script: (mut Bot) -> Result<(), Stop>) needs { marrow.Core, Body } {
+    let .Some(lease) = marrow.state_claim<Bot>({ => Bot {} }) else { return }
+    defer marrow.state_release(move lease)
+    if lease.value.ready(name, o) {
+        let end = try lease.value.habits()
+        if end is .Ok(_) { end = script(mut lease.value) }
+        lease.value.settle(end)
+    }
+    lease.value.speak()
+}
+
+priv fn Bot.speak(mut bot: Bot) needs { Body } {
+    for line in bot.notes { Body.log(.Info, line) }
+    bot.notes.clear()
+}
+
+priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
+    let mine = bot.run.name == name && bot.run.mode != .Off
+    if Body.key_just_pressed(o.key) && !typing() {
+        let shift = Body.mods_mask() & marrow.MOD_SHIFT != 0
+        if !mine && !shift { bot.start(name, o); return false }
+        if mine && shift { bot.stop("stopped"); return false }
+        if mine && bot.run.mode == .Running { bot.pause("paused"); return false }
+        if mine { bot.run.mode = .Running; bot.run.note = "" }
+    }
+    if !mine { return false }
+    bot.rules = o.rules
+    if !sense(mut bot) { bot.stop("you left the world"); return false }
+    if bot.tick.now.dead { bot.stop("you died"); return false }
+    bot.kit.ground.follow(bot.kit.dim, here_of(bot))
+    if bot.run.mode == .Paused { return false }
+    if bot.touched() { bot.pause("you have control"); return false }
+    if bot.tick.now.health <= o.rules.stop_at_health { bot.pause("health is low"); return false }
+    if typing() { bot.rest(); return false }
+    bot.run.ticks += 1
+    rewind(mut bot)
+    true
+}
+
+priv fn Bot.start(mut bot: Bot, name: str, o: Play) needs { Body } {
+    bot = Bot { run: Run { name: name.clone(), key: o.key, mode: .Running, heard: newest_line() }, rules: o.rules }
+    Body.log(.Info, "$name started")
+}
+
+priv fn Bot.pause(mut bot: Bot, why: str) needs { Body } {
+    bot.rest()
+    bot.run.mode = .Paused
+    bot.run.note = why.clone()
+    Body.log(.Info, "${bot.run.name} paused: $why")
+}
+
+priv fn Bot.stop(mut bot: Bot, why: str) needs { Body } {
+    bot.rest()
+    bot.speak()
+    Body.log(.Info, "${bot.run.name}: $why")
+    bot = Bot { run: Run { name: bot.run.name.clone(), note: why.clone() } }
+}
+
+/// Lets go of every key. The step that was running starts again when it gets the body back.
+priv fn Bot.rest(mut bot: Bot) needs { Body } {
+    for action in 0..=marrow.ACTION_USE { Body.action_set_held(action, false) }
+    bot.kit.held = 0
+    bot.kit.turn = Turn {}
+    bot.kit.expect = .None
+    bot.run.view = .None
+    bot.run.pull = 0.0
+    bot.doing = ""
+}
+
+priv fn Bot.habits(mut bot: Bot) needs { Body } fails { Stop } {
+    let eat_at = bot.rules.eat_at
+    bot.whenever("eat", { now => now.food <= eat_at && !now.screen_open && food_slot().is_some() }) { bot => bot.eat()? }?
+}
+
+priv fn Bot.settle(mut bot: Bot, end: Result<(), Stop>) needs { Body } {
+    bot.edited = false
+    match end {
+        .Ok(_) => bot.stop("done"),
+        .Err(.Trouble { why, .. }) => bot.stop("gave up, $why"),
+        .Err(.Later) => bot.send(),
+    }
+}
+
+/// Guards the wishes of this tick and hands them to the game. This is the only place that writes input.
+priv fn Bot.send(mut bot: Bot) needs { Body } {
+    guard(mut bot)
+    predict(mut bot)
+    let (hold, click) = (bot.tick.hold, bot.tick.click)
+    for action in 0..=marrow.ACTION_USE { if held(hold, action) != held(bot.kit.held, action) { Body.action_set_held(action, held(hold, action)) } }
+    bot.kit.held = hold
+    for action in 0..marrow.ACTION_COUNT { if held(click, action) { Body.action_click(action) } }
+    let (yaw, pitch) = (bot.tick.now.yaw, bot.tick.now.pitch)
+    if bot.tick.look is .Some(to) {
+        let (dy, dp) = turn_to(bot, to)
+        let most = bot.rules.turn
+        dy = std.num.clamp(dy, - most, most)
+        dp = std.num.clamp(dp, - most, most)
+        yaw += dy
+        pitch += dp
+        if bot.kit.frames == 0 { Body.turn_view(dy, dp) } else { bot.kit.turn = Turn { yaw: dy, pitch: dp, frames: bot.kit.frames } }
+    }
+    bot.kit.frames = 0
+    bot.run.view = .Some((yaw, pitch))
+    bot.kit.idle = if hold == 0 && click == 0 && bot.tick.look.is_none() && !bot.tick.now.screen_open { bot.kit.idle + 1 } else { 0 }
+    if bot.kit.idle == 40 { bot.note("stands still: ${bot.status}") }
+}
+
+/// Reads the player into `bot.tick.now` and clears the wishes. Answers false when there is no player.
+priv fn sense(mut bot: Bot) -> bool needs { Body } {
+    let .Some(v) = Body.player_vitals(ME) else { return false }
+    let feet = if Body.player_pose(ME) is .Some(p) { p.0 } else { Body.player_pos(ME) }
+    let (yaw, pitch) = Body.view_angles()
+    let was = bot.tick.now
+    let left = bot.kit.turn
+    bot.kit.turn = Turn {}
+    if bot.run.view is .Some(v) { bot.run.view = .Some((v.0 - left.yaw, v.1 - left.pitch)) }
+    bot.kit.dim = Body.player_dim(ME)
+    bot.tick.hold = 0
+    bot.tick.click = 0
+    bot.tick.look = .None
+    bot.tick.now = Now {
+        feet, yaw, pitch, health: v.health, food: v.food, air: v.air
+        on_ground: v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0
+        in_water: v.flags & marrow.PLAYER_FLAG_IN_WATER != 0
+        sprinting: v.flags & marrow.PLAYER_FLAG_SPRINTING != 0
+        dead: v.flags & marrow.PLAYER_FLAG_DEAD != 0
+        screen_open: Body.gui_screen_open()
+        target: if v.target_kind == marrow.TARGET_BLOCK { .Some(at(v.target_bx, v.target_by, v.target_bz)) } else { .None }
+    }
+    observe(mut bot, was)
+    true
+}
+
+/// True when the player pressed a key of the game or pulled the view.
+priv fn Bot.touched(mut bot: Bot) -> bool needs { Body } {
+    if !bot.tick.now.screen_open { for action in 0..marrow.ACTION_COUNT { if Body.action_raw_down(action) { return true } } }
+    let .Some(view) = bot.run.view else { return false }
+    bot.run.pull = bot.run.pull * 0.9 + std.f32.abs(turn_between(view.0, bot.tick.now.yaw)) + std.f32.abs(bot.tick.now.pitch - view.1)
+    bot.run.pull > 4.0
+}
+
+priv fn typing() -> bool needs { Body } { Body.gui_screen_open() && Body.menu_info().is_none() }
+
+priv fn here_of(bot: Bot) -> Pos { pos_of(bot.tick.now.feet) }
+
+/// True when it is safe to change plans: on the ground or in water, not in the middle of a jump.
+priv fn settled(bot: Bot) -> bool { bot.tick.now.on_ground || bot.tick.now.in_water }
+
+priv fn turn_to(bot: Bot, to: marrow.Vec3d) -> (f32, f32) {
+    let feet = bot.tick.now.feet
+    let (dx, dy, dz) = (to.x - feet.x, to.y - feet.y - EYE, to.z - feet.z)
+    let degrees: f64 = 180.0 / std.f64.PI
+    let yaw = (std.f64.atan2(- dx, dz) * degrees).to_f32()
+    let pitch = (- std.f64.atan2(dy, std.f64.hypot(dx, dz)) * degrees).to_f32()
+    (turn_between(bot.tick.now.yaw, yaw), pitch - bot.tick.now.pitch)
+}
+
+fn Bot.note(mut bot: Bot, line: str) { bot.notes.push(line.clone()) }
+
+@derive(std.Json)
+priv struct Saved { name: str, key: u32, mode: Mode, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos> }
+
+/// Call it from `on_state_save`. A script then goes on after a hot reload, also when it was edited.
+pub fn save() -> Vec<u8> needs { marrow.Core } {
+    let .Some(lease) = marrow.state_claim<Bot>({ => Bot {} }) else { return [] }
+    defer marrow.state_release(move lease)
+    if lease.value.run.mode == .Off || lease.value.lanes.is_empty() { return [] }
+    let saved = Saved { name: lease.value.run.name.clone(), key: lease.value.run.key, mode: lease.value.run.mode, heard: lease.value.run.heard, ticks: lease.value.run.ticks, job: lease.value.lanes[0].clone(), shunned: lease.value.kit.shunned.clone() }
+    let text = std.json.encode(saved)
+    if text.len() > 65_000 { marrow.Core.log(.Warn, "the job is too long to carry over, it starts from the top"); return [] }
+    std.bytes.of_str(text)
+}
+
+/// Call it from `on_state_load`.
+pub fn load(raw: [u8]) needs { marrow.Core } {
+    let s = try { std.json.decode<Saved>(std.text.from_utf8_slice(raw)?)? } catch { std.Malformed { .. } => return, std.json.Bad { .. } => return }
+    marrow.Core.log(.Info, "${s.name} goes on after ${s.job.marks.len()} steps")
+    let bot = Bot { lanes: [s.job.clone()], edited: true, run: Run { name: s.name.clone(), key: s.key, mode: s.mode, heard: s.heard, ticks: s.ticks }, kit: Kit { shunned: s.shunned.clone() } }
+    if marrow.state_init(move bot) is .Some(lease) { marrow.state_release(move lease) }
+}
+
+/// Call it from `on_shutdown`.
+pub fn close() needs { marrow.Core, marrow.InputWrite } {
+    for action in 0..=marrow.ACTION_USE { marrow.InputWrite.action_set_held(action, false) }
+    marrow.state_drop<Bot>()
+}

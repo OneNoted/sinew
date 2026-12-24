@@ -1,0 +1,8 @@
+Package {
+    name: "cookbook"
+    caps: []
+    deps: [
+        Dep { name: "marrow", caps: [] },
+        Dep { name: "sinew", source: .Path { path: "../sinew" }, caps: [] },
+    ]
+}

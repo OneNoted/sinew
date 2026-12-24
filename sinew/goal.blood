@@ -1,0 +1,72 @@
+namespace sinew
+
+const ROOT2: f64 = 1.4142135623730951
+/// Ticks to sprint one block on flat ground, from the steady speed of 0.2806 blocks a tick.
+const SPRINT: f64 = 3.56
+/// Extra ticks for a step up.
+const JUMP: f64 = 3.2
+
+fn Goal.text(g: Goal) -> str {
+    match g {
+        .On { to } => to.text(),
+        .Near { to, within } => "within $within of ${to.text()}",
+        .Reach { to } => "reach of ${to.text()}",
+        .Beside { .. } => "somebody",
+        .Column { x, z } => "column $x $z",
+        .AwayFrom { from, blocks } => "$blocks away from ${from.text()}",
+    }
+}
+
+/// The one place the goal is about, when it has one.
+fn Goal.spot(g: Goal) -> Option<Pos> {
+    match g {
+        .On { to } | .Reach { to } => .Some(to),
+        .Near { to, .. } => .Some(to),
+        .Column { .. } | .AwayFrom { .. } | .Beside { .. } => .None,
+    }
+}
+
+/// True when standing in `c` is arriving.
+fn Goal.met(g: Goal, ground: Ground, c: Pos) -> bool {
+    match g {
+        .On { to } => c == to,
+        .Near { to, within } => c.distance(to) <= within.to_f64(),
+        .Reach { to } => c != to && c.up() != to && c.down() != to && ground.sees(marrow.Vec3d { y: c.y.to_f64() + EYE, ..c.middle() }, to),
+        .Column { x, z } => c.x == x && c.z == z,
+        .AwayFrom { from, blocks } => c.distance(from) >= blocks.to_f64(),
+        .Beside { .. } => false,
+    }
+}
+
+/// The fewest ticks that can still be needed from `c`. Never too high, so the search finds a cheapest way.
+fn Goal.left(g: Goal, c: Pos) -> f64 {
+    let (dx, dy, dz, slack): (i32, i32, i32, f64) = match g {
+        .On { to } => (to.x - c.x, to.y - c.y, to.z - c.z, 0.0),
+        .Near { to, within } => (to.x - c.x, to.y - c.y, to.z - c.z, within.to_f64()),
+        .Reach { to } => (to.x - c.x, to.y - c.y, to.z - c.z, 5.0),
+        .Column { x, z } => (x - c.x, 0, z - c.z, 0.0),
+        .AwayFrom { from, blocks } => return std.num.max(blocks.to_f64() - c.distance(from), 0.0) * SPRINT,
+        .Beside { .. } => return 0.0,
+    }
+    let (ax, az) = (std.i32.abs(dx).to_f64(), std.i32.abs(dz).to_f64())
+    let level = std.num.max(ax, az) + (ROOT2 - 1.0) * std.num.min(ax, az)
+    let climb: f64 = if dy > 0 { dy.to_f64() * JUMP } else { 0.0 }
+    std.num.max(level - slack, 0.0) * SPRINT + std.num.max(climb - slack * JUMP, 0.0)
+}
+
+const REACH: f64 = 4.3
+
+/// True when a straight line from the eye to the middle of a block meets nothing solid within reach.
+fn Ground.sees(g: Ground, eye: marrow.Vec3d, to: Pos) -> bool {
+    let end = to.middle()
+    let far = apart(eye, end)
+    if far > REACH { return false }
+    let steps = (far * 10.0).to_u64() + 1
+    for i in 0..steps {
+        let t = i.to_f64() / steps.to_f64()
+        let c = at(std.f64.floor(eye.x + (end.x - eye.x) * t).to_i32(), std.f64.floor(eye.y + (end.y - eye.y) * t).to_i32(), std.f64.floor(eye.z + (end.z - eye.z) * t).to_i32())
+        if c == to { return true }
+        if !(g.room(c) is .Open | .Water) { return false }
+    }
+    true
+}

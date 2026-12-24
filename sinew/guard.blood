@@ -1,0 +1,58 @@
+namespace sinew
+
+const FORWARD_SPRINT_JUMP: u32 = 0b101_0001
+const MOVES: u32 = 0b111_1111
+
+/// What happens when these keys are held for `on` ticks and then let go: the deepest fall and whether it ends in something that hurts.
+priv fn foresee(mut bot: Bot, keys: u32, yaw: f64, on: u32) -> (f64, bool) needs { Body } {
+    let body = bot.kit.body
+    let top = body.pos.y
+    let deepest: f64 = 0.0
+    for i in 0..24u32 {
+        body.step(if i < on { keys } else { 0 }, yaw, mut bot.kit.ground, mut bot.kit.near)
+        let at = pos_of(marrow.Vec3d { y: body.pos.y + 0.01, ..body.pos })
+        if bot.kit.ground.room(at) is .Harm || bot.kit.ground.room(at.up(-1)) is .Harm { return (deepest, true) }
+        if body.grounded || bot.kit.ground.room(at) is .Water { top = body.pos.y } else { top = std.num.max(top, body.pos.y) }
+        deepest = std.num.max(deepest, top - body.pos.y)
+        if body.grounded && i > on + 6 { break }
+    }
+    (deepest, false)
+}
+
+/// Checks the wanted keys against the look-ahead and takes the nearest safe ones instead.
+priv fn guard(mut bot: Bot) needs { Body } {
+    if bot.tick.now.in_water || bot.tick.now.screen_open { return }
+    let yaw = bot.tick.now.yaw.to_f64()
+    if bot.tick.look is .Some(to) { let (d, _) = turn_to(bot, to); yaw += std.num.clamp(d, - bot.rules.turn, bot.rules.turn).to_f64() }
+    let want = bot.tick.hold
+    let move_keys = want & MOVES
+    if move_keys == 0 && bot.tick.now.on_ground { return }
+    let most = bot.rules.most_fall.to_f64() + 0.6
+    for (n, drop) in [(0u32, 0u32), (1, 1u32 << marrow.ACTION_JUMP), (2, (1u32 << marrow.ACTION_JUMP) | (1u32 << marrow.ACTION_SPRINT)), (3, MOVES)] {
+        let keys = move_keys & ~drop
+        let (fall, hurt) = foresee(mut bot, keys, yaw, 2)
+        if n == 3 || (fall <= most && !hurt) {
+            if n > 0 { bot.note("guard: rung $n at ${here_of(bot).text()}, fall ${fall.to_i64()}, hurt $hurt") }
+            bot.tick.hold = (want & ~MOVES) | keys
+            if n == 3 { bot.tick.press(marrow.ACTION_SNEAK) }
+            return
+        }
+    }
+}
+
+/// Compares the last look-ahead with what the game really did, then looks one tick ahead with the final keys.
+priv fn predict(mut bot: Bot) needs { Body } {
+    if bot.kit.expect is .Some(e) {
+        let off = apart(e.pos, bot.tick.now.feet)
+        bot.kit.off = off
+        if off < 1.0 { bot.kit.drift = std.num.max(bot.kit.drift, off) }
+    }
+    bot.kit.expect = .None
+    bot.kit.off = if bot.tick.now.in_water { 0.0 } else { bot.kit.off }
+    if bot.tick.now.in_water || bot.tick.now.screen_open { return }
+    let yaw = bot.tick.now.yaw.to_f64()
+    if bot.tick.look is .Some(to) { let (d, _) = turn_to(bot, to); yaw += std.num.clamp(d, - bot.rules.turn, bot.rules.turn).to_f64() }
+    let body = bot.kit.body
+    body.step(bot.tick.hold, yaw, mut bot.kit.ground, mut bot.kit.near)
+    bot.kit.expect = .Some(body)
+}

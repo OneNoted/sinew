@@ -1,0 +1,7 @@
+sdk/
+*.clot
+*.clot.log
+.blood/
+logs/
+docs/study/
+docs/DESIGN.md

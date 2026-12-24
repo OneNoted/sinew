@@ -1,0 +1,94 @@
+namespace sinew
+
+/// A stack in the bag.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Stack { pub slot: u32, pub item: u64, pub count: u32 }
+
+/// Which container `store` uses and what stays in the bag.
+@derive(Copy)
+pub struct Store {
+    /// A certain container. Without it the nearest chest is used.
+    pub at: Option<Pos> = .None
+    /// How many stay in the bag. Whole stacks move, so a few more may go in.
+    pub keep: u32 = 0
+}
+
+/// How many of an item are in the bag.
+pub fn Bot.count(mut bot: Bot, item: str) -> u32 needs { Body } fails { Stop } {
+    bot.drive<u32>("count $item", 1) { _ => .Done { value: bag_count(hash_of(item)) } }?
+}
+
+/// Everything in the bag.
+pub fn Bot.bag(mut bot: Bot) -> Vec<Stack> needs { Body } fails { Stop } {
+    bot.drive<Vec<Stack>>("bag", 1) { _ =>
+        let all: Vec<Stack> = []
+        for slot in 0..36u32 {
+            let s = Body.player_slot_get(ME, slot.to_u16())
+            if s.amount > 0 { all.push(Stack { slot, item: s.key.bits, count: s.amount.to_u32() }) }
+        }
+        .Done { value: all }
+    }?
+}
+
+/// Walks to a chest and puts an item in. Done means the bag holds only `keep` of it.
+pub fn Bot.store(mut bot: Bot, item: str, o: Store = Store {}) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("store $item") { bot =>
+        if bot.count(item)? <= o.keep { return true }
+        let chest = if o.at is .Some(p) { p } else { bot.find("chest")?.at }
+        bot.open(chest)?
+        let _ = bot.drive<bool>("put $item", 400) { bot => put(mut bot, hash_of(item), item, o.keep) }?
+        bot.close_screen()?
+        true
+    }?
+}
+
+/// Walks to a container, opens it and waits for its screen.
+pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
+    let to = block.spot()
+    let _ = bot.drive<bool>("open ${to.text()}", 6000) { bot =>
+        if bot.fresh { bot.kit.hands = Hands {} }
+        if Body.menu_info().is_some() { return .Done { value: true } }
+        if come_close(mut bot, to) is .Some(step) { return step }
+        bot.tick.look(to.middle())
+        bot.kit.hands.busy += 1
+        if bot.kit.hands.busy > 60 { return .Failed { kind: .Refused, why: "${block_name(bot, to)} at ${to.text()} does not open" } }
+        if bot.tick.now.target == .Some(to) && bot.kit.hands.busy % 10 == 5 { bot.tick.tap(marrow.ACTION_USE) }
+        .More { why: "opening" }
+    }?
+}
+
+/// Closes the open container.
+pub fn Bot.close_screen(mut bot: Bot) needs { Body } fails { Stop } {
+    let _ = bot.drive<bool>("close", 40) { _ =>
+        if Body.menu_info().is_none() { return .Done { value: true } }
+        let _ = Body.close_local_screen()
+        .More { why: "closing" }
+    }?
+}
+
+priv fn bag_count(want: u64) -> u32 needs { Body } {
+    let sum: i64 = 0
+    for slot in 0..36u32 {
+        let s = Body.player_slot_get(ME, slot.to_u16())
+        if s.key.bits == want { sum += s.amount }
+    }
+    sum.to_u32()
+}
+
+priv fn put(mut bot: Bot, want: u64, item: str, keep: u32) -> Step<bool> needs { Body } {
+    if bot.fresh { bot.kit.hands = Hands {}; bot.tick.count = 0 }
+    let .Some(m) = Body.menu_info() else { return .Failed { kind: .Refused, why: "the chest was closed" } }
+    let slots: Vec<marrow.StackHandle> = Vec.filled<marrow.StackHandle>(m.slot_count.to_u64(), marrow.stack_handle_empty())
+    let _ = Body.menu_slots(mut slots)
+    let (left, from): (i64, Option<u64>) = (0, .None)
+    for i in (m.slot_count - m.player_slot_count).to_u64()..slots.len() { if slots[i].key.bits == want { left += slots[i].amount; from = .Some(i) } }
+    let .Some(slot) = from else { return .Done { value: true } }
+    if left <= keep.to_i64() { return .Done { value: true } }
+    if left != bot.tick.count { bot.tick.count = left; bot.kit.hands.wrong = 0 }
+    if bot.tick.ticks % 4 == 1 {
+        bot.kit.hands.wrong += 1
+        if bot.kit.hands.wrong > 4 { return .Failed { kind: .Full, why: "no room for $item in the chest" } }
+        let _ = Body.menu_click(m.container_id, slot.to_i32(), 0, marrow.MENU_CLICK_QUICK_MOVE)
+    }
+    .More { why: "putting $item into the chest" }
+}

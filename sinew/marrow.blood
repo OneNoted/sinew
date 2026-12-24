@@ -1,0 +1,11 @@
+Library {
+    id: "sinew"
+    name: "Sinew"
+    version: "0.1.0"
+    sdk: "^0.3.4"
+    side: .Client
+    mc: ["26.4.1"]
+    caps: []
+    hooks: []
+    deps: []
+}

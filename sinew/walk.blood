@@ -1,0 +1,184 @@
+namespace sinew
+
+/// The memory of one walk. It is thrown away when something else had the body.
+struct Legs {
+    goal: Option<Goal> = .None
+    route: Vec<Pos> = []
+    next: u64 = 0
+    partial: bool = false
+    edition: u64 = 0
+    best_left: f64 = 0.0
+    since: u64 = 0
+    tries: u32 = 0
+    dark: u32 = 0
+    /// The least that was left at the start of a stretch, and the stretches since then that did not come closer.
+    closest: f64 = 1.0e9
+    detours: u32 = 0
+}
+
+/// Ticks without progress before the walk tries another way.
+const PATIENCE: u64 = 50
+const TRIES: u32 = 4
+/// Places the planner looks at in one tick.
+const BUDGET: u32 = 1500
+
+
+
+/// The cell the body really stands on, also when its middle is over an edge.
+priv fn stands(bot: Bot) -> Pos {
+    let here = here_of(bot)
+    if !(bot.kit.ground.footing(here) is .No) { return here }
+    if bot.kit.ground.footing(here.up(1)) is .Dry { return here.up(1) }
+    for d in [0.3f64, -0.3] {
+        let x = pos_of(marrow.Vec3d { x: bot.tick.now.feet.x + d, y: bot.tick.now.feet.y + 0.01, z: bot.tick.now.feet.z })
+        if !(bot.kit.ground.footing(x) is .No) { return x }
+        let z = pos_of(marrow.Vec3d { x: bot.tick.now.feet.x, y: bot.tick.now.feet.y + 0.01, z: bot.tick.now.feet.z + d })
+        if !(bot.kit.ground.footing(z) is .No) { return z }
+    }
+    here
+}
+
+priv fn blames(mut bot: Bot, at: Pos) {
+    let now = bot.run.ticks
+    bot.kit.grudges.retain { g => g.until > now }
+    if bot.kit.grudges.len() < 64 { bot.kit.grudges.push(Grudge { at, until: now + 12000 }) }
+}
+
+/// One tick of a walk. Other verbs use it too when their target is out of reach.
+priv fn walk(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
+    let .Some(goal) = settle_goal(bot, to) else { return .Failed { kind: .Missing, why: "it is gone" } }
+    if bot.fresh || bot.kit.legs.goal != .Some(goal) { bot.kit.legs = Legs { goal: .Some(goal), since: bot.run.ticks } }
+    let here = stands(bot)
+    if goal.met(bot.kit.ground, here) && settled(bot) { return .Done { value: true } }
+    if !settled(bot) && bot.kit.legs.route.is_empty() { return .More { why: "landing" } }
+    if bot.kit.legs.route.is_empty() || bot.kit.legs.next >= bot.kit.legs.route.len() { return think(mut bot, here, goal) }
+    follow_route(mut bot, here, goal)
+}
+
+priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> {
+    if !bot.kit.ground.knows(here_of(bot), 8) && bot.run.ticks - bot.kit.legs.since < 60 { return .More { why: "waiting for the world around" } }
+    if !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != goal || bot.kit.plan.lo != bot.kit.ground.lo { bot.kit.plan.begin(bot.kit.ground, here, goal) }
+    let found = bot.kit.plan.work(bot.kit.ground, bot.kit.grudges, BUDGET)
+    if found is .Busy { return .More { why: "looking for a way to ${goal.text()}" } }
+    if found is .Unseen {
+        bot.kit.plan.state = .Idle
+        bot.kit.legs.dark += 1
+        if bot.kit.legs.dark > 600 { return .Failed { kind: .NoPath, why: "the world ends at ${here.text()}, it is not loaded" } }
+        return .More { why: "waiting at the edge of the loaded world" }
+    }
+    bot.kit.legs.dark = 0
+    if found is .Partly {
+        let left = goal.left(here)
+        if left < bot.kit.legs.closest - 8.0 { bot.kit.legs.closest = left; bot.kit.legs.detours = 0 } else { bot.kit.legs.detours += 1 }
+    }
+    if found is .Hopeless || bot.kit.plan.route.len() < 2 || bot.kit.legs.detours > 2 {
+        bot.kit.plan.state = .Idle
+        if bot.kit.plan.seen < 20 { bot.note(bot.kit.ground.draw(here)); return .Failed { kind: .Stuck, why: "I am shut in at ${here.text()}" } }
+        return .Failed { kind: .NoPath, why: "no way to ${goal.text()}" }
+    }
+    bot.kit.legs.route = bot.kit.plan.route.clone()
+    bot.kit.legs.partial = found is .Partly
+    bot.kit.legs.next = 1
+    bot.kit.legs.edition = bot.kit.ground.edition
+    bot.kit.legs.best_left = std.f64.INFINITY
+    bot.kit.legs.since = bot.run.ticks
+    bot.kit.plan.state = .Idle
+    bot.note("way to ${goal.text()}: ${bot.kit.legs.route.len()} cells, ${bot.kit.plan.cost.to_i64()} ticks, looked at ${bot.kit.plan.seen}")
+    .More { why: "found a way" }
+}
+
+/// True when a straight walk from the body to the middle of `to` stays on good footing.
+priv fn straight(bot: Bot, to: Pos) -> bool {
+    let end = to.middle()
+    let far = flat(bot.tick.now.feet, end)
+    let steps = (far * 4.0).to_i32() + 1
+    for i in 0..=steps {
+        let t = i.to_f64() / steps.to_f64()
+        let (x, z) = (bot.tick.now.feet.x + (end.x - bot.tick.now.feet.x) * t, bot.tick.now.feet.z + (end.z - bot.tick.now.feet.z) * t)
+        for (ox, oz) in [(0.3f64, 0.3f64), (0.3, -0.3), (-0.3, 0.3), (-0.3, -0.3)] {
+            let c = at(std.f64.floor(x + ox).to_i32(), to.y, std.f64.floor(z + oz).to_i32())
+            if bot.kit.ground.footing(c) is .No { return false }
+        }
+    }
+    true
+}
+
+priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } {
+    let last = bot.kit.legs.route.len() - 1
+    let (near, closest): (u64, f64) = (bot.kit.legs.next, 3.0)
+    for i in std.u64.saturating_sub(bot.kit.legs.next, 3)..std.num.min(bot.kit.legs.next + 10, last + 1) {
+        let c = bot.kit.legs.route[i]
+        let rise: f64 = if bot.tick.now.in_water { bot.tick.now.feet.y } else { c.y.to_f64() }
+        let d = apart(bot.tick.now.feet, marrow.Vec3d { y: rise, ..c.middle() })
+        if d < closest { near = if d < 0.8 { i + 1 } else { i }; closest = d }
+    }
+    bot.kit.legs.next = std.num.min(near, last)
+    if here == bot.kit.legs.route[last] && settled(bot) {
+        bot.kit.legs.route.clear()
+        blames(mut bot, here)
+        return .More { why: "next stretch" }
+    }
+    if bot.kit.legs.edition != bot.kit.ground.edition {
+        bot.kit.legs.edition = bot.kit.ground.edition
+        for i in bot.kit.legs.next..std.num.min(bot.kit.legs.next + 8, last + 1) {
+            if bot.kit.ground.footing(bot.kit.legs.route[i]) is .No { bot.kit.legs.route.clear(); return .More { why: "the way changed" } }
+        }
+    }
+    let next = bot.kit.legs.route[bot.kit.legs.next]
+    let left = (last - bot.kit.legs.next).to_f64() + flat(bot.tick.now.feet, next.middle())
+    if left < bot.kit.legs.best_left - 0.3 { bot.kit.legs.best_left = left; bot.kit.legs.since = bot.run.ticks }
+    if bot.run.ticks - bot.kit.legs.since > PATIENCE {
+        bot.kit.legs.tries += 1
+        blames(mut bot, next)
+        bot.note("no progress at ${here.text()}, next is ${next.text()}")
+        if bot.kit.legs.tries >= TRIES { return .Failed { kind: .Stuck, why: "stuck at ${here.text()} on the way to ${goal.text()}" } }
+        bot.kit.legs.route.clear()
+        return .More { why: "tries another way" }
+    }
+    let aim = next
+    if next.y == here.y || bot.tick.now.in_water {
+        for i in bot.kit.legs.next + 1..std.num.min(bot.kit.legs.next + 8, last + 1) {
+            let c = bot.kit.legs.route[i]
+            if c.y != next.y || !straight(bot, c) { break }
+            aim = c
+        }
+    }
+    let to = aim.middle()
+    let away = flat(bot.tick.now.feet, to)
+    let (turn, _) = turn_to(bot, to)
+    if away > 0.5 || std.f32.abs(turn) >= 60.0 || next == bot.kit.legs.route[last] { bot.tick.look(marrow.Vec3d { x: to.x, y: bot.tick.now.feet.y + EYE - std.num.min(away * 0.15, 0.6), z: to.z }) }
+    if std.f32.abs(turn) < 60.0 {
+        bot.tick.press(marrow.ACTION_FORWARD)
+        if std.f32.abs(turn) < 25.0 && bot.tick.now.food > 6 && away > 1.2 { bot.tick.press(marrow.ACTION_SPRINT) }
+    }
+    if (bot.tick.now.on_ground && next.y > here.y && flat(bot.tick.now.feet, next.middle()) < 1.5 && std.f32.abs(turn) < 45.0) || bot.tick.now.in_water { bot.tick.press(marrow.ACTION_JUMP) }
+    .More { why: "walking to ${goal.text()}, ${left.to_i64()} left" }
+}
+
+/// Walks to a place and stops there. Fails with `.NoPath` or `.Stuck`, and never hangs.
+pub fn Bot.goto<P: Place>(mut bot: Bot, to: P) needs { Body } fails { Stop } {
+    let goal = to.goal()
+    let _ = bot.drive<bool>("goto ${goal.text()}", 12_000) { bot => walk(mut bot, goal) }?
+}
+
+/// Follows an entity until `ticks` are over. 0 means until the player stops it.
+pub fn Bot.follow(mut bot: Bot, who: Entity, ticks: u32 = 0) needs { Body } fails { Stop } {
+    let limit = if ticks == 0 { std.u32.MAX } else { ticks }
+    let _ = bot.drive<bool>("follow", limit) { bot =>
+        if ticks > 0 && bot.tick.ticks >= ticks { return .Done { value: true } }
+        match walk(mut bot, .Beside { who: who.id, within: 3 }) {
+            .Failed { kind, why } => .Failed { kind, why },
+            .More { why } => .More { why },
+            .Done { .. } => .More { why: "beside it" },
+        }
+    }?
+}
+
+/// Turns "beside somebody" into a place. The old place is kept while that somebody stays near it.
+priv fn settle_goal(bot: Bot, to: Goal) -> Option<Goal> needs { Body } {
+    let .Beside { who, within } = to else { return .Some(to) }
+    let .Some(e) = Body.entity_get(ai.EntityId { bits: who }) else { return .None }
+    let now = pos_of(e.pos)
+    if bot.kit.legs.goal is .Some(.Near { to: old, .. }) && old.distance(now) < 2.0 && here_of(bot).distance(old) > within.to_f64() { return bot.kit.legs.goal }
+    .Some(.Near { to: now, within })
+}

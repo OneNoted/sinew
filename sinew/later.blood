@@ -1,0 +1,38 @@
+namespace sinew
+
+
+/// Which container `take` uses.
+@derive(Copy)
+pub struct From {
+    /// A certain container. Without it the nearest chest is used.
+    pub at: Option<Pos> = .None
+}
+
+fn planned(mut bot: Bot, what: str) needs { Body } fails { Stop } { let _ = bot.drive<bool>(what, 1) { _ => .Failed { kind: .GaveUp, why: "$what is not built yet" } }? }
+
+/// Walks to a chest and takes items out until the bag holds `count`.
+pub fn Bot.take(mut bot: Bot, item: str, count: u32, o: From = From {}) needs { Body } fails { Stop } { planned(mut bot, "take $count $item ${o.at.is_some()}")? }
+
+/// Makes this item stand at a place. Every placed block is written down, so `clean_up` can take it back.
+pub fn Bot.place<P: Spot>(mut bot: Bot, item: str, at: P) needs { Body } fails { Stop } { planned(mut bot, "place $item at ${at.spot().text()}")? }
+
+/// Takes back every block the script placed, from the top down.
+pub fn Bot.clean_up(mut bot: Bot) needs { Body } fails { Stop } { planned(mut bot, "clean up")? }
+
+/// Presses use on a block once: a door, a button, a lever.
+pub fn Bot.use_on<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } { planned(mut bot, "use ${block.spot().text()}")? }
+
+/// Puts an item in the hand, from anywhere in the bag.
+pub fn Bot.equip(mut bot: Bot, item: str) needs { Body } fails { Stop } { planned(mut bot, "equip $item")? }
+
+/// Crafts until the bag holds `count` of the item. Walks to a crafting table when the recipe needs one.
+pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop } { planned(mut bot, "craft $count $item")? }
+
+/// Hits an entity at full strength until it is gone. Never a player.
+pub fn Bot.fight(mut bot: Bot, who: Entity) needs { Body } fails { Stop } { planned(mut bot, "fight ${who.id}")? }
+
+/// Sleeps in the nearest bed until morning.
+pub fn Bot.sleep(mut bot: Bot) needs { Body } fails { Stop } { planned(mut bot, "sleep")? }
+
+/// Drops an item on the ground until the bag holds `keep` of it.
+pub fn Bot.drop(mut bot: Bot, item: str, keep: u32 = 0) needs { Body } fails { Stop } { planned(mut bot, "drop $item down to $keep")? }
