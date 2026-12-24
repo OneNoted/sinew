@@ -78,6 +78,21 @@ const BACK: u32 = 60
 
 priv fn square(c: Pos) -> Pos { at(c.x >> 4, 0, c.z >> 4) }
 
+/// Starts the search from the goal backwards again.
+priv fn Planner.look_behind(mut p: Planner) {
+    p.known = Set.new()
+    p.behind.clear()
+    p.tested = 0
+    p.open_goal = false
+}
+
+/// Forgets what an earlier walk learned. The world may have changed since then.
+fn Planner.forget(mut p: Planner) {
+    p.state = .Idle
+    p.learned = Map.new()
+    p.look_behind()
+}
+
 fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
     if p.leaf.is_empty() {
         p.leaf = Vec.filled(SECTIONS, 0)
@@ -85,7 +100,7 @@ fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
     }
     p.round += 1
     p.used = 0
-    if p.goal != goal { p.known = Set.new(); p.behind.clear(); p.tested = 0; p.open_goal = false }
+    if p.goal != goal { p.look_behind() }
     p.goal = goal
     p.lo = g.atlas.lo
     p.start = start

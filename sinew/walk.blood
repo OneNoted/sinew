@@ -91,7 +91,7 @@ priv fn walk(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
             bot.kit.legs.ahead = .None
             bot.kit.legs.planned = 0
         } else {
-            bot.kit.plan.learned = Map.new()
+            bot.kit.plan.forget()
             bot.kit.legs = Legs { goal: .Some(goal), since: bot.run.ticks }
         }
     }
