@@ -169,8 +169,14 @@ fn Atlas.sees(a: Atlas, eye: marrow.Vec3d, to: Pos) -> bool {
     true
 }
 
-/// Reads a section from the game into the atlas.
+/// Reads a section from the game into the atlas, and into the piece around the body when it belongs to that too.
 priv fn Ground.fetch(mut g: Ground, low: Pos) needs { Body } {
+    if g.slot(low).is_some() {
+        g.read(low)
+        g.held[section(low)] = .Some(low)
+        g.edition += 1
+        return
+    }
     let raw: [u32; 4096] = [0; 4096]
     let _ = Body.get_blocks(g.dim, low.x, low.y, low.z, 16, 16, 16, mut raw)
     g.learn(low, raw)

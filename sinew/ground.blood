@@ -253,14 +253,14 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos, searching: bool = false) need
             break
         }
     } } }
-    for one in best {
-        let .Some(low) = one else { break }
+    for k in 0..(if searching { 1u64 } else { READS.to_u64() }) {
+        let .Some(low) = best[k] else { break }
         let i = section(low)
         if !Body.is_loaded(dim, low.x >> 4, low.z >> 4) { g.again[i] = g.tick + 20; continue }
         g.read(low)
+        g.held[i] = .Some(low)
         g.atlas.reads -= 1
         g.busy = true
-        g.held[i] = .Some(low)
         g.missing -= 1
         g.edition += 1
     }
