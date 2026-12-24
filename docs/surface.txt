@@ -4,11 +4,16 @@ pub struct Store {
     pub at: Option<Pos> = .None
     pub keep: u32 = 0
 }
+pub struct From {
+    pub at: Option<Pos> = .None
+}
 pub fn Bot.count(mut bot: Bot, item: str) -> u32 needs { Body } fails { Stop }
 pub fn Bot.bag(mut bot: Bot) -> Vec<Stack> needs { Body } fails { Stop }
 pub fn Bot.store(mut bot: Bot, item: str, o: Store = Store {}) needs { Body } fails { Stop }
+pub fn Bot.take(mut bot: Bot, item: str, count: u32, o: From = From {}) needs { Body } fails { Stop }
 pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
 pub fn Bot.close_screen(mut bot: Bot) needs { Body } fails { Stop }
+pub fn Bot.equip(mut bot: Bot, item: str) needs { Body } fails { Stop }
 
 body:
 pub service Body
@@ -40,6 +45,11 @@ pub fn Bot.player(mut bot: Bot, name: str) -> Entity needs { Body } fails { Stop
 pub fn Bot.here(mut bot: Bot) -> Pos fails { Stop }
 pub fn Bot.health(mut bot: Bot) -> f32 fails { Stop }
 pub fn Bot.food(mut bot: Bot) -> u32 fails { Stop }
+
+place:
+pub fn Bot.place<P: Spot>(mut bot: Bot, item: str, at: P) needs { Body } fails { Stop }
+pub fn Bot.clean_up(mut bot: Bot) needs { Body } fails { Stop }
+pub fn Bot.use_on<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
 
 play:
 pub struct Rules {
@@ -150,6 +160,9 @@ pub fn draw_plan() needs { marrow.Core, marrow.Gpu }
 stage:
 pub struct Stage {
     pub sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>
+    pub guarded: Vec<Pos> = []
+    pub late: bool = false
+    pub grabbed: bool = true
     pub dig_ticks: u32 = 20
     pub chest: Pos = Pos { x: 0, y: -999, z: 0 }
     pub stored: u32 = 0
@@ -177,3 +190,9 @@ pub fn Bot.listen(mut bot: Bot) -> Line needs { Body } fails { Stop }
 walk:
 pub fn Bot.goto<P: Place>(mut bot: Bot, to: P) needs { Body } fails { Stop }
 pub fn Bot.follow(mut bot: Bot, who: Entity, ticks: u32 = 0) needs { Body } fails { Stop }
+
+yard:
+pub fn Stage.fill(mut g: Stage, at: Pos, item: str, count: u32)
+pub fn Stage.holds(g: Stage, at: Pos, item: str) -> u32
+pub fn Stage.carries(g: Stage, item: str) -> u32
+pub fn Stage.block(g: Stage, at: Pos) -> str

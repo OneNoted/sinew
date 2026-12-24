@@ -14,7 +14,7 @@ pub struct Search {
 /// Finds the nearest block with this name, or fails with `.Missing`. `"*_log"` fits every kind of log.
 pub fn Bot.find(mut bot: Bot, what: str, o: Search = Search {}) -> Block needs { Body } fails { Stop } {
     bot.drive<Block>("find $what", 200) { bot =>
-        if bot.kit.ground.busy && bot.tick.ticks < 60 { return .More { why: "looking around for $what" } }
+        if bot.tick.ticks < 60 && unread(bot, near_hit(bot, what, o)) { return .More { why: "looking around for $what" } }
         if scan(bot, what, o, 1).get_cloned(0) is .Some(first) { .Done { value: first } } else { .Failed { kind: .Missing, why: "no $what within ${o.radius} blocks" } }
     }?
 }
@@ -63,23 +63,49 @@ priv fn block_name(bot: Bot, at: Pos) -> str needs { Body } { short(state_name(B
 
 priv fn nearer(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
 
+/// How far the nearest block with this name is among what was read so far.
+priv fn near_hit(bot: Bot, what: str, o: Search) -> f64 needs { Body } {
+    if bot.tick.ticks % 4 != 0 { return 1.0e9 }
+    if scan(bot, what, o, 1).get_cloned(0) is .Some(b) { b.at.distance(here_of(bot)) } else { 1.0e9 }
+}
+
+/// True while a loaded piece of the world closer than this was not read yet, so something closer may still show up.
+priv fn unread(bot: Bot, far: f64) -> bool {
+    if !bot.kit.ground.busy { return false }
+    if far > 1.0e8 { return true }
+    let home = here_of(bot)
+    for y in 0..4i32 { for z in 0..6i32 { for x in 0..6i32 {
+        let low = bot.kit.ground.lo.plus(x * SIDE, y * SIDE, z * SIDE)
+        let i = section(low)
+        if bot.kit.ground.held[i] == .Some(low) || bot.kit.ground.again[i] > bot.kit.ground.tick { continue }
+        let near = at(std.num.clamp(home.x, low.x, low.x + SIDE - 1), std.num.clamp(home.y, low.y, low.y + SIDE - 1), std.num.clamp(home.z, low.z, low.z + SIDE - 1))
+        if near.distance(home) < far { return true }
+    } } }
+    false
+}
+
+/// All blocks with this name around the player, nearest first. Every state is compared once, the rest is a look into a table.
 priv fn scan(bot: Bot, what: str, o: Search, count: u32) -> Vec<Block> needs { Body } {
     let home = here_of(bot)
-    let known: Map<u32, bool> = Map.new()
+    if bot.kit.ground.states.is_empty() { return [] }
+    let fit: Vec<u8> = []
     let hits: Vec<(f64, u32, Pos)> = []
-    let (last, fit): (u32, bool) = (0, false)
-    for i in 0..bot.kit.ground.states.len() {
-        let s = bot.kit.ground.states[i]
-        if s == 0 || s == marrow.BLOCK_UNLOADED { continue }
-        if s != last {
-            if !known.contains(s) { known.insert(s, fits(what, state_name(s))) }
-            last = s
-            fit = known.get_cloned(s) ?? false
+    let (r, h) = (o.radius.to_i32(), o.height.to_i32())
+    let (lo, hi) = (bot.kit.ground.lo, bot.kit.ground.lo.plus(WIDE, TALL, WIDE))
+    for y in std.num.max(home.y - h, lo.y)..std.num.min(home.y + h + 1, hi.y) {
+        for z in std.num.max(home.z - r, lo.z)..std.num.min(home.z + r + 1, hi.z) {
+            let row = place(at(0, y, z))
+            for x in std.num.max(home.x - r, lo.x)..std.num.min(home.x + r + 1, hi.x) {
+                let s = bot.kit.ground.states[row + wrap(x, WIDE).to_u64()]
+                if s == 0 || s > 1_000_000 { continue }
+                let k = s.to_u64()
+                while fit.len() <= k { fit.push(0) }
+                if fit[k] == 0 { fit[k] = if fits(what, state_name(s)) { 2 } else { 1 } }
+                if fit[k] == 1 { continue }
+                let c = at(x, y, z)
+                if !bot.kit.shunned.contains(c) { hits.push((c.distance(home), s, c)) }
+            }
         }
-        if !fit { continue }
-        let c = bot.kit.ground.cell_of(i)
-        if std.i32.abs(c.x - home.x) > o.radius.to_i32() || std.i32.abs(c.z - home.z) > o.radius.to_i32() || std.i32.abs(c.y - home.y) > o.height.to_i32() { continue }
-        if !bot.kit.shunned.contains(c) { hits.push((c.distance(home), s, c)) }
     }
     hits.sort_by { a, b => nearer(a.0, b.0) }
     hits.truncate(count.to_u64())

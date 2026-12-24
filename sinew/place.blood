@@ -1,0 +1,251 @@
+namespace sinew
+
+/// A block the script placed. `tower` ones are taken back at once, the others by `clean_up`.
+@derive(Copy, std.Json)
+struct Placed { at: Pos, block: u64, item: u64, tower: bool = false }
+
+/// A press of the use key on a block, so that an interruption does not press again.
+@derive(Copy)
+struct Press { to: Pos, before: u32, tick: u64 }
+
+fn is_mine(bot: Bot, c: Pos) -> bool {
+    for p in bot.kit.hands.placed { if p.at == c { return true } }
+    bot.kit.hands.fill == .Some(c)
+}
+
+/// Drops blocks from the memory that are no longer there.
+fn forget_gone(mut bot: Bot) needs { Body } {
+    let i: u64 = 0
+    while i < bot.kit.hands.placed.len() {
+        let p = bot.kit.hands.placed[i]
+        let gone = bot.kit.ground.state(p.at) is .Some(s) && (s == 0 || bot.kit.ground.shapes.of(s).name != p.block)
+        if gone { let _ = try bot.kit.hands.placed.remove(i) } else { i += 1 }
+    }
+}
+
+priv fn write_down(mut bot: Bot, at: Pos, item: u64, tower: bool) needs { Body } {
+    for p in bot.kit.hands.placed { if p.at == at { return } }
+    bot.kit.hands.placed.push(Placed { at, block: hash_of(block_name(bot, at)), item, tower })
+}
+
+/// Jumps and puts a block under the feet. Done in the tick after it stands on it.
+fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
+    let feet = bot.tick.now.feet
+    let here = pos_of(feet)
+    let cell = bot.kit.hands.fill ?? here
+    if bot.tick.now.on_ground {
+        if bot.kit.hands.fill is .Some(f) {
+            bot.kit.hands.fill = .None
+            if here == f.up() && bot.kit.ground.room(f) is .Floor { write_down(mut bot, f, hash_of(block_name(bot, f)), tower); bot.kit.hands.wrong = 0; return .Done { value: true } }
+            bot.kit.hands.wrong += 1
+            if bot.kit.hands.wrong > 4 { return .Failed { kind: .Refused, why: "the server does not let me put a block at ${f.text()}" } }
+        }
+        let over = here.up(2)
+        if !(stuff_at(mut bot, over) is .Free) {
+            let .Some(a) = aim_at(mut bot, eye_of(feet), over, 0) else { return .Failed { kind: .Blocked, why: "${block_name(bot, over)} is over my head" } }
+            bot.kit.hands.aim = .Some(a)
+            if strike(mut bot) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
+            return .More { why: "making room over the head" }
+        }
+        if in_hand(mut bot, slot) is .Some(why) { return .More { why } }
+        if flat(feet, here.middle()) > 0.18 { bot.tick.press(marrow.ACTION_SNEAK); nudge(mut bot, here.middle()); return .More { why: "stepping to the middle" } }
+    }
+    let yaw = bot.tick.now.yaw.to_f64() * std.f64.PI / 180.0
+    let (sin, cos) = std.f64.sin_cos(yaw)
+    bot.tick.look(marrow.Vec3d { x: feet.x - sin * 0.1, y: feet.y - 1.0, z: feet.z + cos * 0.1 })
+    if bot.tick.now.on_ground {
+        if bot.tick.now.pitch > 75.0 && bot.tick.now.target == .Some(here.down()) { bot.kit.hands.fill = .Some(here); bot.tick.press(marrow.ACTION_JUMP) }
+        return .More { why: "going up" }
+    }
+    if feet.y >= cell.y.to_f64() + 1.0 && bot.kit.ground.room(cell) is .Open && bot.tick.ticks % 2 == 0 { bot.tick.tap(marrow.ACTION_USE) }
+    .More { why: "going up" }
+}
+
+/// Makes this item stand at a place. Every placed block is written down, so `clean_up` can take it back.
+/// At the place of his own feet the player jumps and puts it under himself.
+pub fn Bot.place<P: Spot>(mut bot: Bot, item: str, at: P) needs { Body } fails { Stop } {
+    let to = at.spot()
+    let _ = bot.drive<bool>("place $item at ${to.text()}", 2400) { bot => put_down(mut bot, item, to) }?
+}
+
+/// Takes back every block the script placed, from the top down.
+pub fn Bot.clean_up(mut bot: Bot) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("clean up") { bot =>
+        let mine = bot.drive<Vec<Placed>>("what I placed", 1) { bot =>
+            forget_gone(mut bot)
+            let (all, here) = (bot.kit.hands.placed.clone(), here_of(bot))
+            all.sort_by { a, b => if a.at.y > b.at.y { .Less } else if a.at.y < b.at.y { .Greater } else { nearer(a.at.distance(here), b.at.distance(here)) } }
+            .Done { value: all }
+        }?
+        let (left, reason): (u32, str) = (0, "")
+        for p in mine { bot.dig(p.at) catch { Stop.Trouble { why, .. } => { left += 1; reason = why.clone() }, _ => ? } }
+        let _ = bot.drive<u32>("pick up my blocks", 900) { bot =>
+            if bot.fresh { bot.kit.hands.start() }
+            for p in mine { if drop_near(bot, p.at, p.item).is_some() { return sweep(mut bot, p.at, p.item) } }
+            bot.tick.phase += 1
+            if bot.tick.phase > 6 { .Done { value: 0 } } else { .More { why: "waiting for the items" } }
+        }?
+        if left > 0 { fail .Trouble { kind: .Blocked, why: "$left of my blocks are still there, $reason" } }
+        true
+    }?
+}
+
+/// Presses use on a block once: a door, a button, a lever, a bed. Done means the block answered.
+pub fn Bot.use_on<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
+    let to = block.spot()
+    let _ = bot.drive<bool>("use ${to.text()}", 2400) { bot => press(mut bot, to) }?
+}
+
+/// True when the block at a place is what this item becomes, such as a torch on a wall.
+priv fn becomes(item: str, name: str) -> bool { name != "" && (name == item || name.replace("wall_", "") == item || name.replace("_wall", "") == item) }
+
+priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } {
+    if bot.fresh { bot.kit.hands.start(); bot.kit.hands.before = std.u32.MAX }
+    if bot.kit.hands.fill is .Some(f) { return under_me(mut bot, item, f) }
+    let state = Body.get_block(bot.kit.dim, to.x, to.y, to.z)
+    let name = short(state_name(state))
+    if becomes(item, name) {
+        bot.kit.hands.gone += 1
+        if bot.kit.hands.gone < SURE { return .More { why: "making sure it stays" } }
+        if bot.kit.hands.before != std.u32.MAX { write_down(mut bot, to, hash_of(item), false) }
+        return .Done { value: true }
+    }
+    if bot.kit.hands.gone > 0 && came_back(mut bot, to) { return .Failed { kind: .Refused, why: "the server took $item at ${to.text()} away again" } }
+    if bot.run.ticks < bot.kit.hands.hold { return .More { why: "waiting for the server" } }
+    if not_yet(mut bot) is .Some(why) { return .More { why } }
+    if !is_empty(mut bot, state) && facts_of(state).flags & marrow.BLOCK_REPLACEABLE == 0 { return .Failed { kind: .Blocked, why: "$name is in the way at ${to.text()}" } }
+    let .Some(slot) = slot_with(hash_of(item)) else { return .Failed { kind: .Missing, why: "no $item in the bag" } }
+    let here = pos_of(bot.tick.now.feet)
+    if to == here { return under_me(mut bot, item, to) }
+    if touches_me(bot, to) { return step_away(mut bot, to) }
+    if in_hand(mut bot, slot) is .Some(why) { return .More { why } }
+    let eye = eye_of(bot.tick.now.feet)
+    let .Some(face) = face_for(mut bot, eye, to) else { return go_beside(mut bot, to) }
+    bot.kit.hands.before = state
+    bot.tick.look(marrow.Vec3d { y: face.point.y + (if face.sneak { EYE - 1.27 } else { 0.0 }), ..face.point })
+    if face.sneak { bot.tick.press(marrow.ACTION_SNEAK) }
+    let .Some(v) = Body.player_vitals(ME) else { return .More { why: "waiting" } }
+    let on = at(v.target_bx, v.target_by, v.target_bz)
+    if v.target_kind != marrow.TARGET_BLOCK || !(on == to || (on == face.on && v.target_face == face.side)) {
+        bot.kit.hands.wrong += 1
+        if bot.kit.hands.wrong > 40 { bot.kit.hands.avoid.push(stands(bot)); bot.kit.hands.wrong = 0; bot.kit.hands.stand = .None }
+        return .More { why: "taking aim" }
+    }
+    bot.kit.hands.busy += 1
+    if bot.kit.hands.busy > 45 { return .Failed { kind: .Refused, why: "the server does not let me put $item at ${to.text()}" } }
+    if bot.kit.hands.busy % 8 == (if face.sneak { 4u32 } else { 1 }) { bot.tick.tap(marrow.ACTION_USE) }
+    .More { why: "placing $item" }
+}
+
+priv fn under_me(mut bot: Bot, item: str, cell: Pos) -> Step<bool> needs { Body } {
+    let slot = slot_with(hash_of(item))
+    if slot is .None && bot.kit.hands.fill is .None { return .Failed { kind: .Missing, why: "no $item in the bag" } }
+    step_up(mut bot, slot ?? 0, false)
+}
+
+/// A side of a neighbour block that can be clicked so that the item lands in the cell beside it.
+@derive(Copy)
+priv struct Face { on: Pos, side: u8, point: marrow.Vec3d, sneak: bool }
+
+/// The face to click from an eye, plain blocks before those that open, and the smallest turn first.
+priv fn face_for(mut bot: Bot, eye: marrow.Vec3d, to: Pos) -> Option<Face> needs { Body } {
+    let (best, least): (Option<Face>, f32) = (.None, 1.0e9)
+    let around = sides(to)
+    let faces: [u8; 6] = [prim.FACE_UP, prim.FACE_DOWN, prim.FACE_SOUTH, prim.FACE_NORTH, prim.FACE_EAST, prim.FACE_WEST]
+    for i in 0..6u64 {
+        let on = around[i]
+        if !(bot.kit.ground.room(on) is .Floor) { continue }
+        let (d, m) = (at(to.x - on.x, to.y - on.y, to.z - on.z), on.middle())
+        let side = marrow.Vec3d { x: m.x + d.x.to_f64() * 0.5, y: m.y + d.y.to_f64() * 0.5, z: m.z + d.z.to_f64() * 0.5 }
+        if (eye.x - side.x) * d.x.to_f64() + (eye.y - side.y) * d.y.to_f64() + (eye.z - side.z) * d.z.to_f64() < 0.05 { continue }
+        let sneak = stuff_at(mut bot, on) is .Made
+        for (a, b) in SPREAD {
+            let (u, v) = (a - 0.5, b - 0.5)
+            let point = if d.x != 0 { marrow.Vec3d { x: side.x, y: side.y + u, z: side.z + v } } else if d.y != 0 { marrow.Vec3d { x: side.x + u, y: side.y, z: side.z + v } } else { marrow.Vec3d { x: side.x + u, y: side.y + v, z: side.z } }
+            if apart(eye, point) > ARM { continue }
+            let (turn, tilt) = turn_to(bot, point)
+            let cost = std.f32.abs(turn) + std.f32.abs(tilt) + (if sneak { 200.0f32 } else { 0.0 })
+            if cost >= least { continue }
+            let inside = marrow.Vec3d { x: point.x - d.x.to_f64() * 0.01, y: point.y - d.y.to_f64() * 0.01, z: point.z - d.z.to_f64() * 0.01 }
+            let free = line(mut bot, eye, inside, on, false) is .Some(way) && (way.0 == 0 || way.0 == 1 && way.1 == to)
+            if free { least = cost; best = .Some(Face { on, side: faces[i], point, sneak }) }
+        }
+    }
+    best
+}
+
+priv fn touches_me(bot: Bot, c: Pos) -> bool {
+    let feet = bot.tick.now.feet
+    let m = c.middle()
+    std.f64.abs(feet.x - m.x) < 0.8 && std.f64.abs(feet.z - m.z) < 0.8 && feet.y < c.y.to_f64() + 1.0 && feet.y + 1.8 > c.y.to_f64()
+}
+
+priv fn step_away(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
+    match go(mut bot, away_from(to, 2)) { .Failed { kind, why } => .Failed { kind, why }, _ => .More { why: "making room for the block" } }
+}
+
+/// Walks to the nearest place from which a side for the block can be clicked.
+priv fn go_beside(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
+    let propped = false
+    for side in sides(to) { propped = propped || bot.kit.ground.room(side) is .Floor }
+    if !propped { return if bot.kit.ground.room(to) is .Unknown { near_step(mut bot, to) } else { .Failed { kind: .Blocked, why: "nothing to put it against at ${to.text()}" } } }
+    if bot.kit.hands.stand is .None {
+        for (c, ticks) in bot.kit.ground.walks(stands(bot), 600) {
+            if apart(c.middle(), to.middle()) > 6.0 || c == to || c.up() == to || bot.kit.hands.avoid.contains(c) || flat(c.middle(), to.middle()) < 0.9 { continue }
+            if face_for(mut bot, eye_of(marrow.Vec3d { y: c.y.to_f64(), ..c.middle() }), to).is_some() { bot.kit.hands.stand = .Some(Stand { at: c, to, ticks }); break }
+        }
+    }
+    let .Some(s) = bot.kit.hands.stand else {
+        if flat(bot.tick.now.feet, to.middle()) > 8.0 { return near_step(mut bot, to) }
+        return .Failed { kind: .NoPath, why: "no place from which I can put a block at ${to.text()}" }
+    }
+    match go(mut bot, .On { to: s.at }) {
+        .More { why } => .More { why },
+        .Failed { kind, why } => {
+            bot.kit.hands.avoid.push(s.at)
+            bot.kit.hands.stand = .None
+            if bot.kit.hands.avoid.len() > 5 { .Failed { kind, why } } else { .More { why: "trying another place" } }
+        },
+        .Done { .. } => { bot.tick.press(marrow.ACTION_SNEAK); nudge(mut bot, s.at.middle()); .More { why: "stepping closer" } },
+    }
+}
+
+priv fn near_step(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
+    match go(mut bot, near(to, 4)) { .Failed { kind, why } => .Failed { kind, why }, _ => .More { why: "going to ${to.text()}" } }
+}
+
+priv fn press(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
+    if bot.fresh {
+        bot.kit.hands.start()
+        if bot.kit.hands.pressed is .Some(p) && p.to == to && bot.run.ticks < p.tick + 60 { bot.kit.hands.pressed = .None; return .Done { value: true } }
+        bot.kit.hands.pressed = .None
+    }
+    let state = Body.get_block(bot.kit.dim, to.x, to.y, to.z)
+    let name = short(state_name(state))
+    if bot.kit.hands.pressed is .Some(p) {
+        if state != p.before || bot.tick.now.screen_open { bot.kit.hands.pressed = .None; return .Done { value: true } }
+        if bot.run.ticks < p.tick + 12 { return .More { why: "waiting for $name" } }
+        bot.kit.hands.pressed = .None
+        let said = newest_text(bot.kit.hands.heard)
+        return .Failed { kind: .Refused, why: if said == "" { "$name at ${to.text()} does not react" } else { "$name at ${to.text()} does not react: $said" } }
+    }
+    if is_empty(mut bot, state) { return .Failed { kind: .Missing, why: "there is nothing to use at ${to.text()}" } }
+    if come_close(mut bot, to) is .Some(step) { return step }
+    if safe_hand(mut bot) is .Some(why) { return .More { why } }
+    if !at_crosshair(mut bot) { return seen_or_failed(mut bot, name) }
+    bot.kit.hands.pressed = .Some(Press { to, before: state, tick: bot.run.ticks })
+    bot.kit.hands.heard = newest_line()
+    bot.tick.tap(marrow.ACTION_USE)
+    .More { why: "using $name" }
+}
+
+/// The last line the game itself wrote after a certain one, such as why nobody can sleep now.
+priv fn newest_text(after: u64) -> str needs { Body } {
+    let raw: [u8; 256] = [0; 256]
+    let (at, out): (u64, str) = (after, "")
+    while Body.client_message_next(at, mut raw) is .Some(m) {
+        at = m.seq
+        if m.kind != marrow.MSG_KIND_CHAT { out = std.text.from_utf8_lossy(raw[..std.num.min(m.text_len.to_u64(), 256)]) }
+    }
+    out
+}

@@ -23,11 +23,13 @@ pub service Body {
     priv fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool
     priv fn key_just_pressed(key: u32) -> bool
     priv fn log(level: marrow.LogLevel, msg: str)
+    priv fn menu_carried() -> marrow.StackHandle
     priv fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool
     priv fn menu_info() -> Option<marrow.MenuInfo>
     priv fn menu_slots(mut out: [marrow.StackHandle]) -> u32
     priv fn mods_mask() -> u8
     priv fn player_dim(player_id: u32) -> i32
+    priv fn player_item_details(player_id: u32, slot: u16) -> Option<marrow.ItemDetails>
     priv fn player_list(mut out: [u32]) -> u32
     priv fn player_name(player_id: u32) -> str
     priv fn player_pos(player_id: u32) -> marrow.Vec3d
@@ -63,11 +65,13 @@ pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, 
     fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool { marrow.WorldRead.is_loaded(dim, cx, cz) }
     fn key_just_pressed(key: u32) -> bool { marrow.Input.key_just_pressed(key) }
     fn log(level: marrow.LogLevel, msg: str) { marrow.Core.log(level, msg) }
+    fn menu_carried() -> marrow.StackHandle { marrow.Ui.menu_carried() }
     fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool { marrow.MenuWrite.menu_click(container_id, slot, button, kind) }
     fn menu_info() -> Option<marrow.MenuInfo> { marrow.Ui.menu_info() }
     fn menu_slots(mut out: [marrow.StackHandle]) -> u32 { marrow.Ui.menu_slots(mut out) }
     fn mods_mask() -> u8 { marrow.Input.mods_mask() }
     fn player_dim(player_id: u32) -> i32 { marrow.WorldRead.player_dim(player_id) }
+    fn player_item_details(player_id: u32, slot: u16) -> Option<marrow.ItemDetails> { marrow.WorldRead.player_item_details(player_id, slot) }
     fn player_list(mut out: [u32]) -> u32 { marrow.WorldRead.player_list(mut out) }
     fn player_name(player_id: u32) -> str { marrow.WorldRead.player_name(player_id) }
     fn player_pos(player_id: u32) -> marrow.Vec3d { marrow.WorldRead.player_pos(player_id) }

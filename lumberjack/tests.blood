@@ -34,7 +34,8 @@ test "a touched key takes over and K goes on" {
     let stage = forest()
     defer stage.close()
     provide { marrow.SimHost(stage.sim), sinew.Body.Live } {
-        stage.run(100) { => on_client_tick() }
+        stage.run(90) { => on_client_tick() }
+        for _ in 0..30 { if stage.hands_off() { stage.run(1) { => on_client_tick() } } }
         assert !stage.hands_off()
         stage.player_holds(marrow.ACTION_BACK, true)
         stage.run(1) { => on_client_tick() }
