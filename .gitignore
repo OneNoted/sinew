@@ -1,7 +1,7 @@
-sdk/
-*.clot
-*.clot.log
+/sdk/
+/.work/
+/local.env
+/docs/study/
+/docs/DESIGN.md
 .blood/
-logs/
-docs/study/
-docs/DESIGN.md
+__pycache__/

@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+import argparse
+import sys
+
+sys.dont_write_bytecode = True
+from common import ROOT, WORK, fuse, stage
+
+ask = argparse.ArgumentParser(description="Packs Sinew and one or more mods into one file for Marrow.")
+ask.add_argument("mod", nargs="+")
+ask.add_argument("-o", "--out")
+said = ask.parse_args()
+name = "-".join(said.mod)
+out = fuse(stage(said.mod, WORK / "stage" / name), said.out or WORK / f"{name}.clot")
+print(out)

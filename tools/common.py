@@ -1,0 +1,184 @@
+import hashlib
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SDK = ROOT / "sdk"
+
+
+def read_env(path):
+    lines = path.read_text().splitlines() if path.exists() else []
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+PINS = read_env(ROOT / "pins.env")
+LOCAL = read_env(ROOT / "local.env")
+
+
+def setting(name, default=""):
+    return os.path.expandvars(os.path.expanduser(os.environ.get(name) or LOCAL.get(name) or default))
+
+
+def need(name, what):
+    value = setting(name)
+    if not value or not Path(value).exists():
+        stop(f"{name} must name {what}. Set it in the environment or in local.env, see local.env.example.")
+    return Path(value)
+
+
+WORK = Path(setting("SINEW_WORK", str(ROOT / ".work"))).absolute()
+
+
+def stop(why):
+    sys.exit(f"error: {why}")
+
+
+def environment():
+    env = dict(os.environ)
+    (WORK / "tmp").mkdir(parents=True, exist_ok=True)
+    env["TMPDIR"] = str(WORK / "tmp")
+    home = setting("SINEW_BLOOD_HOME")
+    if home:
+        env["PATH"] = home + os.pathsep + env.get("PATH", "")
+        env["BLOOD_STD_STORE"] = str(Path(home) / "std-store")
+    return env
+
+
+def blood(*args):
+    own = setting("SINEW_BLOOD", "blood")
+    if own == "blood":
+        own = shlex.join(["blood", "--no-color", "--db", str(WORK / "db")])
+    return [*shlex.split(own), *args]
+
+
+def marrow(*args):
+    return [*shlex.split(setting("SINEW_MARROW", "marrow")), *map(str, args)]
+
+
+def run(command, gigabytes=0, **more):
+    """Runs a command. One that needs memory waits for its turn with SINEW_ROOM, unless this program had its turn already."""
+    env = environment()
+    if gigabytes and not env.get("SINEW_HAS_ROOM"):
+        room = shlex.split(setting("SINEW_ROOM"))
+        command = [*room, str(gigabytes), *command] if room else command
+        env["SINEW_HAS_ROOM"] = "yes"
+    return subprocess.run([str(part) for part in command], env=env, cwd=more.pop("cwd", ROOT), text=True, **more)
+
+
+def packages():
+    found = [path.parent for path in ROOT.glob("*/marrow.blood")] + [path.parent for path in ROOT.glob("live/mods/*/marrow.blood")]
+    return {path.name: path for path in found}
+
+
+def check_sdk():
+    mark = SDK / "from.txt"
+    if not mark.exists() or mark.read_text().strip() != PINS["MARROW"]:
+        stop("sdk/ is missing or belongs to another Marrow. Run tools/sdk.")
+
+
+def stage(names, folder, edits=()):
+    """Copies the library and the mods into one folder without tests, the way `marrow fuse` wants them.
+
+    A name with a dot, such as `cookbook.echo`, is a single script. It gets the frame of the lumberjack."""
+    shutil.rmtree(folder, ignore_errors=True)
+    known = packages()
+    for name in ["sinew", *names]:
+        package, _, script = name.partition(".")
+        if script:
+            frame(folder / script, script)
+            text = (ROOT / package / "scripts.blood").read_text()
+            if f"pub fn {script}(" not in text:
+                stop(f"{package}/scripts.blood has no script called {script}")
+            (folder / script / "lib.blood").write_text(text.replace(f"namespace {package}", f"namespace {script}"))
+            change(folder / script / "hooks.blood", "script(mut bot)", f"{script}(mut bot)")
+            continue
+        if name not in known:
+            stop(f"there is no mod called {name}, these exist: {', '.join(sorted(known))}")
+        shutil.copytree(known[name], folder / name, ignore=shutil.ignore_patterns("*tests.blood"))
+        manifest = folder / name / "package.blood"
+        manifest.write_text(manifest.read_text().replace(f"live/mods/{name}/", f"{name}/"))
+    for file, old, new in edits:
+        change(folder / file, old, new)
+    return folder
+
+
+def frame(folder, name):
+    """Makes a new mod with everything a script needs around it. The lumberjack is the pattern."""
+    shutil.copytree(ROOT / "lumberjack", folder, ignore=shutil.ignore_patterns("*tests.blood"))
+    for path in folder.glob("*.blood"):
+        path.write_text(path.read_text().replace("lumberjack", name).replace("Lumberjack", title(name)))
+
+
+def title(name):
+    return name.replace("_", " ").capitalize()
+
+
+def change(path, old, new):
+    text = path.read_text()
+    if old not in text:
+        stop(f"{path.name} does not contain {old!r}")
+    path.write_text(text.replace(old, new))
+
+
+def fingerprint(folder):
+    digest = hashlib.sha256(PINS["MARROW"].encode())
+    for path in sorted(folder.rglob("*.blood")):
+        digest.update(str(path.relative_to(folder)).encode() + b"\0" + path.read_bytes())
+    return digest.hexdigest()
+
+
+def fuse(folder, out):
+    check_sdk()
+    out = Path(out).absolute()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    mark = out.with_suffix(".inputs")
+    print_of = fingerprint(folder)
+    if out.exists() and mark.exists() and mark.read_text() == print_of:
+        return out
+    command = marrow("fuse", "--compile", folder, "-o", out, "--mc", PINS["MINECRAFT"], "--sdk", SDK, "--db", WORK / "fuse")
+    done = run(command, 4, capture_output=True)
+    if done.returncode or not out.exists():
+        stop(f"marrow fuse failed\n{(done.stdout + done.stderr)[-6000:]}")
+    mark.write_text(print_of)
+    return out
+
+
+def signature(line):
+    depth, at = 0, line.index("(")
+    for at in range(at, len(line)):
+        depth += (line[at] == "(") - (line[at] == ")")
+        if depth == 0:
+            break
+    rest = line[at + 1:]
+    body = re.search(r"(?<!needs)(?<!fails) \{", rest)
+    return (line[: at + 1] + (rest[: body.start()] if body else rest)).rstrip()
+
+
+def surface():
+    out = []
+    for path in sorted((ROOT / "sinew").glob("*.blood")):
+        if path.name.endswith("tests.blood") or path.name in ("package.blood", "marrow.blood"):
+            continue
+        found, block = [], False
+        for line in path.read_text().splitlines():
+            if block:
+                if line.strip() and not line.strip().startswith(("///", "priv ")):
+                    found.append(line.rstrip())
+                block = not line.startswith("}")
+            elif re.match(r"pub (linear )?fn ", line):
+                found.append(signature(line))
+            elif re.match(r"pub (const|trait|service|layer) ", line):
+                found.append(line.rstrip() if line.startswith(("pub const", "pub trait")) else re.split(r"(?<!needs) \{", line)[0])
+            elif re.match(r"pub (struct|enum) ", line):
+                found.append(line.rstrip())
+                block = not line.rstrip().endswith("}")
+            elif re.match(r"impl ", line):
+                found.append(line.split(" {")[0])
+        if found:
+            out += [f"{path.stem}:", *found, ""]
+    return "\n".join(out)

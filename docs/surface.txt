@@ -1,0 +1,179 @@
+bag:
+pub struct Stack { pub slot: u32, pub item: u64, pub count: u32 }
+pub struct Store {
+    pub at: Option<Pos> = .None
+    pub keep: u32 = 0
+}
+pub fn Bot.count(mut bot: Bot, item: str) -> u32 needs { Body } fails { Stop }
+pub fn Bot.bag(mut bot: Bot) -> Vec<Stack> needs { Body } fails { Stop }
+pub fn Bot.store(mut bot: Bot, item: str, o: Store = Store {}) needs { Body } fails { Stop }
+pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
+pub fn Bot.close_screen(mut bot: Bot) needs { Body } fails { Stop }
+
+body:
+pub service Body
+pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead }
+
+hands:
+pub fn Bot.dig<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
+pub struct Gather {
+    pub from: str = ""
+    pub radius: u32 = 32
+    pub height: u32 = 16
+}
+pub fn Bot.collect(mut bot: Bot, item: str, count: u32 = 1, o: Gather = Gather {}) needs { Body } fails { Stop }
+pub fn Bot.pick_up(mut bot: Bot, at: Pos) needs { Body } fails { Stop }
+pub fn Bot.eat(mut bot: Bot, full: u32 = 18) needs { Body } fails { Stop }
+
+look:
+pub struct Search {
+    pub radius: u32 = 32
+    pub height: u32 = 16
+    pub count: u32 = 64
+}
+pub fn Bot.find(mut bot: Bot, what: str, o: Search = Search {}) -> Block needs { Body } fails { Stop }
+pub fn Bot.find_all(mut bot: Bot, what: str, o: Search = Search {}) -> Vec<Block> needs { Body } fails { Stop }
+pub fn Bot.block(mut bot: Bot, at: Pos) -> str needs { Body } fails { Stop }
+pub fn Bot.nearest(mut bot: Bot, kind: str, o: Search = Search {}) -> Entity needs { Body } fails { Stop }
+pub fn Bot.find_entities(mut bot: Bot, kind: str, o: Search = Search {}) -> Vec<Entity> needs { Body } fails { Stop }
+pub fn Bot.player(mut bot: Bot, name: str) -> Entity needs { Body } fails { Stop }
+pub fn Bot.here(mut bot: Bot) -> Pos fails { Stop }
+pub fn Bot.health(mut bot: Bot) -> f32 fails { Stop }
+pub fn Bot.food(mut bot: Bot) -> u32 fails { Stop }
+
+play:
+pub struct Rules {
+    pub eat_at: u32 = 14
+    pub stop_at_health: f32 = 6.0
+    pub most_fall: u32 = 3
+    pub turn: f32 = 30.0
+    pub break_builds: bool = false
+}
+pub struct Play {
+    pub key: u32 = 'K'
+    pub rules: Rules = Rules {}
+}
+pub fn play(name: str, o: Play = Play {}, script: (mut Bot) -> Result<(), Stop>) needs { marrow.Core, Body }
+pub fn save() -> Vec<u8> needs { marrow.Core }
+pub fn load(raw: [u8]) needs { marrow.Core }
+pub fn close() needs { marrow.Core, marrow.InputWrite }
+
+pos:
+pub struct Pos { pub x: i32, pub y: i32, pub z: i32 }
+pub fn at(x: i32, y: i32, z: i32) -> Pos
+pub fn Pos.up(p: Pos, n: i32 = 1) -> Pos
+pub fn Pos.down(p: Pos, n: i32 = 1) -> Pos
+pub fn Pos.plus(p: Pos, x: i32, y: i32, z: i32) -> Pos
+pub fn Pos.middle(p: Pos) -> marrow.Vec3d
+pub fn Pos.distance(p: Pos, q: Pos) -> f64
+pub struct Block { pub at: Pos, pub name: str }
+pub struct Entity { pub id: u64, pub at: Pos, pub health: f32 }
+pub struct Now {
+    pub feet: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
+    pub yaw: f32 = 0.0
+    pub pitch: f32 = 0.0
+    pub health: f32 = 20.0
+    pub food: u32 = 20
+    pub air: i32 = 300
+    pub on_ground: bool = true
+    pub in_water: bool = false
+    pub sprinting: bool = false
+    pub dead: bool = false
+    pub screen_open: bool = false
+    pub target: Option<Pos> = .None
+}
+pub enum Goal {
+    On { to: Pos }
+    Near { to: Pos, within: u32 }
+    Reach { to: Pos }
+    Beside { who: u64, within: u32 }
+    Column { x: i32, z: i32 }
+    AwayFrom { from: Pos, blocks: u32 }
+}
+pub trait Place { fn goal(p: Self) -> Goal }
+impl Place for Pos
+impl Place for Goal
+impl Place for Block
+impl Place for Entity
+pub trait Spot { fn spot(p: Self) -> Pos }
+impl Spot for Pos
+impl Spot for Block
+pub fn near(to: Pos, within: u32 = 3) -> Goal
+pub fn reach(to: Pos) -> Goal
+pub fn away_from(from: Pos, blocks: u32 = 16) -> Goal
+pub fn fits(pattern: str, name: str) -> bool
+
+script:
+pub enum Kind {
+    NoPath
+    Stuck
+    Blocked
+    Missing
+    Full
+    Refused
+    NotAllowed
+    Danger
+    TimeUp
+    GaveUp
+    Changed
+}
+pub enum Stop {
+    Later
+    Trouble { kind: Kind, why: str }
+}
+pub fn trouble(why: str) -> Stop
+pub enum Step<T> { More { why: str }, Done { value: T }, Failed { kind: Kind, why: str } }
+pub struct Tick {
+    pub now: Now = Now {}
+    pub ticks: u32 = 0
+    pub phase: u32 = 0
+    pub count: i64 = 0
+}
+pub fn Tick.press(mut t: Tick, action: u32)
+pub fn Tick.tap(mut t: Tick, action: u32)
+pub fn Tick.look(mut t: Tick, to: marrow.Vec3d)
+pub struct Bot {
+}
+pub fn Bot.step<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Tick) -> Step<T>) -> T fails { Stop }
+pub fn Bot.act(mut bot: Bot, name: str, limit: u32, body: (mut Tick) -> bool) fails { Stop }
+pub fn Bot.ask<T: std.Json>(mut bot: Bot, name: str, body: Now -> T) -> T fails { Stop }
+pub fn Bot.until(mut bot: Bot, name: str, limit: u32, ready: Now -> bool) fails { Stop }
+pub fn Bot.wait(mut bot: Bot, ticks: u32) fails { Stop }
+pub fn Bot.part<T: std.Json>(mut bot: Bot, name: str, body: (mut Bot) -> T fails E) -> T fails { Stop, E }
+pub fn Bot.forever(mut bot: Bot, body: (mut Bot) -> () fails E) fails { Stop, E }
+pub fn Bot.whenever(mut bot: Bot, name: str, alarm: Now -> bool, body: (mut Bot) -> () fails E) fails { Stop, E }
+
+show:
+pub fn frame() needs { marrow.Core, marrow.InputWrite, marrow.Ui }
+pub fn draw_plan() needs { marrow.Core, marrow.Gpu }
+
+stage:
+pub struct Stage {
+    pub sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>
+    pub dig_ticks: u32 = 20
+    pub chest: Pos = Pos { x: 0, y: -999, z: 0 }
+    pub stored: u32 = 0
+    pub said: Vec<str> = []
+    pub ticks: u64 = 0
+}
+pub fn Stage.flat() -> Stage
+pub fn Stage.put(mut g: Stage, name: str, at: Pos)
+pub fn Stage.give(mut g: Stage, slot: u32, item: str, count: u32)
+pub fn Stage.set_food(mut g: Stage, food: u32)
+pub fn Stage.tap(mut g: Stage, key: u32)
+pub fn Stage.player_holds(mut g: Stage, action: u32, down: bool)
+pub fn Stage.hears(mut g: Stage, who: str, text: str)
+pub fn Stage.run(mut g: Stage, count: u64, tick: () -> () fails E) needs { Body, marrow.WorldRead, marrow.WorldWrite } fails E
+pub fn Stage.hands_off(g: Stage) -> bool
+pub fn Stage.log(g: Stage) -> Vec<str>
+pub fn Stage.close(move g: Stage)
+
+talk:
+pub struct Line { pub who: str, pub text: str }
+pub fn Bot.say(mut bot: Bot, text: str) needs { Body } fails { Stop }
+pub fn Bot.log(mut bot: Bot, text: str) needs { Body } fails { Stop }
+pub fn Bot.listen(mut bot: Bot) -> Line needs { Body } fails { Stop }
+
+walk:
+pub fn Bot.goto<P: Place>(mut bot: Bot, to: P) needs { Body } fails { Stop }
+pub fn Bot.follow(mut bot: Bot, who: Entity, ticks: u32 = 0) needs { Body } fails { Stop }

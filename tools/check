@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+import argparse
+import difflib
+import re
+import sys
+
+sys.dont_write_bytecode = True
+sys.stdout.reconfigure(line_buffering=True)
+from common import PINS, ROOT, blood, check_sdk, packages, run, surface
+
+KEPT = ROOT / "docs/surface.txt"
+PICTURES = (".png", ".jpg", ".webp")
+
+
+def tracked():
+    done = run(["git", "ls-files", "-co", "--exclude-standard"], capture_output=True)
+    return [ROOT / line for line in done.stdout.splitlines() if (ROOT / line).is_file() and not line.endswith(PICTURES)]
+
+
+def house_rules():
+    """What a reader of this project should never find in it."""
+    found = []
+    for path in tracked():
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            where = f"{path.relative_to(ROOT)}:{number}"
+            if re.search("[\u2013\u2014]", line):
+                found.append(f"{where}: a long dash")
+            if re.search(r"/(home|Users)/\w|[A-Z]:\\\\Users", line):
+                found.append(f"{where}: a path of one machine")
+            if path.suffix == ".blood" and re.search(r"(^|\s)//(?!/)", line):
+                found.append(f"{where}: a comment that is no doc comment")
+    return found
+
+
+def pins():
+    found = []
+    if f'toolchain: "{PINS["BLOOD"]}"' not in (ROOT / "workspace.blood").read_text():
+        found.append("workspace.blood pins another Blood than pins.env")
+    for name, folder in packages().items():
+        if f'mc: ["{PINS["MINECRAFT"]}"]' not in (folder / "marrow.blood").read_text():
+            found.append(f"{name}/marrow.blood names another Minecraft than pins.env")
+    return found
+
+
+def public_names():
+    now, was = surface(), KEPT.read_text() if KEPT.exists() else ""
+    changes = [line for line in difflib.unified_diff(was.splitlines(), now.splitlines(), lineterm="", n=0) if not line.startswith(("---", "+++", "@@"))]
+    return [f"the public surface changed: {line}" for line in changes]
+
+
+def compiler():
+    """Everything that needs the compiler, in one go because the machine may be busy."""
+    own = sorted({"sinew", "cookbook", "live", "bench", *packages()})
+    tested = sorted({path.parent.name for path in ROOT.glob("*/*tests.blood")})
+    good = True
+    for words in (["check"], ["lint", *own], ["test", *tested]):
+        done = run(blood(*words), capture_output=True)
+        lines = (done.stdout + done.stderr).splitlines()
+        bad = [line for line in lines if " warning lint[" in line and not line.startswith("sdk/")] if words[0] == "lint" else []
+        fine = not bad if words[0] == "lint" else done.returncode == 0
+        print(f"{'good' if fine else 'BAD '} blood {words[0]}: {next((line for line in reversed(lines) if line.startswith('ok')), '')}")
+        if not fine:
+            print("\n".join(bad or [line for line in lines if " advice " not in line][-60:]))
+        good = good and fine
+    return good
+
+
+ask = argparse.ArgumentParser(description="Checks the house rules, the public surface, the code and all tests.")
+ask.add_argument("--surface", action="store_true", help="accept the public surface as it is now")
+ask.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+said = ask.parse_args()
+if said.inside:
+    sys.exit(0 if compiler() else 1)
+if said.surface:
+    KEPT.write_text(surface())
+good = True
+for name, found in (("pins", pins()), ("house rules", house_rules()), ("public surface", public_names())):
+    print(f"{'BAD ' if found else 'good'} {name}")
+    for line in found:
+        print("     " + line)
+    good = good and not found
+check_sdk()
+inner = run([sys.executable, ROOT / "tools/check", "--inside"], 4)
+sys.exit(0 if good and inner.returncode == 0 else 1)

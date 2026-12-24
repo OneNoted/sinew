@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+import argparse
+import re
+import sys
+
+sys.dont_write_bytecode = True
+from common import ROOT, change, frame, packages, stop, title
+
+SCRIPT = '''namespace {name}
+
+/// Says where you stand.
+pub fn script(mut bot: sinew.Bot) needs {{ sinew.Body }} fails {{ sinew.Stop }} {{
+    let home = bot.here()?
+    bot.say("I stand at ${{home.x}} ${{home.y}} ${{home.z}}")?
+}}
+'''
+TESTS = '''namespace {name}
+
+test "it says where it stands" {{
+    let stage = sinew.Stage.flat()
+    defer stage.close()
+    provide {{ marrow.SimHost(stage.sim), sinew.Body.Live }} {{
+        stage.tap('K')
+        stage.run(100) {{ => on_client_tick() }}
+    }}
+    assert stage.said == ["I stand at 0 64 0"]
+}}
+'''
+
+ask = argparse.ArgumentParser(description="Makes a new script with everything around it. You only edit its lib.blood.")
+ask.add_argument("name", help="small letters, digits and underscores, such as wood_run")
+name = ask.parse_args().name
+if not re.fullmatch(r"[a-z][a-z0-9_]{1,30}", name):
+    stop("a name starts with a small letter and has only small letters, digits and underscores")
+if name in packages() or (ROOT / name).exists():
+    stop(f"{name} exists already")
+frame(ROOT / name, name)
+(ROOT / name / "lib.blood").write_text(SCRIPT.format(name=name))
+(ROOT / name / "tests.blood").write_text(TESTS.format(name=name))
+change(ROOT / "workspace.blood", '        "cookbook",\n', f'        "{name}",\n        "cookbook",\n')
+print(f"Your script is {name}/lib.blood. K starts it in the game as {title(name)!r}.")
+print(f"tools/pack {name}")

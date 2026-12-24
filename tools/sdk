@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+import shutil
+import sys
+
+sys.dont_write_bytecode = True
+from common import PINS, ROOT, SDK, WORK, marrow, run, setting, stop
+
+GAP = "packages/sdk/vtable_proxy.blood"
+OLD = """        if player_id == 0u64 {
+            return 0u32
+        }
+        std.sync.Shared.with_mutex<SimState, u32>(s, |mut st: SimState| -> u32 {
+            let .Some(idx) = find_player_idx_u64(st, player_id) else {
+"""
+NEW = """        std.sync.Shared.with_mutex<SimState, u32>(s, |mut st: SimState| -> u32 {
+            let .Some(idx) = find_player_idx(st, player_id.to_u32()) else {
+"""
+
+
+def git(*args, folder):
+    done = run(["git", "-C", folder, *args], capture_output=True)
+    if done.returncode:
+        stop(f"git {args[0]} failed: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+source = setting("SINEW_MARROW_SOURCE")
+if not source:
+    source = WORK / "marrow"
+    if not source.exists():
+        source.mkdir(parents=True)
+        git("init", "-q", folder=source)
+        git("remote", "add", "origin", PINS["MARROW_REPOSITORY"], folder=source)
+    git("fetch", "-q", "--depth", "1", "origin", PINS["MARROW"], folder=source)
+    git("checkout", "-q", "FETCH_HEAD", folder=source)
+at = git("rev-parse", "HEAD", folder=source)
+if at != PINS["MARROW"]:
+    stop(f"SINEW_MARROW_SOURCE is at {at}, pins.env wants {PINS['MARROW']}")
+shutil.rmtree(SDK, ignore_errors=True)
+done = run(marrow("sdk", "install", "--from", source, "--dest", SDK))
+if done.returncode:
+    stop("marrow sdk install failed")
+file = SDK / GAP
+text = file.read_text()
+if text.count(OLD) != 1:
+    stop("the hotbar slot of the simulator changed in Marrow, look at tools/sdk again")
+file.write_text(text.replace(OLD, NEW))
+(SDK / "from.txt").write_text(PINS["MARROW"] + "\n")
+print(f"sdk/ is Marrow {PINS['MARROW'][:8]}, with one line changed so that the simulator knows the hotbar slot in the hand")
