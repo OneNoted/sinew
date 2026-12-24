@@ -1,0 +1,44 @@
+namespace sinew
+
+fn gathers(mut bot: Bot) needs { Body } fails { Stop } { bot.collect("oak_log", 1)?; bot.say("one log")? }
+
+fn sweeps(mut bot: Bot) needs { Body } fails { Stop } { bot.pick_up(at(0, 64, 6))?; bot.say("swept")? }
+
+fn visits(mut bot: Bot) needs { Body } fails { Stop } { bot.goto(bot.player("Ann")?)?; bot.say("hello")? }
+
+test "collect leaves other items where they are and pick_up takes them" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.put("oak_log", at(0, 64, 3))
+    stage.lay("birch_sapling", at(0, 64, 7))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(200) { => play("test", key: 'T') { bot => try gathers(mut bot) } }
+        assert stage.said == ["one log"]
+        assert bag_count(hash_of("birch_sapling")) == 0
+        stage.tap('T')
+        stage.run(200) { => play("test", key: 'T') { bot => try sweeps(mut bot) } }
+        assert bag_count(hash_of("birch_sapling")) == 1
+    }
+    assert stage.said == ["one log", "swept"]
+}
+
+test "a player is found by name also when somebody stands closer" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let near = marrow.sim_add_player(stage.sim, 5, 0, marrow.Vec3d { x: 3.5, y: 64.0, z: 0.5 })
+    let far = marrow.sim_add_player(stage.sim, 6, 0, marrow.Vec3d { x: 12.5, y: 64.0, z: 0.5 })
+    for (id, name, who) in [(5u32, "Bob", near), (6, "Ann", far)] {
+        marrow.sim_set_player_name(stage.sim, id, name)
+        marrow.sim_set_entity_uuid(stage.sim, who, .Some((7, id.to_u64())))
+        stage.sim.with_mutex { st => for p in mut st.players { if p.id == id { p.uuid_hi = 7; p.uuid_lo = id.to_u64() } } }
+    }
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(200) { => play("test", key: 'T') { bot => try visits(mut bot) } }
+        assert stage.said == ["hello"]
+        assert here_of_player().distance(at(12, 64, 0)) <= 3.0
+    }
+}
+
+fn here_of_player() -> Pos needs { Body } { pos_of(Body.player_pos(ME)) }

@@ -22,18 +22,18 @@ pub struct Gather {
 pub fn Bot.collect(mut bot: Bot, item: str, count: u32 = 1, o: Gather = Gather {}) needs { Body } fails { Stop } {
     let source = if o.from == "" { item.clone() } else { o.from.clone() }
     let _ = bot.part<bool>("collect $count $item") { bot =>
-        while bot.count(item)? < count { let _ = bot.part<bool>("next $source") { bot => bot.fetch(source, o)?; true }? }
+        while bot.count(item)? < count { let _ = bot.part<bool>("next $source") { bot => bot.fetch(source, item, o)?; true }? }
         true
     }?
 }
 
-priv fn Bot.fetch(mut bot: Bot, source: str, o: Gather) needs { Body } fails { Stop } {
+priv fn Bot.fetch(mut bot: Bot, source: str, item: str, o: Gather) needs { Body } fails { Stop } {
     let block = bot.find(source, radius: o.radius, height: o.height)?
     bot.dig(block) catch {
         Stop.Trouble { kind: .NoPath | .Stuck | .Blocked | .Danger | .NotAllowed, why } => return bot.shun(block.at, why)?,
         _ => ?,
     }
-    bot.pick_up(block.at)?
+    bot.pick(item, block.at)?
 }
 
 priv fn Bot.shun(mut bot: Bot, at: Pos, why: str) fails { Stop } {
@@ -45,10 +45,14 @@ priv fn Bot.shun(mut bot: Bot, at: Pos, why: str) fails { Stop } {
 }
 
 /// Walks to the items that lie within 5 blocks of a place. One without a way to it is left.
-pub fn Bot.pick_up(mut bot: Bot, at: Pos) needs { Body } fails { Stop } {
-    let _ = bot.drive<bool>("pick up at ${at.text()}", 600) { bot =>
+pub fn Bot.pick_up(mut bot: Bot, at: Pos) needs { Body } fails { Stop } { bot.pick("*", at)? }
+
+/// Picks up one kind of item around a place and leaves the rest where it is.
+priv fn Bot.pick(mut bot: Bot, item: str, at: Pos) needs { Body } fails { Stop } {
+    let want: u64 = if item == "*" { 0 } else { hash_of(item) }
+    let _ = bot.drive<bool>("pick up $item at ${at.text()}", 600) { bot =>
         if bot.fresh { bot.kit.hands = Hands {}; bot.tick.phase = 0 }
-        let .Some(item) = drop_near(bot, at) else {
+        let .Some(item) = drop_near(bot, at, want) else {
             bot.tick.phase += 1
             return if bot.tick.phase > 8 { .Done { value: true } } else { .More { why: "waiting for the item" } }
         }
@@ -154,7 +158,8 @@ priv fn dig(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     if Body.player_selected_slot(0) != slot { bot.tick.tap(marrow.ACTION_HOTBAR_1 + slot) }
     bot.tick.look(to.middle())
     if bot.tick.now.target != .Some(to) {
-        if bot.tick.now.target is .Some(c) && covers(block_name(bot, c)) { bot.tick.press(marrow.ACTION_ATTACK); return .More { why: "clearing the view" } }
+        let clutter = if bot.tick.now.target is .Some(c) { covers(block_name(bot, c)) } else { false }
+        if clutter { bot.tick.press(marrow.ACTION_ATTACK); return .More { why: "clearing the view" } }
         bot.kit.hands.wrong += 1
         if bot.kit.hands.wrong < 30 { return .More { why: "taking aim" } }
         let by = if bot.tick.now.target is .Some(c) { block_name(bot, c) } else { "nothing I can see" }
@@ -190,7 +195,7 @@ priv fn nudge(mut bot: Bot, to: marrow.Vec3d) {
     if std.f32.abs(turn_to(bot, to).0) < 30.0 { bot.tick.press(marrow.ACTION_FORWARD) }
 }
 
-priv fn drop_near(bot: Bot, to: Pos) -> Option<Pos> needs { Body } {
+priv fn drop_near(bot: Bot, to: Pos, want: u64) -> Option<Pos> needs { Body } {
     let ids: [ai.EntityId; 64] = [ai.ENTITY_NULL; 64]
     let (item, c) = (hash_of("item"), to.middle())
     let n = Body.entity_query_box(bot.kit.dim, marrow.Vec3d { x: c.x - 5.0, y: c.y - 5.0, z: c.z - 5.0 }, marrow.Vec3d { x: c.x + 5.0, y: c.y + 5.0, z: c.z + 5.0 }, mut ids)
@@ -198,6 +203,7 @@ priv fn drop_near(bot: Bot, to: Pos) -> Option<Pos> needs { Body } {
     for i in 0..n.to_u64() {
         let .Some(e) = Body.entity_get(ids[i]) else { continue }
         if e.type_hash != item || apart(e.pos, bot.tick.now.feet) >= far { continue }
+        if want != 0 && Body.entity_item(ids[i], marrow.ENTITY_HAND_MAIN).key.bits != want { continue }
         let p = pos_of(e.pos)
         if bot.kit.hands.avoid.contains(p) { continue }
         far = apart(e.pos, bot.tick.now.feet)

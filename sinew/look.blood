@@ -104,8 +104,8 @@ priv fn player_named(bot: Bot, name: str) -> Option<Entity> needs { Body } {
     let ids: [u32; 256] = [0; 256]
     for i in 0..Body.player_list(mut ids).to_u64() {
         if Body.player_name(ids[i]) != name { continue }
-        let .Some(p) = Body.player_pose(ids[i]) else { continue }
-        for e in around(bot, "player", Search { radius: 128, height: 128 }) { if e.at.distance(pos_of(p.0)) < 2.0 { return .Some(e) } }
+        let .Some(who) = Body.player_uuid(ids[i]) else { continue }
+        for e in around(bot, "player", Search { radius: 128, height: 128 }) { if Body.entity_uuid(ai.EntityId { bits: e.id }) == .Some(who) { return .Some(e) } }
     }
     .None
 }

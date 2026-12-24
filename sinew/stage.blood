@@ -30,6 +30,7 @@ pub struct Stage {
 pub fn Stage.flat() -> Stage {
     let g = Stage { sim: marrow.sim_new() }
     let _ = marrow.sim_add_player(g.sim, ME, 0, marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 })
+    marrow.sim_register_def(g.sim, 4, hash_of("player"), 0)
     marrow.sim_register_def(g.sim, 4, hash_of("item"), 1)
     marrow.sim_set_player_name(g.sim, ME, "Dev")
     g.set_food(20)
@@ -52,6 +53,9 @@ pub fn Stage.give(mut g: Stage, slot: u32, item: str, count: u32) {
     let key = resource.ResourceKey { bits: hash_of(item) }
     g.sim.with_mutex { st => st.players[0].inv[slot.to_u64()] = marrow.StackHandle { key, amount: count.to_i64(), aux_val: 0 } }
 }
+
+/// Lays an item on the ground.
+fn Stage.lay(mut g: Stage, item: str, at: Pos) { provide { marrow.SimHost(g.sim) } { g.drop(hash_of(item), marrow.Vec3d { y: at.y.to_f64() + 0.1, ..at.middle() }) } }
 
 /// Sets the food bar.
 pub fn Stage.set_food(mut g: Stage, food: u32) {
@@ -94,6 +98,12 @@ priv fn Stage.state(mut g: Stage, name: str) -> u32 {
     id
 }
 
+priv fn Stage.drop(mut g: Stage, item: u64, at: marrow.Vec3d) needs { marrow.WorldWrite } {
+    let id = marrow.WorldWrite.spawn_entity(1, 0, at, 0.125, 0.25, 0.0)
+    marrow.sim_set_entity_item(g.sim, id, marrow.ENTITY_HAND_MAIN, marrow.StackHandle { key: resource.ResourceKey { bits: item }, amount: 1, aux_val: 0 })
+    g.drops.push(Drop { id, item, at, from: g.ticks + 10 })
+}
+
 priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.WorldWrite } {
     let (yaw, pitch, keys, clicks) = g.sim.with_mutex { st => (st.yaw.to_f64(), st.pitch.to_f64() * std.f64.PI / 180.0, st.raw_actions | st.mod_held_actions, st.action_clicks) }
     g.ticks += 1
@@ -109,7 +119,7 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     if g.dug >= g.dig_ticks && aim is .Some(b) {
         let item = hash_of(short(state_name(marrow.WorldRead.get_block(0, b.x, b.y, b.z))))
         let place = marrow.Vec3d { x: b.x.to_f64() + 0.5, y: b.y.to_f64() + 0.1, z: b.z.to_f64() + 0.5 }
-        g.drops.push(Drop { id: marrow.WorldWrite.spawn_entity(1, 0, place, 0.125, 0.25, 0.0), item, at: place, from: g.ticks + 10 })
+        g.drop(item, place)
         marrow.WorldWrite.set_block(0, b.x, b.y, b.z, 0)
         g.dug = 0
     }
