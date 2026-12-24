@@ -46,27 +46,3 @@ pub fn hop(mut bot: sinew.Bot) fails { sinew.Stop } {
     }?
     assert hops == 3
 }
-
-/// Makes a pickaxe from nothing.
-pub fn first_tools(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
-    bot.collect("oak_log", 3)?
-    bot.craft("oak_planks", 12)?
-    bot.craft("crafting_table")?
-    bot.craft("stick", 4)?
-    bot.craft("wooden_pickaxe")?
-    bot.equip("wooden_pickaxe")?
-    bot.collect("cobblestone", 3, from: "stone")?
-    bot.craft("stone_pickaxe")?
-}
-
-/// Keeps a field cut and sown, and the harvest in a chest.
-pub fn farm(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
-    bot.forever { bot =>
-        for ripe in bot.find_all("wheat[age=7]", radius: 12, height: 2)? {
-            bot.dig(ripe)?
-            bot.place("wheat_seeds", ripe)?
-        }
-        bot.store("wheat", keep: 6)?
-        bot.wait(200)?
-    }?
-}
