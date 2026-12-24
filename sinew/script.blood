@@ -128,7 +128,7 @@ pub fn Bot.until(mut bot: Bot, name: str, limit: u32, ready: Now -> bool) fails 
 }
 
 /// Waits some game ticks. Twenty are one second.
-pub fn Bot.wait(mut bot: Bot, ticks: u32) fails { Stop } { bot.act("wait $ticks", ticks + 1) { t => t.ticks > ticks }? }
+pub fn Bot.wait(mut bot: Bot, ticks: u32) fails { Stop } { bot.act("wait $ticks", std.u32.saturating_add(ticks, 1)) { t => t.ticks > ticks }? }
 
 /// Names a group of steps. When the group is done its steps are forgotten and only its answer stays, so long jobs stay small.
 /// A finished group does not run again. Take what it worked out from its answer and not from a variable outside.
@@ -136,6 +136,7 @@ pub fn Bot.wait(mut bot: Bot, ticks: u32) fails { Stop } { bot.act("wait $ticks"
 pub fn Bot.part<T: std.Json>(mut bot: Bot, name: str, body: (mut Bot) -> T fails E) -> T fails { Stop, E } {
     let .Some(from) = bot.enter(name)? else { return bot.verdict<T>()? }
     let value = body(mut bot)?
+    if bot.later { fail .Later }
     bot.fold(name, from, std.json.encode(value))
     value
 }
@@ -145,16 +146,20 @@ pub fn Bot.part<T: std.Json>(mut bot: Bot, name: str, body: (mut Bot) -> T fails
 pub fn Bot.forever(mut bot: Bot, body: (mut Bot) -> () fails E) fails { Stop, E } {
     let from = bot.enter("forever")? ?? 0
     body(mut bot)?
+    if bot.later { fail .Later }
     bot.cut(from)
     fail bot.pause_here("next round")
 }
 
 /// Watches over everything below this line. When `alarm` answers true, `body` runs to its end and then the script goes on.
 /// The step that was interrupted starts again from what the world looks like then. Of two alarms the upper one wins.
+/// Catch trouble inside `body`. A step in a `catch` behind it would count as a step of the script, which then no longer fits.
 @inline
 pub fn Bot.whenever(mut bot: Bot, name: str, alarm: Now -> bool, body: (mut Bot) -> () fails E) fails { Stop, E } {
     let .Some(back) = bot.breaks_in(name, alarm(bot.tick.now))? else { return }
+    errdefer bot.breaks_off(back)
     body(mut bot)?
+    if bot.later { fail .Later }
     bot.breaks_out(back)
 }
 
@@ -274,6 +279,9 @@ priv fn Bot.breaks_in(mut bot: Bot, name: str, alarm: bool) -> Option<u64> fails
     bot.lane = bot.lanes.len() - 1
     .Some(back)
 }
+
+/// Ends an alarm that gave up. One that only needs another tick stays.
+priv fn Bot.breaks_off(mut bot: Bot, back: u64) { if !bot.later { bot.breaks_out(back) } }
 
 priv fn Bot.breaks_out(mut bot: Bot, back: u64) {
     bot.note("goes on after ${bot.lanes[bot.lane].name}")

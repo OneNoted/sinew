@@ -36,6 +36,11 @@ priv struct Run {
     /// The view the bot asked for, and how far the real one drifted from it.
     view: Option<(f32, f32)> = .None
     pull: f32 = 0.0
+    /// The tick of the last line in chat, 0 before the first one.
+    spoke: u64 = 0
+    /// Nanoseconds of all ticks, and of the slowest one after the first second.
+    spent: u64 = 0
+    slowest: u64 = 0
 }
 
 /// A turn that the next frames still have to make, in even parts.
@@ -68,12 +73,20 @@ struct Kit {
 pub fn play(name: str, o: Play = Play {}, script: (mut Bot) -> Result<(), Stop>) needs { marrow.Core, Body } {
     let .Some(lease) = marrow.state_claim<Bot>({ => Bot {} }) else { return }
     defer marrow.state_release(move lease)
+    let from = marrow.Core.monotonic_ns()
     if lease.value.ready(name, o) {
         let end = try lease.value.habits()
         if end is .Ok(_) { end = script(mut lease.value) }
+        lease.value.clock(from, marrow.Core.monotonic_ns())
         lease.value.settle(end)
     }
     lease.value.speak()
+}
+
+priv fn Bot.clock(mut bot: Bot, from: u64, to: u64) {
+    let took = std.u64.saturating_sub(to, from)
+    bot.run.spent += took
+    if bot.run.ticks > 20 { bot.run.slowest = std.num.max(bot.run.slowest, took) }
 }
 
 priv fn Bot.speak(mut bot: Bot) needs { Body } {
@@ -105,6 +118,7 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
 }
 
 priv fn Bot.start(mut bot: Bot, name: str, o: Play) needs { Body } {
+    if bot.run.mode != .Off { bot.stop("stopped, $name takes over") }
     bot = Bot { run: Run { name: name.clone(), key: o.key, mode: .Running, heard: newest_line() }, rules: o.rules }
     Body.log(.Info, "$name started")
 }
@@ -119,6 +133,7 @@ priv fn Bot.pause(mut bot: Bot, why: str) needs { Body } {
 priv fn Bot.stop(mut bot: Bot, why: str) needs { Body } {
     bot.rest()
     bot.speak()
+    if bot.run.ticks > 0 { Body.log(.Info, "${bot.run.name} took ${bot.run.ticks} ticks, ${bot.run.spent / bot.run.ticks / 1000} us each, ${bot.run.slowest / 1000} us at most") }
     Body.log(.Info, "${bot.run.name}: $why")
     bot = Bot { run: Run { name: bot.run.name.clone(), note: why.clone() } }
 }
@@ -136,13 +151,13 @@ priv fn Bot.rest(mut bot: Bot) needs { Body } {
 
 priv fn Bot.habits(mut bot: Bot) needs { Body } fails { Stop } {
     let eat_at = bot.rules.eat_at
-    bot.whenever("eat", { now => now.food <= eat_at && !now.screen_open && food_slot().is_some() }) { bot => bot.eat()? }?
+    bot.whenever("a meal", { now => now.food <= eat_at && !now.screen_open && food_slot().is_some() }) { bot => bot.eat()? }?
 }
 
 priv fn Bot.settle(mut bot: Bot, end: Result<(), Stop>) needs { Body } {
-    bot.edited = false
+    if bot.lane == 0 { bot.edited = false }
     match end {
-        .Ok(_) => bot.stop("done"),
+        .Ok(_) => if bot.later { bot.send() } else { bot.stop("done") },
         .Err(.Trouble { why, .. }) => bot.stop("gave up, $why"),
         .Err(.Later) => bot.send(),
     }

@@ -22,8 +22,6 @@ const TRIES: u32 = 4
 /// Places the planner looks at in one tick.
 const BUDGET: u32 = 1500
 
-
-
 /// The cell the body really stands on, also when its middle is over an edge.
 priv fn stands(bot: Bot) -> Pos {
     let here = here_of(bot)

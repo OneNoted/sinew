@@ -10,6 +10,21 @@ fn once(mut stage: Stage, count: u64, script: str) needs { Body, marrow.Core, ma
         "new" => try newer(mut bot),
         "forgets" => try forgets(mut bot),
         "alarms" => try alarms(mut bot),
+        "careless" => try careless(mut bot),
+        "deaf" => try deaf(mut bot),
+        "honest" => try honest(mut bot),
+        "slow" => try slow(mut bot),
+        "groups" => try groups(mut bot),
+        "endless" => try endless(mut bot),
+        "chatty" => try chatty(mut bot),
+        "asks" => try asks(mut bot),
+        "asks else" => try asks_else(mut bot),
+        "walks" => try walks(mut bot),
+        "walks on" => try walks_on(mut bot),
+        "digs" => try digs(mut bot),
+        "digs on" => try digs_on(mut bot),
+        "stores" => try stores(mut bot),
+        "stores on" => try stores_on(mut bot),
         _ => try rounds(mut bot),
     } } }
 }
@@ -47,6 +62,76 @@ fn alarms(mut bot: Bot) needs { Body } fails { Stop } {
 }
 
 fn rounds(mut bot: Bot) needs { Body } fails { Stop } { bot.forever { bot => bot.wait(1)? }? }
+
+/// Catches everything, also the failure that only means "in the next tick".
+fn careless(mut bot: Bot) needs { Body } fails { Stop } {
+    let _ = try bot.goto(at(4, 64, 0))
+    let _ = try bot.say("there")
+}
+
+/// An alarm that cannot do its work, and a script that does not mind.
+fn deaf(mut bot: Bot) needs { Body } fails { Stop } {
+    let _ = try bot.whenever("thirsty", { now => now.air < 100 }) { bot => bot.wait(2)?; fail trouble("no air here") }
+    bot.wait(20)?
+    bot.say("end")?
+}
+
+/// An alarm that cannot do its work and says so itself.
+fn honest(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.whenever("thirsty", { now => now.air < 100 }) { bot =>
+        let _ = bot.find("gold_block") catch { Stop.Trouble { why, .. } => { bot.say(why)?; return }, _ => ? }
+    }?
+    bot.wait(20)?
+    bot.say("end")?
+}
+
+fn slow(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.until("never", 40) { _ => false } catch { Stop.Trouble { kind: .TimeUp, why } => bot.say(why)?, _ => ? }
+    let hops = bot.step<i64>("three ticks", 100) { t => t.count += 1; if t.count == 3 { .Done { value: t.count } } else { .More { why: "counting" } } }?
+    bot.say("$hops")?
+}
+
+fn groups(mut bot: Bot) needs { Body } fails { Stop } {
+    let sum: u32 = 0
+    for n in 0..40u32 { sum += bot.part<u32>("group $n") { bot => for _ in 0..10 { bot.wait(0)? }; n }? }
+    bot.say("sum $sum")?
+    bot.wait(1000)?
+}
+
+fn endless(mut bot: Bot) needs { Body } fails { Stop } { for n in 0..6000u32 { let _ = bot.block(at(n.to_i32(), 0, 0))? } }
+
+fn chatty(mut bot: Bot) needs { Body } fails { Stop } { for n in 0..3u32 { bot.say("line $n")? } }
+
+fn asks(mut bot: Bot) needs { Body } fails { Stop } { let n = bot.ask<u32>("number") { _ => 7 }?; bot.say("got $n")?; bot.wait(400)? }
+
+fn asks_else(mut bot: Bot) needs { Body } fails { Stop } { let n = bot.ask<str>("number") { _ => "seven" }?; bot.say("got $n")? }
+
+fn walks(mut bot: Bot) needs { Body } fails { Stop } { let home = bot.here()?; bot.say("old")?; bot.goto(at(12, 64, 0))?; bot.goto(home)? }
+
+fn walks_on(mut bot: Bot) needs { Body } fails { Stop } { let home = bot.here()?; bot.say("new")?; bot.goto(at(12, 64, 6))?; bot.goto(home)? }
+
+fn digs(mut bot: Bot) needs { Body } fails { Stop } { bot.say("old")?; bot.dig(at(0, 64, 3))?; bot.say("dug")? }
+
+fn digs_on(mut bot: Bot) needs { Body } fails { Stop } { bot.say("new")?; bot.dig(at(0, 64, 3))?; bot.say("dug")? }
+
+fn stores(mut bot: Bot) needs { Body } fails { Stop } { bot.say("old")?; bot.open(at(3, 64, 0))?; bot.wait(400)? }
+
+fn stores_on(mut bot: Bot) needs { Body } fails { Stop } { bot.say("new")?; bot.store("bread")?; bot.say("stored")? }
+
+/// Plays `old` for some ticks, changes the script to `new` in the middle and plays that to its end.
+fn edits(mut stage: Stage, old: str, ticks: u64, new: str) {
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        once(mut stage, ticks, old)
+        assert !stage.log().contains("test: done")
+        let raw = save()
+        close()
+        assert stage.hands_off()
+        load(raw)
+        once(mut stage, 400, new)
+    }
+    assert stage.log()[stage.log().len() - 1] == "test: done"
+}
 
 fn vitals(stage: Stage, health: f32, air: i32) { stage.sim.with_mutex { st => st.local_player_vitals = .Some(marrow.PlayerVitals { health, air, food: 20, flags: marrow.PLAYER_FLAG_ON_GROUND, ..marrow.player_vitals_empty() }) } }
 
@@ -98,8 +183,6 @@ test "an edited script goes on from the first difference" {
         load(raw)
         once(mut stage, 60, "new")
     }
-    dbg(stage.said.clone())
-    dbg(stage.log())
     assert stage.said == ["one", "two"]
     let log = stage.log()
     assert log[log.len() - 1] == "test: done"
@@ -134,8 +217,6 @@ test "the upper alarm breaks into the lower one and both finish" {
         vitals(stage, 20.0, 300)
         once(mut stage, 400, "alarms")
     }
-    dbg(stage.said.clone())
-    dbg(stage.log())
     assert stage.said == ["air", "low", "breathed", "end"]
 }
 
@@ -148,4 +229,211 @@ test "an endless script does not grow" {
         assert save().len() < 400
         close()
     }
+}
+
+test "an endless script does not grow in groups either" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        once(mut stage, 700, "groups")
+        assert save().len() < 4000
+        close()
+    }
+    assert stage.said == ["sum 780"]
+}
+
+test "a script that catches everything still waits for its steps" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } { stage.tap('T'); once(mut stage, 100, "careless") }
+    assert stage.said == ["there"]
+}
+
+test "an alarm that fails can be caught and the script goes on" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        vitals(stage, 20.0, 50)
+        once(mut stage, 5, "deaf")
+        vitals(stage, 20.0, 300)
+        once(mut stage, 60, "deaf")
+    }
+    assert stage.said == ["end"]
+}
+
+test "an alarm catches its own trouble and says it in chat" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        once(mut stage, 10, "honest")
+        vitals(stage, 20.0, 50)
+        once(mut stage, 1, "honest")
+        vitals(stage, 20.0, 300)
+        once(mut stage, 80, "honest")
+    }
+    assert stage.said.len() == 2
+    assert stage.said[0].contains("gold_block")
+    assert stage.said[1] == "end"
+    assert stage.log()[stage.log().len() - 1] == "test: done"
+}
+
+test "a step that takes too long ends with a sentence, and an own step keeps its numbers" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } { stage.tap('T'); once(mut stage, 120, "slow") }
+    assert stage.said == ["never took more than 2 seconds", "3"]
+}
+
+test "too many steps in a row end with a hint" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } { stage.tap('T'); once(mut stage, 5, "endless") }
+    assert stage.log()[stage.log().len() - 1].contains("put the body of the loop into bot.part")
+}
+
+test "lines in chat are a second apart" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        once(mut stage, 30, "chatty")
+        assert stage.said == ["line 0", "line 1"]
+        once(mut stage, 30, "chatty")
+    }
+    assert stage.said == ["line 0", "line 1", "line 2"]
+}
+
+test "a kept fact that is another kind of answer now ends with a reason" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        once(mut stage, 30, "asks")
+        let raw = save()
+        close()
+        load(raw)
+        once(mut stage, 5, "asks else")
+    }
+    assert stage.log()[stage.log().len() - 1].contains("step 'number' has another kind of answer now")
+}
+
+test "an edit in the middle of a walk goes on from the changed line" {
+    let stage = Stage.flat()
+    defer stage.close()
+    edits(mut stage, "walks", 25, "walks on")
+    assert stage.said == ["old", "new"]
+}
+
+test "an edit in the middle of a dig goes on from the changed line" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.put("oak_log", at(0, 64, 3))
+    edits(mut stage, "digs", 15, "digs on")
+    assert stage.said == ["old", "new", "dug"]
+}
+
+test "an edit in front of an open chest goes on from the changed line" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.put("chest", at(3, 64, 0))
+    stage.give(8, "bread", 16)
+    edits(mut stage, "stores", 60, "stores on")
+    assert stage.stored == 16
+    assert stage.said == ["old", "new", "stored"]
+}
+
+test "an edit and a meal in the same tick do not disturb each other" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.give(8, "bread", 16)
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        once(mut stage, 30, "old")
+        let raw = save()
+        close()
+        stage.set_food(6)
+        load(raw)
+        once(mut stage, 300, "new")
+    }
+    assert stage.said == ["one", "two"]
+    assert stage.log()[stage.log().len() - 1] == "test: done"
+}
+
+test "a pull at the view takes over and K goes on" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        once(mut stage, 20, "walks")
+        assert !stage.hands_off()
+        stage.sim.with_mutex { st => st.yaw += 20.0 }
+        once(mut stage, 1, "walks")
+        assert stage.hands_off()
+        assert stage.log()[stage.log().len() - 1] == "test paused: you have control"
+        once(mut stage, 40, "walks")
+        assert stage.hands_off()
+        stage.tap('T')
+        once(mut stage, 5, "walks")
+        assert !stage.hands_off()
+        close()
+    }
+}
+
+test "K pauses and goes on, Shift and K ends it" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        once(mut stage, 20, "walks")
+        assert !stage.hands_off()
+        stage.tap('T')
+        once(mut stage, 20, "walks")
+        assert stage.hands_off()
+        stage.tap('T')
+        once(mut stage, 5, "walks")
+        assert !stage.hands_off()
+        marrow.sim_set_key(stage.sim, marrow.KEY_LEFT_SHIFT, true)
+        stage.tap('T')
+        once(mut stage, 20, "walks")
+        assert stage.hands_off()
+    }
+    assert stage.log()[stage.log().len() - 1] == "test: stopped"
+}
+
+fn both() needs { Body, marrow.Core } {
+    play("one", key: 'T') { bot => try walks(mut bot) }
+    play("two", key: 'U') { bot => try slow(mut bot) }
+}
+
+test "a second script takes over and lets go of the keys of the first" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(40) { => both() }
+        assert !stage.hands_off()
+        stage.tap('U')
+        stage.run(10) { => both() }
+        assert stage.hands_off()
+    }
+    assert stage.log().contains("one: stopped, two takes over")
+}
+
+test "low health and death end or pause the script" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        once(mut stage, 20, "walks")
+        vitals(stage, 4.0, 300)
+        once(mut stage, 2, "walks")
+        assert stage.hands_off()
+        assert stage.log()[stage.log().len() - 1] == "test paused: health is low"
+        stage.sim.with_mutex { st => st.local_player_vitals = .Some(marrow.PlayerVitals { flags: marrow.PLAYER_FLAG_DEAD, ..marrow.player_vitals_empty() }) }
+        once(mut stage, 2, "walks")
+    }
+    assert stage.log()[stage.log().len() - 1] == "test: you died"
 }

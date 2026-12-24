@@ -7,7 +7,8 @@ pub struct Line { pub who: str, pub text: str }
 /// Writes a line in chat, or runs a command when it starts with `/`. At most one line a second.
 pub fn Bot.say(mut bot: Bot, text: str) needs { Body } fails { Stop } {
     let _ = bot.drive<bool>("say $text", 100) { bot =>
-        if bot.tick.ticks % 20 != 1 || !Body.send_chat(text) { return .More { why: "waiting for the chat" } }
+        if (bot.run.spoke > 0 && bot.run.ticks < bot.run.spoke + 20) || !Body.send_chat(text) { return .More { why: "waiting for the chat" } }
+        bot.run.spoke = bot.run.ticks
         .Done { value: true }
     }?
 }
