@@ -71,7 +71,7 @@ He walks, sprints, climbs one block and drops up to three. He looks ahead before
 - Water costs him a lot of time and he turns too much in it.
 - On long ways he sometimes walks back and forth and then says that there is no way.
 - Crafting and fighting are not built, and he does not open doors on his way by himself.
-- Trees with trunks of two by two blocks were never tried in the real game.
+- Jungle trees and the giant spruces were never tried in the real game.
 - After a death he stops.
 - Digging stops while the game window is in the background. That is how the game works.
 

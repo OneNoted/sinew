@@ -83,7 +83,7 @@ class Chores:
         g = self.g
         self.y = 151
         if not keep:
-            g.tell("fill -12 151 -12 24 158 14 air", "fill -12 150 -12 24 150 14 stone", "kill @e[type=item]", "clear Dev")
+            g.tell("fill -12 151 -12 24 166 14 air", "fill -12 150 -12 24 150 14 stone", "kill @e[type=item]", "clear Dev")
         g.tell("tp Dev 0.5 151 0.5 0 0", f"setblock 0 151 -1 {wool}_wool", *commands)
         time.sleep(2.5)
         before = len(g.lines())
@@ -178,6 +178,19 @@ def build(g):
     g.check("nothing is left", all(empty), empty)
     bag = g.bag()
     g.check("everything is in the bag again", (bag.get("dirt"), bag.get("torch")) == (16, 4), bag)
+
+
+@case("live.chore", seconds=900)
+def tall(g):
+    """A trunk of twelve logs is cut from own blocks that are taken back, and the logs in a wall stay where they are."""
+    c = Chores(g)
+    before = len(g.lines())
+    c.expect("a tall tree", c.ask("light_blue", "give Dev iron_axe", "fill 5 151 0 5 162 0 oak_log", "fill 4 159 -1 6 163 1 oak_leaves keep"), "done")
+    g.check("it went up", any("goes up" in line for line in g.lines()[before:]), g.lines()[before:])
+    left = [spot for spot in ((x, y, z) for x in range(4, 7) for y in range(151, 163) for z in (-1, 0, 1)) if c.is_there(*spot, "oak_log")]
+    g.check("no log is left", not left, left)
+    g.check("all twelve are in the bag", g.bag().get("oak_log") == 12, g.bag())
+    c.expect("the wall of a house", c.ask("light_blue", "give Dev iron_axe", "fill 3 151 2 7 153 2 oak_log", "setblock 5 154 2 oak_planks"), "gave up, every oak_log within 32 blocks may be part of a build")
 
 
 @case("live.chore", seconds=900)
