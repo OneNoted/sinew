@@ -14,7 +14,9 @@ Press K. The player walks to the trees, cuts sixteen logs, eats when he is hungr
 
 Touch a key or the mouse and he is yours again. K goes on. Shift and K ends it.
 
-![The route is a blue line in the world, and the sign in the corner says what he does and why](docs/pictures/route.jpg)
+![The lumberjack at twice the speed: he walks to the trees, cuts the logs and puts them into the chest](https://raw.githubusercontent.com/OneNoted/sinew/media/lumberjack.webp)
+
+This is the script above, at twice the speed. The blue line in the world is the route.
 
 ## Two things to know
 
@@ -88,6 +90,8 @@ The sign in the corner names the step and the reason. Its colour, which the rout
 | Red | he gave up, and the sign says why |
 
 ![Five signs, one in each colour](docs/pictures/signs.jpg)
+
+![The route is a blue line in the world, and the sign in the corner says what he does and why](docs/pictures/route.jpg)
 
 Any key of the game, the mouse and its wheel give you control. In front of an open chest a click, a move of the mouse and every key do, and so does a screen that you open, such as the menu or the chat. He lets go of all keys, and only K gives the body back to him. While a screen of yours is open, K belongs to that screen and does nothing else.
 
