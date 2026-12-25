@@ -96,6 +96,27 @@ test "leaves down to the ground are no reason to stand still" {
     }
 }
 
+test "he gets out of the crown of the tree he just felled" {
+    for goal in [near(at(0, 64, -12)), Goal.Column { x: 14, z: 2 }, away_from(at(2, 64, 2), 14)] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build(LEAF, at(-3, 64, -3), at(3, 66, 3))
+        stage.build("air", at(0, 64, 0), at(0, 66, 0))
+        stage.build("air", at(1, 64, 0), at(1, 64, 1))
+        provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 900) { bot => try bot.goto(goal) } == "test: done" }
+    }
+}
+
+test "an item in a hole is picked up without a pause" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-6, 62, -6), at(6, 62, 6))
+    stage.put("air", at(2, 63, 2))
+    stage.lay("oak_log", at(2, 63, 2))
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 60) { bot => try bot.pick_up(at(2, 64, 2)) } == "test: done" }
+    assert stage.carries("oak_log") == 1
+}
+
 test "a chest in a thicket is reached through the leaves" {
     let stage = Stage.flat()
     defer stage.close()

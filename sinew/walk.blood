@@ -562,7 +562,10 @@ priv fn swims(mut bot: Bot, next: u64, last: u64) -> u32 needs { Body } {
 /// Walks to a place and stops there. Fails with `.NoPath` or `.Stuck`, and never hangs.
 pub fn Bot.goto<P: Place>(mut bot: Bot, to: P) needs { Body } fails { Stop } {
     let goal = to.goal()
-    let _ = bot.drive<bool>("goto ${goal.text()}", 12_000) { bot => walk(mut bot, goal) }?
+    let _ = bot.drive<bool>("goto ${goal.text()}", 12_000) { bot =>
+        if bot.fresh { bot.kit.hands.start() }
+        go_through(mut bot, goal)
+    }?
 }
 
 /// Follows an entity until `ticks` are over. 0 means until the player stops it.
