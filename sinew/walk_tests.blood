@@ -45,6 +45,17 @@ test "he walks off at once while the view still turns" {
     assert trip.turned < 200.0
 }
 
+test "the view does not swing around at each corner of a way around a wall" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(1, 64, -2), at(1, 66, 2))
+    stage.sim.with_mutex { st => st.yaw = -90.0 }
+    let trip = travel(mut stage, .On { to: at(14, 64, 0) })
+    assert trip.said == "test: done"
+    assert trip.turned < 200.0
+    assert trip.ticks < 100
+}
+
 test "a long straight is faster than a sprint" {
     let stage = Stage.flat()
     defer stage.close()

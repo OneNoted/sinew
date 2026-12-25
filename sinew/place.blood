@@ -236,7 +236,7 @@ priv fn press(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     }
     if is_empty(mut bot, state) { return .Failed { kind: .Missing, why: "there is nothing to use at ${to.text()}" } }
     if come_close(mut bot, to) is .Some(step) { return step }
-    if safe_hand(mut bot) is .Some(why) { return .More { why } }
+    if safer_hand(mut bot) is .Some(why) { return .More { why } }
     if !at_crosshair(mut bot) { return seen_or_failed(mut bot, name) }
     bot.kit.hands.pressed = .Some(Press { to, before: state, tick: bot.run.ticks })
     bot.kit.hands.heard = newest_line()

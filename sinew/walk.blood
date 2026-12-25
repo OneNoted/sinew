@@ -36,6 +36,8 @@ struct Legs {
     careful: u64 = 0
     /// It went off before the search was over. It does that once in a walk.
     hasty: bool = false
+    /// The body can go straight to the place it looks at.
+    plain: bool = true
     /// The last tick in which it had the body. Other work may come in between.
     ran: u64 = 0
     /// It found no way once and looked again.
@@ -59,6 +61,8 @@ const FORESIGHT: u32 = 14
 const CALM: f32 = 22.0
 /// How much faster or slower it turns from one tick to the next, in degrees.
 const BRISK: f32 = 10.0
+/// Blocks on the way that the view is ahead of the body.
+const OUTLOOK: f64 = 4.0
 const RUN: u32 = 0b100_0001
 const WALKS: u32 = 0b000_0001
 const BACKS: u32 = 0b000_0010
@@ -324,6 +328,14 @@ priv fn Legs.onward(l: Legs, to: u64, b: Moving) -> u64 {
     i
 }
 
+/// Where the view goes while the body heads for a place: a few blocks along the way, so it does not swing around at each corner.
+/// In water and for a jump past a corner the view has to lead the body.
+priv fn Legs.outlook(l: Legs, from: marrow.Vec3d, to: u64, wet: bool) -> marrow.Vec3d {
+    let i = to
+    while !wet && l.plain && i + 1 < l.route.len() && flat(from, l.route[i].middle()) < OUTLOOK { i += 1 }
+    l.route[i].middle()
+}
+
 /// Plays some keys through with the look-ahead while the view follows the route. `first` is pressed in the first tick only.
 /// With `lets_go` nothing is pressed any more once the feet have left the ground.
 priv fn try_out(mut bot: Bot, keys: u32, first: u32 = 0, lets_go: bool = false) -> Trial {
@@ -334,7 +346,7 @@ priv fn try_out(mut bot: Bot, keys: u32, first: u32 = 0, lets_go: bool = false) 
         if i >= FORESIGHT && (b.grounded || bot.kit.ground.room(pos_of(b.pos)) is .Water) { break }
         to = bot.kit.legs.onward(to, b)
         let spot = bot.kit.legs.route[to].middle()
-        turn = steer(yaw, turn, b.pos, spot)
+        turn = steer(yaw, turn, b.pos, bot.kit.legs.outlook(b.pos, to, bot.tick.now.in_water))
         yaw += turn
         let there = to == last && flat(b.pos, spot) < 0.35 || lets_go && b.pos.y < bot.kit.body.pos.y - 0.1
         let held = if i == 0 { keys | first } else if there { 0 } else { keys }
@@ -390,6 +402,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     let next = std.num.clamp(far.to_u64() + 1, 1, last)
     bot.kit.legs.next = next
     let sure = take_aim(mut bot, next, last)
+    bot.kit.legs.plain = sure
     let left = bot.kit.legs.left(now.feet)
     if left < bot.kit.legs.best - 1.0 { bot.kit.legs.best = left; bot.kit.legs.since = bot.run.ticks }
     let there = here == bot.kit.legs.route[last] || bot.kit.legs.partial && flat(now.feet, bot.kit.legs.route[last].middle()) < 1.0
@@ -423,16 +436,17 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     }
     let near = bot.kit.legs.onward(bot.kit.legs.aim, bot.kit.body)
     let spot = bot.kit.legs.route[near].middle()
-    if is_beside(bot, near) {
-        if near < last || flat(try_out(mut bot, 0).end, spot) > 0.3 {
+    if is_beside(bot, last) {
+        let end = bot.kit.legs.route[last].middle()
+        if flat(try_out(mut bot, 0).end, end) > 0.3 {
             bot.tick.press(marrow.ACTION_FORWARD)
-            bot.tick.look(marrow.Vec3d { y: now.feet.y + EYE, ..spot })
+            bot.tick.look(marrow.Vec3d { y: now.feet.y + EYE, ..end })
         }
         return .More { why: "stepping to ${goal.text()}" }
     }
     let (keys, fine) = if now.in_water { (swims(mut bot, next, last), false) } else { runs(mut bot, next, last) }
     if fine { bot.kit.legs.sure = bot.run.ticks }
-    let yaw = now.yaw.to_f64() + steer(now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), now.feet, spot)
+    let yaw = now.yaw.to_f64() + steer(now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), now.feet, bot.kit.legs.outlook(now.feet, near, now.in_water))
     bot.tick.hold |= if now.in_water { keys } else { headed(keys, mut bot.kit.gaze.aside, yaw, now.feet, spot) }
     let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)
     let short = !bot.kit.legs.partial && bot.kit.legs.rest[next] < 4.0
@@ -442,13 +456,11 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     .More { why: "walking to ${goal.text()}, ${last - next} left" }
 }
 
-/// True when a place of the route is a step or two away on level ground and not in front of the eyes. Then the body steps aside
-/// and the view stays where it is, instead of running circles around that place.
-priv fn is_beside(bot: Bot, i: u64) -> bool {
-    let (now, to) = (bot.tick.now, bot.kit.legs.route[i])
-    let end = i + 1 == bot.kit.legs.route.len() && !bot.kit.legs.partial
-    if !now.on_ground || now.in_water || std.f64.abs(to.y.to_f64() - now.feet.y) > 0.6 || flat(now.feet, to.middle()) >= (if end { CLOSE } else { 1.5 }) { return false }
-    std.f32.abs(turn_to(bot, to.middle()).0) > (if end { 40.0f32 } else { 100.0 }) && straight(bot.kit.ground, now.feet, to, false, false)
+/// True when the way ends a step or two away on level ground and not in front of the eyes. Then the body steps aside and the view stays where it is.
+priv fn is_beside(bot: Bot, last: u64) -> bool {
+    let (now, end) = (bot.tick.now, bot.kit.legs.route[last])
+    if bot.kit.legs.partial || !now.on_ground || now.in_water || std.f64.abs(end.y.to_f64() - now.feet.y) > 0.6 || flat(now.feet, end.middle()) >= CLOSE { return false }
+    std.f32.abs(turn_to(bot, end.middle()).0) > 40.0 && straight(bot.kit.ground, now.feet, end, false, false)
 }
 
 /// Looks at the farthest place of the route that can be reached in a straight line. That keeps the view calm and cuts corners.

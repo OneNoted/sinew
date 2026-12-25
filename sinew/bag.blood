@@ -205,7 +205,14 @@ fn safe_hand(mut bot: Bot) -> Option<str> needs { Body } {
         if Body.player_slot_get(ME, slot.to_u16()).amount == 0 { return in_hand(mut bot, slot) }
         if tool is .None && Body.player_item_details(ME, slot.to_u16()) is .Some(d) && d.max_damage > 0 { tool = .Some(slot) }
     }
-    if tool is .Some(slot) { return in_hand(mut bot, slot) }
+    if tool is .Some(slot) { in_hand(mut bot, slot) } else { .None }
+}
+
+/// The same for a block that may not react. A hotbar full of blocks makes room, or one of them would be placed there.
+fn safer_hand(mut bot: Bot) -> Option<str> needs { Body } {
+    if safe_hand(mut bot) is .Some(why) { return .Some(why) }
+    let held = Body.player_selected_slot(0).to_u16()
+    if Body.player_slot_get(ME, held).amount == 0 || Body.player_item_details(ME, held) is .Some(d) && d.max_damage > 0 { return .None }
     for slot in 9..36u32 { if Body.player_slot_get(ME, slot.to_u16()).amount == 0 { return in_hand(mut bot, slot) } }
     .None
 }
