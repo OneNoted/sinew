@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.2
+
+- He keeps his speed from jump to jump. He plans several jumps, runs and falls ahead with the motion of the game, and mostly takes off again in the tick in which he lands. On random courses of single blocks he needs a quarter less time, through wild country a tenth less.
+- He jumps wherever that is faster than running, also over hills, steps and trenches.
+- When a block ahead of him is gone or somebody pushes him in the middle of a jump, he plans anew in the air.
+- He stops at the end of a sheet of ice and does not slide off.
+- When he is too hungry to sprint he does not try leaps that need it.
+
 ## 0.0.1
 
 The first version. It runs in Minecraft 26.4.1 on the newest Marrow.

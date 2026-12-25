@@ -276,7 +276,7 @@ fn Legs.along(l: Legs, p: marrow.Vec3d, near: u64, last: u64) -> (f64, f64) {
 
 /// True when the body can go straight from a point to a place of the route. It may step up and down by a block on the way,
 /// and through water or over a field when the route does so too.
-priv fn straight(g: Ground, from: marrow.Vec3d, to: Pos, wet: bool, field: bool) -> bool {
+fn straight(g: Ground, from: marrow.Vec3d, to: Pos, wet: bool, field: bool) -> bool {
     let end = to.middle()
     let far = flat(from, end)
     let steps = (far * 3.0).to_i32() + 1
@@ -434,7 +434,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     let whole = bot.kit.legs.route.len() - 1
     let (far, off) = bot.kit.legs.along(now.feet, bot.kit.legs.next, whole)
     bot.kit.legs.next = std.num.clamp(far.to_u64() + 1, 1, whole)
-    let last = bot.kit.legs.brink(here)
+    let last = bot.kit.legs.brink(bot.kit.ground, now.feet)
     bot.kit.legs.end = last
     let ends = last == whole
     if bot.kit.legs.edition != bot.kit.ground.edition {

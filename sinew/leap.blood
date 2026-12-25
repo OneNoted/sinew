@@ -59,8 +59,8 @@ priv fn is_gap(g: Ground, c: Pos) -> bool {
     g.atlas.kind(c) == FREE && g.atlas.kind(c.up()) == FREE && !(g.atlas.foot(c).how is .Dry) && !(g.atlas.foot(c.down()).how is .Dry)
 }
 
-/// The last place of the route that the body can walk to from the place where it stands.
-fn Legs.brink(l: Legs, here: Pos) -> u64 {
-    for i in l.next..l.route.len() { if is_leap(l.route[i - 1], l.route[i]) && !(i == l.next && here == l.route[i]) { return i - 1 } }
+/// The last place of the route that the body can walk to: its end, or the brink of the next gap. It has crossed a gap when it can go straight to the landing.
+fn Legs.brink(l: Legs, g: Ground, feet: marrow.Vec3d) -> u64 {
+    for i in l.next..l.route.len() { if is_leap(l.route[i - 1], l.route[i]) && !(i == l.next && straight(g, feet, l.route[i], false, false)) { return i - 1 } }
     l.route.len() - 1
 }

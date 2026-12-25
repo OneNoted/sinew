@@ -195,3 +195,22 @@ test "somebody hungry still leaps down over four blocks" {
     stage.set_food(6)
     assert travel(mut stage, .On { to: end }, 180).said == "test: done"
 }
+
+test "he does not go back when he comes down beside the landing" {
+    for (aside, far) in [(1.2f64, 6i32), (-1.2, 6), (1.7, 6), (2.2, 6), (1.2, 8)] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build("air", at(-24, 63, -24), at(24, 63, 24))
+        stage.build("stone", at(-2, 63, 0), at(2, 63, 0))
+        stage.build("stone", at(6, 63, -3), at(9, 63, 3))
+        let (moved, over, back) = (false, false, false)
+        stage.tap('T')
+        for _ in 0..70 {
+            provide { marrow.SimHost(stage.sim), Body.Live } { stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, .On { to: at(far, 64, 0) }) } } }
+            if !moved && stage.body.pos.x > 4.5 { stage.body.pos.z += aside; moved = true }
+            over = over || stage.body.grounded && stage.body.pos.x > 5.6
+            back = back || over && stage.body.pos.x < 5.5
+        }
+        assert "$aside ${pos_of(stage.body.pos).text()} back $back" == "$aside $far 64 0 back false"
+    }
+}
