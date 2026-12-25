@@ -38,7 +38,7 @@ total += bot.part("sticks", { bot => bot.count("stick")? })?
 
 `tools/new wood_run` makes a folder with everything a script needs. The script is `wood_run/lib.blood`. Its test in `wood_run/tests.blood` wants to hear what the script says, so change both together or delete the test.
 
-This lists every verb with its arguments and what it does. The signatures alone are in [`docs/surface.txt`](docs/surface.txt).
+This lists every verb with its arguments and what it does. The lines with `pub` are for you. The signatures alone are in [`docs/surface.txt`](docs/surface.txt).
 
 ```sh
 blood map --sig 'sinew.Bot.*' --docs
@@ -68,7 +68,7 @@ sinew.play("Night lamps", key: 'J', rules: sinew.Rules { eat_at: 10, stop_at_hea
 | Rule | |
 |---|---|
 | `eat_at` | He eats when the food bar falls to this, or earlier when half of his health is gone. 14, and 0 turns it off |
-| `stop_at_health` | He stops when health falls to this. 6 |
+| `stop_at_health` | He stops and gives you control when health falls to this. 6 |
 | `most_fall` | The longest fall he plans. 3 |
 | `turn` | Most degrees the view turns in a tick. 30 |
 | `break_builds` | True lets him dig what somebody built. False |
@@ -130,12 +130,12 @@ He walks, sprints, jumps on long straights, climbs one block and drops up to thr
 
 - He climbs no ladders and vines, opens no doors on his way and does not jump over gaps. When only that leads to a place he says that there is no way.
 - Crafting and fighting are not built.
-- The tall jungle trees and the giant spruces were never tried in the real game. Oak, birch, spruce, dark oak and jungle bushes were.
+- Cherries, mangroves, the tall jungle trees and the giant spruces were never tried in the real game. Oak, birch, spruce, dark oak, pale oak, acacia and jungle bushes were.
 - A branch over water or a pit can stay in the air, because there is no place to cut it from. The log says so.
 - Where the shore is more than one block high he swims along it until he finds a way out, and that can take a while.
 - After a death he stops.
 - Two mods with Sinew do not know of each other, so put all your scripts into one. `tools/pack` takes only one mod.
-- Digging stops while the game window is in the background. That is how the game works.
+- He does not work while the game window is in the background. The game opens its menu then, which gives you control, or it takes no clicks.
 
 ## Try it in the real game without a person
 

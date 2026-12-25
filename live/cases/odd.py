@@ -1,4 +1,4 @@
-import re
+import math
 import time
 
 from cases.work import Chores, chest_beside
@@ -135,3 +135,19 @@ def quick_death(g):
     time.sleep(4)
     g.check("he says that he died", g.lines()[-1:] == ["Lumberjack: you died"], g.lines()[-4:])
     g.check("no key is held", not any(held(t) for t in g.me.ticks()[-20:]), [held(t) for t in g.me.ticks()[-5:]])
+
+
+@case("cookbook.light_the_way", places=((300, 300), (200, 830)))
+def light_the_way(g):
+    """Four torches on natural ground, each at a place whose height the script does not know. Where one does not fit the log says why."""
+    g.stand()
+    g.tell("clear Dev")
+    g.give(4, "torch", 9)
+    g.play()
+    said = g.finish(120)
+    g.picture("end")
+    g.check("the script says it is done", said == "Light the way: done", said)
+    x, y, z = (math.floor(part) for part in g.where())
+    lit = [spot for spot in g.saved().find("torch", (x + 16, y, z), 28)]
+    unlit = [line for line in g.lines() if "no torch here" in line]
+    g.check("each of the four places has a torch or a reason", len(lit) + len(unlit) == 4 and len(lit) >= 2, (lit, unlit))
