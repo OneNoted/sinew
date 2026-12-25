@@ -174,7 +174,7 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
     }
     if bot.run.mode == .Off {
         bot.warm()
-        if Body.player_vitals(ME) is .None { bot.kit.hands.placed.clear() }
+        if Body.player_vitals(ME) is .None { bot.kit.hands.placed.clear() } else { watch_placed(mut bot) }
         if bot.run.name == name { bot.kit.sign.age += 1 }
     }
     if !mine { return false }

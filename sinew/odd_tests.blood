@@ -44,6 +44,31 @@ test "taken over in any tick of a building job he knows his blocks" { for i in 0
 test "hungry in any tick of a building job he knows his blocks" { for t in 5..90u64 { check_raises(t, .Meal) } }
 test "reloaded in a building job he knows his blocks" { for i in 0..60u64 { check_raises(5 + i * 3, .Reload) } }
 
+test "what the server took away again is not his, also when somebody else puts it there later" {
+    for stops in [false, true] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.give(0, "dirt", 4)
+        stage.guarded.push(at(3, 64, 0))
+        provide { marrow.SimHost(stage.sim), Body.Live } {
+            if stops {
+                stage.tap('T')
+                for _ in 0..60 { if stage.block(at(3, 64, 0)) == "dirt" { break }; stage.run(1) { => play("test", key: 'T') { bot => try bot.place("dirt", at(3, 64, 0)) } } }
+                marrow.sim_set_key(stage.sim, marrow.KEY_LEFT_SHIFT, true)
+                stage.tap('T')
+                stage.run(1) { => play("test", key: 'T') { bot => try bot.place("dirt", at(3, 64, 0)) } }
+                marrow.sim_set_key(stage.sim, marrow.KEY_LEFT_SHIFT, false)
+                assert last(stage) == "test: stopped"
+            } else { assert plays(mut stage, 100) { bot => try bot.place("dirt", at(3, 64, 0)) } == "test: gave up, the server took dirt at 3 64 0 away again" }
+            stage.run(60) { => play("test", key: 'T') { bot => try bot.clean_up() } }
+            stage.guarded.clear()
+            stage.put("dirt", at(3, 64, 0))
+            assert plays(mut stage, 300) { bot => try bot.clean_up() } == "test: done"
+            assert stage.block(at(3, 64, 0)) == "dirt"
+        }
+    }
+}
+
 fn dawns(mut bot: Bot) needs { Body } fails { Stop } { bot.wait(300)?; bot.say("work done")? }
 
 test "the last bread does not end the script" {

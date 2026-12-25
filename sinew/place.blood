@@ -10,9 +10,9 @@ struct Placed {
     tower: bool = false
     /// The state that was there before.
     was: u32
-    /// What stands there now, 0 until he saw it.
+    /// What stands there now, 0 when nothing does.
     block: u64 = 0
-    /// Ticks until a block that never showed up is forgotten.
+    /// Ticks until it is certain that the server lets it stand.
     patience: u32 = 40
 }
 
@@ -25,15 +25,17 @@ fn is_mine(bot: Bot, c: Pos) -> bool {
     false
 }
 
-/// Looks for the blocks that were placed a moment ago. One that never shows up is forgotten.
+/// Looks for the blocks that were placed a moment ago, also after the end of a job. One that does not show up or stay is forgotten,
+/// because what stands there later is somebody else's.
 priv fn watch_placed(mut bot: Bot) needs { Body } {
     for i in 0..bot.kit.hands.placed.len() {
         let p = bot.kit.hands.placed[i]
-        if p.block != 0 || p.dim != bot.kit.dim { continue }
-        let .Some(s) = bot.kit.ground.state(p.at) else { continue }
-        if s == p.was || is_empty(mut bot, s) { bot.kit.hands.placed[i].patience -= 1 } else { bot.kit.hands.placed[i].block = bot.kit.ground.shapes.of(s).name }
+        if p.patience == 0 { continue }
+        let s = Body.get_block(p.dim, p.at.x, p.at.y, p.at.z)
+        bot.kit.hands.placed[i].patience -= 1
+        bot.kit.hands.placed[i].block = if s == p.was || s == marrow.BLOCK_UNLOADED || is_empty(mut bot, s) { 0 } else { bot.kit.ground.shapes.of(s).name }
     }
-    bot.kit.hands.placed.retain { p => p.patience > 0 }
+    bot.kit.hands.placed.retain { p => p.patience > 0 || p.block != 0 }
 }
 
 /// Drops blocks from the memory that are no longer there.
@@ -46,11 +48,13 @@ fn forget_gone(mut bot: Bot) needs { Body } {
     }
 }
 
+priv fn forget_at(mut bot: Bot, c: Pos) { let dim = bot.kit.dim; bot.kit.hands.placed.retain { p => p.at != c || p.dim != dim } }
+
 /// Presses the use key to put what is in the hand into a cell.
 priv fn puts(mut bot: Bot, at: Pos, tower: bool) needs { Body } {
     let (dim, was) = (bot.kit.dim, state_at(bot, at))
     bot.tick.tap(marrow.ACTION_USE)
-    bot.kit.hands.placed.retain { p => p.at != at || p.dim != dim }
+    forget_at(mut bot, at)
     bot.kit.hands.placed.push(Placed { at, dim, item: Body.player_slot_get(ME, Body.player_selected_slot(0).to_u16()).key.bits, tower, was })
 }
 
@@ -64,7 +68,7 @@ fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
             bot.kit.hands.fill = .None
             if here == f.up() && bot.kit.ground.room(f) is .Floor { bot.kit.hands.wrong = 0; return .Done { value: true } }
             bot.kit.hands.wrong += 1
-            if bot.kit.hands.wrong > 4 { return .Failed { kind: .Refused, why: "the server does not let me put a block at ${f.text()}" } }
+            if bot.kit.hands.wrong > 4 { forget_at(mut bot, f); return .Failed { kind: .Refused, why: "the server does not let me put a block at ${f.text()}" } }
         }
         let over = here.up(2)
         if !(stuff_at(mut bot, over) is .Free) {
@@ -143,7 +147,7 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
         if bot.kit.hands.gone < SURE { return .More { why: "making sure it stays" } }
         return .Done { value: true }
     }
-    if bot.kit.hands.gone > 0 { return .Failed { kind: .Refused, why: "the server took $item at ${to.text()} away again" } }
+    if bot.kit.hands.gone > 0 { forget_at(mut bot, to); return .Failed { kind: .Refused, why: "the server took $item at ${to.text()} away again" } }
     if not_yet(mut bot) is .Some(why) { return .More { why } }
     if !is_empty(mut bot, state) && facts_of(state).flags & marrow.BLOCK_REPLACEABLE == 0 { return .Failed { kind: .Blocked, why: "$name is in the way at ${to.text()}" } }
     let .Some(slot) = slot_with(hash_of(item)) else { return .Failed { kind: .Missing, why: "no $item in the bag" } }
@@ -168,7 +172,7 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
     }
     if !calm(bot) { return .More { why: "taking aim" } }
     bot.kit.hands.busy += 1
-    if bot.kit.hands.busy > 45 { return .Failed { kind: .Refused, why: "the server does not let me put $item at ${to.text()}" } }
+    if bot.kit.hands.busy > 45 { forget_at(mut bot, to); return .Failed { kind: .Refused, why: "the server does not let me put $item at ${to.text()}" } }
     if bot.kit.hands.busy % 8 == (if face.sneak { 4u32 } else { 1 }) { puts(mut bot, to, false) }
     .More { why: "placing $item" }
 }
