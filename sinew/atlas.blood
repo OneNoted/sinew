@@ -33,8 +33,6 @@ struct Atlas {
     plain: Vec<u32> = []
     /// The next tick in which an unloaded section is tried again.
     again: Vec<u64> = []
-    /// Sections that may still be read in this tick.
-    reads: u32 = 0
 }
 
 const SECTIONS: u64 = 4096
@@ -107,22 +105,28 @@ fn Atlas.keep(mut a: Atlas, low: Pos, codes: [u8]) {
     let i = sheet(low)
     a.drop(i)
     a.held[i] = .Some(low)
-    let first = codes[0]
-    let same = for c in codes { if c != first { break false } } else { true }
-    a.page[i] = if same { a.plain_page(first) } else { a.own_page(codes) }
+    a.page[i] = if all_same(codes) { a.plain_page(codes[0]) } else { a.own_page(codes) }
 }
+
+/// True when every number is the same as the one after it.
+fn all_same<T: Eq>(all: [T]) -> bool { all.len() < 2 || all[1..] == all[..all.len() - 1] }
 
 /// A page that belongs to one section.
 priv fn Atlas.own_page(mut a: Atlas, codes: [u8]) -> u32 {
-    if (try a.spare.pop()).ok() is .Some(old) { std.buf.copy_from_slice(mut a.cells.items, old.to_u64(), codes, 0, CUBE); return old }
+    let page = a.spare.pop() ?? a.fresh_page(UNREAD)
+    std.buf.copy_from_slice(mut a.cells.items, page.to_u64(), codes, 0, CUBE)
+    page
+}
+
+priv fn Atlas.fresh_page(mut a: Atlas, code: u8) -> u32 {
     let page = a.cells.len().to_u32()
-    for code in codes { a.cells.push(code) }
+    a.cells.append_copy(Vec.filled(CUBE, code))
     page
 }
 
 priv fn Atlas.plain_page(mut a: Atlas, code: u8) -> u32 {
     let i = code.to_u64()
-    if a.plain[i] == NONE { a.plain[i] = a.cells.len().to_u32(); for _ in 0..CUBE { a.cells.push(code) } }
+    if a.plain[i] == NONE { a.plain[i] = a.fresh_page(code) }
     a.plain[i]
 }
 
@@ -206,9 +210,8 @@ fn Ground.reads(mut g: Ground, c: Pos) -> Read needs { Body } {
     let i = sheet(c)
     if g.atlas.held[i].is_some() { return .Yes }
     if g.atlas.again[i] > g.tick { return .No }
-    if g.atlas.reads == 0 || Body.now_ns() > g.until { return .Later }
+    if Body.now_ns() > g.until { return .Later }
     if !Body.is_loaded(g.dim, c.x >> 4, c.z >> 4) { g.atlas.again[i] = g.tick + 20; return .No }
-    g.atlas.reads -= 1
     let got = g.fetch(corner(c))
     if got is .No { g.atlas.again[i] = g.tick + 20 }
     got

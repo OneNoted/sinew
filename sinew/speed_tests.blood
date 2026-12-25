@@ -31,7 +31,6 @@ priv fn Land.code(l: Land, c: Pos) -> u8 {
 priv fn Land.ground(l: Land) -> Ground {
     let g = Ground {}
     g.atlas.follow(at(40, 64, 0), false)
-    g.atlas.reads = std.u32.MAX
     let codes: [u8; 4096] = [0; 4096]
     for y in 2..6i32 { for z in -7..7i32 { for x in -5..10i32 {
         let low = at(x * 16, y * 16, z * 16)

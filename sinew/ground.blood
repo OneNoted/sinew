@@ -171,8 +171,6 @@ const CUBE: u64 = 4096
 /// Sections read in one tick, when they do not take longer than `READING` nanoseconds.
 const READS: u32 = 4
 const READING: u64 = 700_000
-/// Sections read in one tick when the planner needs more of them.
-const MOST_READS: u32 = 6
 const NO_ROOMS: [Room; 16] = [.Unknown; 16]
 const NO_STATES: [u32; 16] = [marrow.BLOCK_UNLOADED; 16]
 
@@ -222,8 +220,10 @@ priv fn Ground.meets(mut g: Ground, raw: [u32]) -> Read needs { Body } {
 fn Ground.fetch(mut g: Ground, low: Pos) -> Read needs { Body } {
     let raw: [u32; 4096] = [0; 4096]
     let _ = Body.get_blocks(g.dim, low.x, low.y, low.z, 16, 16, 16, mut raw)
-    let met = g.meets(raw)
+    let same = all_same(raw)
+    let met = g.meets(raw[..if same { 1u64 } else { CUBE }])
     if !(met is .Yes) { return met }
+    if same && g.slot(low).is_none() { g.atlas.keep(low, [g.shapes.of(raw[0]).code]); return .Yes }
     let codes: [u8; 4096] = [0; 4096]
     let rooms: [Room; 16] = NO_ROOMS
     let close = g.slot(low).is_some()
@@ -262,7 +262,6 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos, searching: bool = false) need
         g.again = Vec.filled(144, 0)
     }
     if dim != g.dim { g.dim = dim; for h in mut g.held { h = .None }; g.atlas.forget() }
-    g.atlas.reads = MOST_READS
     g.atlas.follow(at, searching)
     let home = corner(at.plus(8, 8, 8))
     g.lo = home.plus(- WIDE / 2, - TALL / 2, - WIDE / 2)
@@ -290,7 +289,7 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos, searching: bool = false) need
         if !Body.is_loaded(dim, low.x >> 4, low.z >> 4) { g.again[section(low)] = g.tick + 20; continue }
         if k > 0 && Body.now_ns() > g.until { break }
         match g.fetch(low) {
-            .Yes => g.atlas.reads -= 1,
+            .Yes => (),
             .No => g.again[section(low)] = g.tick + 20,
             .Later => break,
         }
