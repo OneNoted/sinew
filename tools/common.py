@@ -87,6 +87,17 @@ def packages():
     return {path.name: path for path in found}
 
 
+def versions():
+    """Marrow moves on every day. When it wants another Blood or Minecraft, this names the files to change."""
+    marrow, found = release(), []
+    if f'toolchain: "{marrow["blood"]}"' not in (ROOT / "workspace.blood").read_text():
+        found.append(f"Marrow {marrow['version']} wants Blood {marrow['blood']}, workspace.blood names another one")
+    for name, folder in packages().items():
+        if f'mc: ["{marrow["mc"]}"]' not in (folder / "marrow.blood").read_text():
+            found.append(f"Marrow {marrow['version']} is for Minecraft {marrow['mc']}, {name}/marrow.blood names another one")
+    return found
+
+
 def stage(names, folder, edits=()):
     """Copies the library and the mods into one folder without tests, the way `marrow fuse` wants them.
 

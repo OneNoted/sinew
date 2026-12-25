@@ -1,20 +1,21 @@
 namespace sinew
 
 /// What a walk on the stage was like. `swung` are the degrees that the view turned back again within half a second.
-priv struct Trip { ticks: u32 = 0, blocks: f64 = 0.0, turned: f64 = 0.0, swung: f64 = 0.0, fell: f64 = 0.0, still: u32 = 0, end: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }, said: str = "", spots: Vec<Pos> = [] }
+priv struct Trip { ticks: u32 = 0, blocks: f64 = 0.0, turned: f64 = 0.0, swung: f64 = 0.0, fell: f64 = 0.0, still: u32 = 0, burnt: bool = false, end: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }, said: str = "", spots: Vec<Pos> = [] }
 
 fn goes(mut bot: Bot, to: Goal) needs { Body } fails { Stop } { bot.goto(to)? }
 
 /// Sends the player to a goal and measures the way until the script ends.
-fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200) -> Trip {
+fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200, rules: Rules = Rules {}) -> Trip {
     let trip = Trip {}
     provide { marrow.SimHost(stage.sim), Body.Live } {
         stage.tap('T')
         let (from, yaw) = (stage.body.pos, stage.sim.with_mutex { st => st.yaw })
         let (swing, was, rests): (f32, f32, u32) = (0.0, 0.0, 0)
         while trip.ticks < limit {
-            stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, to) } }
+            stage.run(1) { => play("test", key: 'T', rules: rules) { bot => try goes(mut bot, to) } }
             trip.ticks += 1
+            trip.burnt = trip.burnt || stage.ground.hurts(stage.body)
             let (here, view) = (stage.body.pos, stage.sim.with_mutex { st => st.yaw })
             let far = flat(from, here)
             trip.blocks += far
@@ -428,4 +429,111 @@ test "he leaps from every corner of a block" {
         if trip.said != "test: done" { bad.push("${leap.0} ${leap.1} ${leap.2} from $x $z: ${trip.said} after ${trip.ticks}; ") }
     } }
     assert bad == ""
+}
+
+test "he leaps also when the view may turn only a little" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(4, 0, 0)])
+    let trip = travel(mut stage, .On { to: end }, 300, Rules { turn: 5.0 })
+    assert trip.said == "test: done"
+    assert trip.fell < 1.4
+}
+
+test "he does not leap when the landing is taken away in the run-up" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(3, 0, 0)])
+    let gone = false
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        for _ in 0..200 {
+            stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, .On { to: end }) } }
+            if !gone && std.f64.abs(stage.body.vel.x) > 0.05 { stage.put("air", end.down()); gone = true }
+            assert stage.body.pos.y > 63.0
+        }
+    }
+    assert gone
+}
+
+test "after a leap onto ice he does not slide off" {
+    for ice in ["ice", "blue_ice"] {
+        let stage = Stage.flat()
+        defer stage.close()
+        let end = parkour(mut stage, [(3, 0, 0)])
+        stage.put(ice, end.down())
+        let _ = travel(mut stage, .On { to: end }, 300)
+        provide { marrow.SimHost(stage.sim), Body.Live } { stage.run(80) { => () } }
+        assert stage.body.pos.y > 63.9
+    }
+}
+
+test "he lands beside lava and not with a shoulder in it" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(4, 0, 0)])
+    stage.put("lava", end.plus(0, 0, 1))
+    let trip = travel(mut stage, .On { to: end }, 300)
+    assert trip.said == "test: done"
+    assert !trip.burnt
+}
+
+test "when a leap fails he takes the bridge" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(4, 0, 0)])
+    stage.build("stone", at(0, 63, 0), at(0, 63, 7))
+    stage.build("stone", at(0, 63, 7), at(4, 63, 7))
+    stage.build("stone", at(4, 63, 0), at(4, 63, 7))
+    stage.set_food(6)
+    let trip = travel(mut stage, .On { to: end }, 600)
+    assert trip.said == "test: done"
+    assert trip.ticks < 300
+}
+
+test "a landing with magma in front of it is not closed off" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(3, 0, 0)])
+    stage.put("magma_block", at(2, 63, 0))
+    let trip = travel(mut stage, .On { to: end }, 300)
+    assert trip.said == "test: done"
+    assert !trip.burnt
+}
+
+test "he swims to the cell beside him also when the view is elsewhere" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-1, 60, -1), at(2, 67, 1))
+    stage.build("water", at(0, 63, 0), at(1, 64, 0))
+    stage.build("air", at(0, 65, 0), at(1, 65, 0))
+    let trip = travel(mut stage, .On { to: at(1, 64, 0) }, 300)
+    assert trip.said == "test: done"
+    assert trip.ticks < 60
+}
+
+test "a leap is not offered from a block that is gone" {
+    let (g, p, sim) = (Ground {}, Planner {}, marrow.sim_new())
+    g.atlas.follow(at(0, 64, 0), false)
+    let codes: [u8; 4096] = [FREE; 4096]
+    for y in 0..8i32 { for z in -4..4i32 { for x in -4..4i32 { g.atlas.keep(at(x * 16, y * 16, z * 16), codes) } } }
+    for x in [0i32, 1, 5] { g.atlas.change(at(x, 63, 0), 16u8 << 3 | SOLID) }
+    provide { marrow.SimHost(sim), Body.Live } {
+        p.begin(g, at(0, 64, 0), .Column { x: 5, z: 0 })
+        while p.seen < 2 { assert p.work(mut g, [], 1) is .Busy }
+        g.atlas.change(at(1, 63, 0), FREE)
+        while p.work(mut g, [], 100) is .Busy {}
+    }
+    marrow.sim_close(move sim)
+    assert !(p.state is .Found)
+}
+
+test "seven doors in a row are no more trouble than one" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(2, 64, -24), at(10, 66, 24))
+    stage.build("air", at(2, 64, 0), at(10, 65, 0))
+    for x in 3..10i32 { for half in ["lower", "upper"] { stage.put("oak_door[facing=west,half=$half,open=false]", at(x, if half == "lower" { 64 } else { 65 }, 0)) } }
+    let trip = travel(mut stage, .On { to: at(12, 64, 0) }, 400)
+    assert trip.said == "test: done"
 }

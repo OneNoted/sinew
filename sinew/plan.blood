@@ -216,6 +216,13 @@ priv fn cost_of(g: Ground, foot: Foot, to: Pos, next: Foot, far: f64) -> f64 {
     SPRINT * far + field + (if next.gate & SHUT != 0 { KNOCK } else if next.gate != 0 { 1.0 } else { 0.0 }) + (if foot.how is .Wet { LEAVE } else { 0.0 })
 }
 
+/// Ticks that a place costs more because the body got nowhere there before.
+priv fn grudge_of(grudges: [Grudge], at: Pos) -> f64 {
+    let out: f64 = 0.0
+    for old in grudges { if old.at == at { out += 80.0 } }
+    out
+}
+
 priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32, grudges: [Grudge]) {
     let foot = g.atlas.foot(at)
     if foot.how is .No {
@@ -230,8 +237,7 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
             for d in 1..4i32 { if !(g.atlas.foot(at.down(d)).how is .No) { p.offer(slot, at.down(d), base, 6.0 + FALL * d.to_f64()); return } }
         }
     }
-    let extra: f64 = 0.0
-    for old in grudges { if old.at == at { extra += 80.0 } }
+    let extra = grudge_of(grudges, at)
     for (dx, dz) in SIDES[0..4] {
         let kind = g.atlas.kind(at.plus(dx, 0, dz))
         if kind == HARM || g.atlas.kind(at.plus(dx, -1, dz)) == HARM { extra += 4.0 }
@@ -256,15 +262,17 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
 
 /// Offers the leaps from a place. They come `LATE`, when the ways on foot have become that much longer than the guess, because looking for them is dear
 /// and hardly any way needs one.
-priv fn Planner.leap_off(mut p: Planner, g: Ground, slot: u32) {
+priv fn Planner.leap_off(mut p: Planner, g: Ground, slot: u32, grudges: [Grudge]) {
     let (page, i) = p.place(slot)
     let (base, at) = (p.nodes[page][i].cost, numbered(p.lo, slot))
     let foot = g.atlas.foot(at)
+    if !(foot.how is .Dry) { return }
+    let extra = grudge_of(grudges, at)
     for side in SIDES[0..4] {
         if !is_brink(g, at, side) { continue }
         for leap in LEAPS { for aside in [1i32, -1] {
             if leap.1 == 0 && aside < 0 { continue }
-            if leap_to(g, at, foot, side, leap, aside) is .Some(way) && p.cost_of(way.0) > base + (way.1 * FINE).to_u32() && room_between(g, at, way.0) { p.offer(slot, way.0, base, way.1) }
+            if leap_to(g, at, foot, side, leap, aside) is .Some(way) && p.cost_of(way.0) > base + (way.1 * FINE).to_u32() && room_between(g, at, way.0) { p.offer(slot, way.0, base, way.1 + extra + grudge_of(grudges, way.0)) }
         } }
     }
 }
@@ -322,7 +330,7 @@ priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
 /// Adds the places from which a leap ends at `c`.
 priv fn Planner.leaps_behind(mut p: Planner, g: Ground, c: Pos) {
     for side in SIDES[0..4] {
-        if !is_brink(g, c, (- side.0, - side.1)) { continue }
+        if !is_gap(g, c.plus(- side.0, 0, - side.1)) { continue }
         for leap in LEAPS { for aside in [1i32, -1] { for y in - leap.2..3i32 {
             let from = c.plus(- side.0 * leap.0 - side.1 * leap.1 * aside, y, - side.1 * leap.0 - side.0 * leap.1 * aside)
             let foot = g.atlas.foot(from)
@@ -344,7 +352,7 @@ fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -
         if ticks.to_f64() / FINE >= p.edge_rank || slot == NONE || p.seen >= MOST { return p.give_in(g) }
         if slot & LEAPING != 0 {
             if !leaps_over(mut g, numbered(p.lo, slot & ~LEAPING)) { p.open.push(next); return .Busy }
-            p.leap_off(g, slot & ~LEAPING)
+            p.leap_off(g, slot & ~LEAPING, grudges)
             continue
         }
         let (page, i) = p.place(slot)

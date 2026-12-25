@@ -6,7 +6,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.stdout.reconfigure(line_buffering=True)
-from common import ROOT, blood, packages, release, run, surface
+from common import ROOT, blood, packages, release, run, surface, versions
 
 KEPT = ROOT / "docs/surface.txt"
 PICTURES = (".png", ".jpg", ".webp")
@@ -29,17 +29,6 @@ def house_rules():
                 found.append(f"{where}: a path of one machine")
             if path.suffix == ".blood" and re.search(r"(^|\s)//(?!/)", line):
                 found.append(f"{where}: a comment that is no doc comment")
-    return found
-
-
-def versions():
-    """Marrow moves on every day. When it wants another Blood or Minecraft, this names the files to change."""
-    marrow, found = release(), []
-    if f'toolchain: "{marrow["blood"]}"' not in (ROOT / "workspace.blood").read_text():
-        found.append(f"Marrow {marrow['version']} wants Blood {marrow['blood']}, workspace.blood names another one")
-    for name, folder in packages().items():
-        if f'mc: ["{marrow["mc"]}"]' not in (folder / "marrow.blood").read_text():
-            found.append(f"Marrow {marrow['version']} is for Minecraft {marrow['mc']}, {name}/marrow.blood names another one")
     return found
 
 

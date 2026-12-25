@@ -10,6 +10,8 @@ struct Leaper {
     from: Moving = Moving {}
     yaw: f64 = 0.0
     turn: f64 = 0.0
+    /// Most degrees the view turns in one tick.
+    swift: f32 = CALM
     to: Pos = Pos { x: 0, y: -999, z: 0 }
     /// The run-up that is tried next.
     next: u32 = DONE
@@ -34,10 +36,11 @@ const LEAPS: [(i32, i32, i32); 10] = [(2, 0, 1), (2, 1, 1), (2, 2, 1), (3, 0, 1)
 /// True when a step of a route goes over a gap.
 priv fn is_leap(a: Pos, b: Pos) -> bool { std.i32.abs(a.x - b.x) > 1 || std.i32.abs(a.z - b.z) > 1 }
 
-fn Leaper.begin(mut l: Leaper, body: Moving, yaw: f64, turn: f64, to: Pos) {
+fn Leaper.begin(mut l: Leaper, body: Moving, yaw: f64, turn: f64, swift: f32, to: Pos) {
     l.from = body
     l.yaw = yaw
     l.turn = turn
+    l.swift = swift
     l.to = to
     l.next = 0
     l.least = 1.0e9
@@ -59,10 +62,11 @@ fn Leaper.work(mut l: Leaper, mut g: Ground, mut near: Vec<Cube>, most: f64, spr
 }
 
 /// The view for this tick. It turns to the nearest direction from which the keys lead straight to the landing, so it never turns by more than half a corner.
-priv fn aims(yaw: f64, mut turn: f64, from: marrow.Vec3d, to: marrow.Vec3d, aside: i32) -> f64 {
+priv fn Leaper.aims(l: Leaper, yaw: f64, mut turn: f64, from: marrow.Vec3d, aside: i32) -> f64 {
+    let to = l.to.middle()
     if flat(from, to) < 0.6 { turn = 0.0; return yaw }
     let off = off_course(yaw, from, to) - 45.0 * aside.to_f32()
-    turn = glide(off, 0.0, Gaze { yaw: turn.to_f32() }, CALM, BRISK).0.to_f64()
+    turn = glide(off, 0.0, Gaze { yaw: turn.to_f32() }, l.swift, BRISK).0.to_f64()
     yaw + turn
 }
 
@@ -74,7 +78,7 @@ priv fn Leaper.play(mut l: Leaper, mut g: Ground, mut near: Vec<Cube>, back: u32
     l.beats.clear()
     for i in 0..back + run + 1 {
         if !b.grounded { return }
-        yaw = aims(yaw, mut turn, b.pos, spot, aside)
+        yaw = l.aims(yaw, mut turn, b.pos, aside)
         let now = if i < back { away | SINK } else if i < back + run { go } else { go | LEAP }
         l.beats.push(Beat { keys: now, yaw })
         b.step(now, yaw, mut g, mut near)
@@ -91,26 +95,40 @@ priv fn Leaper.play(mut l: Leaper, mut g: Ground, mut near: Vec<Cube>, back: u32
                 for _ in 0..end.1 { l.best.push(Beat { keys: 0, yaw }) }
             }
         }
-        yaw = aims(yaw, mut turn, b.pos, spot, aside)
+        yaw = l.aims(yaw, mut turn, b.pos, aside)
         l.beats.push(Beat { keys: go, yaw })
         b.step(go, yaw, mut g, mut near)
-        if b.grounded || hurts(g, b) { return }
+        if b.grounded || g.hurts(b) { return }
     }
 }
 
-priv fn hurts(g: Ground, b: Moving) -> bool { let c = pos_of(b.pos); g.room(c) is .Harm || g.room(c.down()) is .Harm }
+/// True when a part of the body is in something that hurts, or its middle stands on it.
+fn Ground.hurts(g: Ground, b: Moving) -> bool {
+    if b.grounded && g.room(pos_of(b.pos).down()) is .Harm { return true }
+    let (lo, hi) = (cell(b.pos.x - 0.3, b.pos.y, b.pos.z - 0.3), cell(b.pos.x + 0.3, b.pos.y + b.tall, b.pos.z + 0.3))
+    for y in lo.y..=hi.y { for z in lo.z..=hi.z { for x in lo.x..=hi.x { if g.room(at(x, y, z)) is .Harm { return true } } } }
+    false
+}
+
+/// True when a body that lands and does nothing comes to rest on this block. On ice it slides on for a while.
+priv fn Ground.holds(mut g: Ground, mut near: Vec<Cube>, body: Moving, yaw: f64, on: Pos) -> bool {
+    let b = body
+    for _ in 0..80 {
+        if !b.grounded || !(g.carries(b) == on) || g.hurts(b) { return false }
+        if std.f64.hypot(b.vel.x, b.vel.z) < 0.003 { return true }
+        b.step(0, yaw, mut g, mut near)
+    }
+    false
+}
 
 /// Lets go of all keys. Answers how the body lands and after how many ticks, when that is on the block and it stays there.
 priv fn Leaper.lands(l: Leaper, mut g: Ground, mut near: Vec<Cube>, from: Moving, yaw: f64, most: f64) -> Option<(Moving, u32)> {
     let b = from
     for i in 1..FLIGHT + 1 {
         b.step(0, yaw, mut g, mut near)
-        if hurts(g, b) || b.pos.y < l.to.y.to_f64() - 0.6 { return .None }
+        if g.hurts(b) || b.pos.y < l.to.y.to_f64() - 0.6 { return .None }
         if !b.grounded { continue }
-        if b.fell > most || !(g.carries(b) == l.to) { return .None }
-        let end = b
-        for _ in 0..8 { b.step(0, yaw, mut g, mut near) }
-        return if b.grounded && g.carries(b) == l.to { .Some((end, i)) } else { .None }
+        return if b.fell <= most && g.holds(mut near, b, yaw, l.to) { .Some((b, i)) } else { .None }
     }
     .None
 }
@@ -153,7 +171,12 @@ priv fn room_between(g: Ground, from: Pos, to: Pos) -> bool {
 /// True when there is no floor beside a place and none a block lower, so a leap may be worth it. Water counts as no floor.
 priv fn is_brink(g: Ground, at: Pos, side: (i32, i32)) -> bool {
     let next = at.plus(side.0, 0, side.1)
-    g.atlas.kind(next) == FREE && g.atlas.near(next.down()) & 7 < SOLID && g.atlas.kind(next.up()) == FREE && !(g.atlas.foot(next.down()).how is .Dry)
+    g.atlas.near(next.down()) & 7 < SOLID && is_gap(g, next)
+}
+
+/// The same seen from the landing, where the gap may also end in something that nobody stands on, such as magma.
+priv fn is_gap(g: Ground, c: Pos) -> bool {
+    g.atlas.kind(c) == FREE && g.atlas.kind(c.up()) == FREE && !(g.atlas.foot(c).how is .Dry) && !(g.atlas.foot(c.down()).how is .Dry)
 }
 
 /// The last place of the route that the body can walk to from where it is.
@@ -169,25 +192,29 @@ const NEAR: f64 = 2.6
 priv fn leaps(mut bot: Bot) -> bool needs { Body } {
     let now = bot.tick.now
     if bot.kit.legs.beat < bot.kit.legs.beats.len() {
-        if bot.kit.legs.beat == 0 || bot.kit.off < 0.02 { return plays_on(mut bot) }
-        bot.note("a leap went wrong by ${bot.kit.off} at ${here_of(bot).text()}")
+        if still_lands(mut bot) { return plays_on(mut bot) }
+        bot.note("the leap to ${bot.kit.legs.route[bot.kit.legs.next].text()} does not work any more")
         bot.kit.legs.beats.clear()
+        if now.on_ground { bot.kit.legs.over = 0 }
     }
     bot.kit.legs.end = bot.kit.legs.brink()
     let from = bot.kit.legs.end
     if from == bot.kit.legs.route.len() - 1 || !now.on_ground || now.in_water { return false }
     let (brink, to) = (bot.kit.legs.route[from], bot.kit.legs.route[from + 1])
     if flat(now.feet, brink.middle()) > NEAR || std.f64.abs(now.feet.y - brink.y.to_f64()) > 0.7 { return false }
-    let off = flat(now.feet, brink.middle())
-    if bot.kit.legs.centers && off > 0.1 { nudge(mut bot, brink.middle()); return true }
+    let (off, beside) = (flat(now.feet, brink.middle()), std.f32.abs(off_course(now.yaw.to_f64(), now.feet, to.middle())))
+    if bot.kit.legs.centers {
+        if off > 0.1 { nudge(mut bot, brink.middle()); return true }
+        if beside > 2.0 { bot.tick.look(marrow.Vec3d { y: now.feet.y + EYE, ..to.middle() }); return true }
+    }
     bot.kit.legs.centers = false
     let rests = std.f64.hypot(now.vel.x, now.vel.z) < 0.003
-    if bot.kit.legs.leaper.to != to || apart(bot.kit.legs.leaper.from.pos, now.feet) > 0.001 { bot.kit.legs.leaper.begin(bot.kit.body, now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), to) }
+    if bot.kit.legs.leaper.to != to || apart(bot.kit.legs.leaper.from.pos, now.feet) > 0.001 { bot.kit.legs.leaper.begin(bot.kit.body, now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), swift(bot), to) }
     if !seeks_leap(mut bot, rests) { return rests }
     if !bot.kit.legs.leaper.best.is_empty() { bot.kit.legs.takes(from + 1); return plays_on(mut bot) }
     if !rests { bot.kit.legs.leaper.to.y = -999; return false }
     bot.kit.legs.leaper.to.y = -999
-    if off > 0.15 { bot.kit.legs.centers = true; return true }
+    if off > 0.15 || beside > 5.0 { bot.kit.legs.centers = true; return true }
     bot.note("no leap from ${brink.text()} to ${to.text()}")
     blames(mut bot, brink)
     blames(mut bot, to)
@@ -197,6 +224,20 @@ priv fn leaps(mut bot: Bot) -> bool needs { Body } {
 
 priv fn seeks_leap(mut bot: Bot, backs: bool) -> bool needs { Body } {
     bot.kit.legs.leaper.work(mut bot.kit.ground, mut bot.kit.near, bot.rules.most_fall.to_f64() + 0.4, bot.tick.now.food > 6, backs)
+}
+
+/// Plays the rest of the leap through from where the body really is, in the world as it is now. A block that is gone or a push ends it that way.
+priv fn still_lands(mut bot: Bot) -> bool needs { Body } {
+    let (b, to, yaw) = (bot.kit.body, bot.kit.legs.route[bot.kit.legs.next], 0.0f64)
+    for i in bot.kit.legs.beat..bot.kit.legs.beats.len() {
+        let beat = bot.kit.legs.beats[i]
+        yaw = beat.yaw
+        b.step(beat.keys, yaw, mut bot.kit.ground, mut bot.kit.near)
+        if bot.kit.ground.hurts(b) { return false }
+    }
+    if !bot.kit.ground.holds(mut bot.kit.near, b, yaw, to) { return false }
+    if apart(b.pos, bot.kit.legs.lands.pos) > 0.001 { bot.kit.legs.lands = b; bot.kit.legs.leaper.to.y = -999 }
+    true
 }
 
 /// Makes the leap that was found the one the body is in. `next` is the place of the route where it lands.
@@ -227,7 +268,7 @@ priv fn plays_on(mut bot: Bot) -> bool needs { Body } {
     let to = bot.kit.legs.route[next + 1]
     if bot.kit.legs.leaper.to != to {
         let last = bot.kit.legs.beats[bot.kit.legs.beats.len() - 1].yaw
-        bot.kit.legs.leaper.begin(bot.kit.legs.lands, last, 0.0, to)
+        bot.kit.legs.leaper.begin(bot.kit.legs.lands, last, 0.0, swift(bot), to)
     }
     let ready = seeks_leap(mut bot, false)
     if bot.kit.legs.beat == bot.kit.legs.beats.len() && ready && !bot.kit.legs.leaper.best.is_empty() { bot.kit.legs.takes(next + 1) }

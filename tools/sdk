@@ -9,7 +9,7 @@ import tarfile
 import urllib.request
 
 sys.dont_write_bytecode = True
-from common import MARROW, SDK, stop
+from common import MARROW, SDK, stop, versions
 
 HOME = "https://github.com/MarrowMC/marrow/releases"
 SYSTEMS = {("Linux", "x86_64"): "linux-x86_64", ("Darwin", "arm64"): "macos-arm64"}
@@ -38,7 +38,8 @@ if not system:
 version = said.version or fetch(f"{HOME}/latest")[0].rsplit("/", 1)[-1]
 mark = SDK / "from.txt"
 if mark.exists() and (MARROW / "release.json").exists() and mark.read_text().strip() == version:
-    sys.exit(print(f"Marrow {version} is here already"))
+    print("\n".join([f"Marrow {version} is here already", *versions()]))
+    sys.exit()
 sums = dict(reversed(line.split()) for line in fetch(f"{HOME}/download/{version}/SHA256SUMS")[1].decode().splitlines())
 
 
@@ -60,4 +61,4 @@ for name, raw in parts.items():
     else:
         (MARROW / "host" / name if name.endswith(".jar") else MARROW / name).write_bytes(raw)
 mark.write_text(version + "\n")
-print(f"Marrow {version} is ready")
+print("\n".join([f"Marrow {version} is ready", *versions()]))

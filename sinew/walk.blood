@@ -42,12 +42,13 @@ struct Legs {
     ran: u64 = 0
     /// It found no way once and looked again.
     doubt: bool = false
-    /// The tick in which it used a door the last time, and how often it did without an answer.
+    /// The door it used the last time, in which tick, and how often it did without an answer.
+    door: Pos = Pos { x: 0, y: -999, z: 0 }
     knocked: u64 = 0
     knocks: u32 = 0
     /// The last place of the route the body can walk to: its end, or the brink of the next gap.
     end: u64 = 1
-    /// It goes to the middle of the block first, because the leap does not work from where it stood.
+    /// It goes to the middle of the block and turns to the landing first, because the leap does not work from where it stood.
     centers: bool = false
     /// Where the last leap landed.
     over: u64 = 0
@@ -340,13 +341,16 @@ priv fn Legs.onward(l: Legs, g: Ground, to: u64, b: Moving) -> u64 {
     i
 }
 
+/// Most degrees the view turns in one tick of a walk.
+priv fn swift(bot: Bot) -> f32 { std.num.min(CALM, bot.rules.turn) }
+
 /// Degrees for a turn now and the one after it to where the way goes on.
 priv fn both_turns(now: f32, far: f32) -> f32 { std.f32.abs(now) + std.f32.abs(turn_between(now, far)) }
 
 /// Degrees to turn in this tick on the way to a place of the route, after `was` degrees in the last one. A tiny error is left alone.
 /// A short bend needs no turn when the keys can lead the body aside and the way goes on where the view is already. The last step needs none either.
 /// In water and for a jump past a corner the view leads the body.
-priv fn Legs.steer(l: Legs, yaw: f64, was: f64, from: marrow.Vec3d, to: u64, wet: bool) -> f64 {
+priv fn Legs.steer(l: Legs, yaw: f64, was: f64, swift: f32, from: marrow.Vec3d, to: u64, wet: bool) -> f64 {
     let (i, spot) = (to, l.route[to].middle())
     while !wet && l.plain && i < l.route.len() - 1 && flat(from, l.route[i].middle()) < OUTLOOK { i += 1 }
     let d = off_course(yaw, from, spot)
@@ -354,8 +358,8 @@ priv fn Legs.steer(l: Legs, yaw: f64, was: f64, from: marrow.Vec3d, to: u64, wet
         let far = off_course(yaw, from, l.route[i].middle())
         for v in [turn_between(45.0, d), turn_between(-45.0, d)] { if both_turns(v, far) < both_turns(d, far) - 8.0 { d = v; break } }
     }
-    if flat(from, spot) < (if to == l.route.len() - 1 { 1.5 } else { 0.3 }) || std.f32.abs(d) < 1.5 { d = 0.0 }
-    glide(d, 0.0, Gaze { yaw: was.to_f32() }, CALM, BRISK).0.to_f64()
+    if flat(from, spot) < (if to == l.route.len() - 1 && !wet { 1.5 } else { 0.3 }) || std.f32.abs(d) < 1.5 { d = 0.0 }
+    glide(d, 0.0, Gaze { yaw: was.to_f32() }, swift, BRISK).0.to_f64()
 }
 
 /// Plays some keys through with the look-ahead while the view follows the route. `first` is pressed in the first tick only.
@@ -368,7 +372,7 @@ priv fn try_out(mut bot: Bot, keys: u32, first: u32 = 0, lets_go: bool = false) 
         if i >= FORESIGHT && (b.grounded || bot.kit.ground.room(pos_of(b.pos)) is .Water) { break }
         to = bot.kit.legs.onward(bot.kit.ground, to, b)
         let spot = bot.kit.legs.route[to].middle()
-        turn = bot.kit.legs.steer(yaw, turn, b.pos, to, bot.tick.now.in_water)
+        turn = bot.kit.legs.steer(yaw, turn, swift(bot), b.pos, to, bot.tick.now.in_water)
         yaw += turn
         let there = to == last && flat(b.pos, spot) < 0.35 || lets_go && b.pos.y < bot.kit.body.pos.y - 0.1
         let held = if i == 0 { keys | first } else if there { 0 } else { keys }
@@ -473,7 +477,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     }
     let (keys, fine) = if now.in_water { (swims(mut bot, next, last), false) } else { runs(mut bot, next, last) }
     if fine { bot.kit.legs.sure = bot.run.ticks }
-    let yaw = now.yaw.to_f64() + bot.kit.legs.steer(now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), now.feet, near, now.in_water)
+    let yaw = now.yaw.to_f64() + bot.kit.legs.steer(now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), swift(bot), now.feet, near, now.in_water)
     bot.tick.hold |= if now.in_water { keys } else { headed(keys, mut bot.kit.gaze.aside, yaw, now.feet, spot) }
     let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)
     let short = !bot.kit.legs.partial && bot.kit.legs.rest[next] < 4.0
