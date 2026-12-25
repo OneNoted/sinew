@@ -85,13 +85,14 @@ If a program is not on your `PATH`, copy `local.env.example` to `local.env` and 
 | Chat | `say`, `listen`, `log` |
 | Order | `part`, `forever`, `whenever`, `until`, `wait`, `ask`, `act`, `step` |
 
-He walks, sprints, jumps on long straights, climbs one block and drops up to three. He swims through lakes with a level view. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature, and logs in a house stay where they are. A tree he started is finished, so nothing hangs in the air. For a tall one he goes up on his own blocks and takes them back. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
+He walks, sprints, jumps on long straights, climbs one block and drops up to three. He swims through lakes with a level view and comes up for air. When only leaves are in his way he cuts through them. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature, and logs in a house stay where they are. A tree he started is finished, so nothing hangs in the air. For a tall one he goes up on his own blocks and takes them back. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
 
 ## What does not work yet
 
 - He climbs no ladders and vines, opens no doors on his way and does not jump over gaps. When only that leads to a place he says that there is no way.
 - Crafting and fighting are not built.
-- Jungle trees and the giant spruces were never tried in the real game.
+- The tall jungle trees and the giant spruces were never tried in the real game. Oak, birch, spruce, dark oak and jungle bushes were.
+- Where the shore is more than one block high he swims along it until he finds a way out, and that can take a while.
 - After a death he stops.
 - Digging stops while the game window is in the background. That is how the game works.
 
