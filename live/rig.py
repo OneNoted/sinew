@@ -65,7 +65,7 @@ def case(script, places=((300, 300),), friend="", seconds=240, single=True, serv
     """Registers a live case. The function plays it, its doc line says what it proves.
 
     `more` are lines for server.properties. With `blurs` the game can lose the mouse, as it does when the window is in the background.
-    `address` is another spelling of this machine, `wide` makes the window larger, and a `named` case only plays when it is named."""
+    `address` is another spelling of this machine, `wide` makes the window larger and puts the use key on R, and a `named` case only plays when it is named."""
 
     def add(play):
         name = play.__name__.replace("_", "-")
@@ -149,7 +149,7 @@ class Film:
 
     def __init__(self, game, path, rate):
         self.game, self.path, self.rate, self.over = game, path, rate, False
-        self.taken, self.late = 0, 0
+        self.taken, self.late, self.captions = 0, 0, []
 
     def __enter__(self):
         self.game.tell(f"tick rate {self.rate}")
@@ -158,6 +158,11 @@ class Film:
         self.encoder = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", "60", "-c:v", "png", "-i", "-", "-c:v", "libx264", "-crf", "18", "-preset", "fast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(self.path)], stdin=subprocess.PIPE)
         self.camera = threading.Thread(target=self.shoot, daemon=True)
         self.camera.start()
+        return self
+
+    def caption(self, text):
+        """Remembers a line for this moment of the film."""
+        self.captions.append((self.taken / 60, text))
 
     def shoot(self):
         gate = json.loads((self.game.me.game / ".marrow/control.json").read_text())
@@ -195,7 +200,7 @@ class Client:
         self.folder, self.name, self.game, self.log = folder, name, folder / "game", folder / "log.txt"
         self.entries, self.lost, self.next, self.quits = [], 0, 1, False
         (self.game / "saves").mkdir(parents=True)
-        (self.game / "options.txt").write_text(OPTIONS.replace("guiScale:2", "guiScale:3") if wide else OPTIONS)
+        (self.game / "options.txt").write_text(OPTIONS.replace("guiScale:2", "guiScale:3") + "key_key.use:key.keyboard.r\n" if wide else OPTIONS)
         self.slower = 1
         if world:
             shutil.copytree(world, self.game / "saves/lab")

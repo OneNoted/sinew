@@ -205,7 +205,9 @@ fn safe_hand(mut bot: Bot) -> Option<str> needs { Body } {
         if Body.player_slot_get(ME, slot.to_u16()).amount == 0 { return in_hand(mut bot, slot) }
         if tool is .None && Body.player_item_details(ME, slot.to_u16()) is .Some(d) && d.max_damage > 0 { tool = .Some(slot) }
     }
-    if tool is .Some(slot) { in_hand(mut bot, slot) } else { .None }
+    if tool is .Some(slot) { return in_hand(mut bot, slot) }
+    for slot in 9..36u32 { if Body.player_slot_get(ME, slot.to_u16()).amount == 0 { return in_hand(mut bot, slot) } }
+    .None
 }
 
 /// The hotbar slot that can be given away: an empty one, or else the one in the hand.

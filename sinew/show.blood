@@ -58,7 +58,7 @@ priv fn pose(mut bot: Bot) needs { Body } {
     if mood == bot.kit.sign.next { bot.kit.sign.for_ticks += 1 } else { bot.kit.sign.next = mood; bot.kit.sign.for_ticks = 0 }
     let turns = mood != bot.kit.sign.mood && (bot.kit.sign.for_ticks >= 3 || bot.run.ticks < 3)
     if turns { bot.kit.sign.mood = mood }
-    if turns || bot.run.ticks >= bot.kit.sign.since + READABLE {
+    if turns || bot.kit.sign.reason == "" || bot.run.ticks >= bot.kit.sign.since + READABLE {
         if bot.kit.sign.reason != bot.status { bot.kit.sign.reason = bot.status.replace("reach of ", "").replace("column ", ""); bot.kit.sign.since = bot.run.ticks }
     }
     let block: Option<Pos> = if held(bot.tick.hold, marrow.ACTION_ATTACK) { bot.tick.now.target } else if bot.kit.legs.route.is_empty() { .None } else { bot.aims_for() }

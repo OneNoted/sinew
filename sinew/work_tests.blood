@@ -327,6 +327,9 @@ test "a door opens once and an iron one does not" {
         assert plays(mut stage, 200) { bot => try bot.use_on(at(3, 64, 0)) } == "test: done"
         assert state_name(marrow.WorldRead.get_block(0, 3, 64, 0)) == "minecraft:oak_door[open=true]"
         assert plays(mut stage, 200) { bot => try bot.use_on(at(-3, 64, 0)) } == "test: gave up, iron_door at -3 64 0 does not react"
+        for slot in 0..9u32 { stage.give(slot, "dirt", 64) }
+        assert plays(mut stage, 200) { bot => try bot.use_on(at(-3, 64, 0)) } == "test: gave up, iron_door at -3 64 0 does not react"
+        assert stage.carries("dirt") == 9 * 64
     }
 }
 

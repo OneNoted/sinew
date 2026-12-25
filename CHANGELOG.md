@@ -1,0 +1,37 @@
+# Changelog
+
+## 0.1.0, not released yet
+
+The first version. It runs in Minecraft 26.4.1 on Marrow at the commit in [`pins.env`](pins.env).
+
+### Scripts
+
+- A script reads like one that waits, also over many minutes. Finished steps are remembered, and it goes on after a hot reload, also when you changed it.
+- `part`, `forever`, `whenever`, `until`, `wait`, `ask`, `act` and `step` for the order of things and for steps of your own.
+- Every step ends, done or with a sentence that says what is wrong. A step that waits says for what.
+
+### Walking
+
+- `goto` and `follow` over hills, through forests, snow, jungle and water. He sprints, jumps on long straights, climbs one block, drops up to three and swims with sprint.
+- He plans over everything the game has loaded, plans the next stretch while he walks and does not go back and forth.
+- He looks ahead before each step with the same motion as the game, walks around fields and does not walk off a cliff.
+- He steps to the side or backwards while the view still turns, and the view speeds up and slows down like a head does.
+
+### Working
+
+- `collect` picks the tree that gives the most logs for the time and cuts it to the last log. For a tall one he goes up on his own blocks and takes them back. Logs in a wall stay where they are.
+- `dig` takes the quickest tool in the bag and refuses a block that would give nothing. `pick_up`, `eat`, `equip`, and `use_on` for doors, levers and beds.
+- `place` puts a block on the ground, on another block or under his feet, and `clean_up` takes back everything he placed, also after a reload or a stopped script.
+- `store` and `take` count exactly, know chests, double chests and barrels, and go on to the next one when one is full or empty.
+
+### You and the script
+
+- Any key, click or move of the mouse gives you control, in a walk, a dig, a meal and in front of an open chest. K goes on, Shift and K ends it.
+- A sign names the step and the reason, and the route and the block he works on are drawn in the world.
+- On somebody else's server the first press only asks.
+
+### Tools
+
+- `tools/new`, `tools/pack` and `tools/dev` make, pack and reload a script. `tools/check` checks everything without the game.
+- `Stage` is a small world to test scripts without the game.
+- `tools/live` plays Sinew in the real game and compares the result with the server and the saved world.

@@ -12,7 +12,7 @@ pub fn script(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
 
 Press K. The player walks to the trees, cuts sixteen logs, eats when he is hungry and puts the logs into the nearest chest. The route is drawn in the world, and a sign says what he does and why.
 
-Touch a key or the mouse and he is yours again, in the same tick. K goes on. Shift and K ends it.
+Touch a key or the mouse and he is yours again. K goes on. Shift and K ends it.
 
 ![The route is a blue line in the world, and the sign in the corner says what he does and why](docs/pictures/route.jpg)
 

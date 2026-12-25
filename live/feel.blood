@@ -29,10 +29,3 @@ pub fn moods(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
     bot.wait(60)?
     bot.goto(bot.find("diamond_block")?)?
 }
-
-/// A short lumberjack for the film.
-pub fn little_wood(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
-    bot.collect("oak_log", 6)?
-    bot.store("oak_log")?
-    bot.say("6 logs are in the chest")?
-}
