@@ -17,28 +17,30 @@ const GATE: u8 = 8 | FENCE
 const ALONG_Z: u8 = 16
 const SHUT: u8 = 32
 
-/// Everything the bot has read of the world and still remembers: 16 by 8 by 16 sections, much more than the piece around the body.
+/// Everything the bot has read of the world and still remembers: 14 by 14 by 14 sections, much more than the piece around the body.
 /// The planner reads a section when its search gets there, so nobody waits for parts that do not matter.
+/// It is a ring of 16 sections in each direction, and the outermost ones are never read. So a search can look a few blocks around each of
+/// its places without asking every time whether it is still on the map.
 struct Atlas {
     /// The lowest corner of the part of the world it covers now.
     lo: Pos = Pos { x: 0, y: 0, z: 0 }
     held: Vec<Option<Pos>> = []
-    /// The page of each section. A section of one kind has none, its kind stands here behind `EVEN`.
+    /// Where the cells of each section begin.
     page: Vec<u32> = []
-    pages: Vec<Vec<u8>> = []
+    cells: Vec<u8> = []
     spare: Vec<u32> = []
+    /// Pages in which all cells are the same, by their byte. Most sections are only air or only rock, and all of them share these.
+    plain: Vec<u32> = []
     /// The next tick in which an unloaded section is tried again.
     again: Vec<u64> = []
     /// Sections that may still be read in this tick.
     reads: u32 = 0
 }
 
-const EVEN: u32 = 0x1000_0000
-const SECTIONS: u64 = 2048
+const SECTIONS: u64 = 4096
 const FAR: i32 = 256
-const HIGH: i32 = 128
 
-priv fn sheet(c: Pos) -> u64 { (((c.y >> 4 & 7) << 8) | ((c.z >> 4 & 15) << 4) | (c.x >> 4 & 15)).to_u64() }
+priv fn sheet(c: Pos) -> u64 { (((c.y >> 4 & 15) << 8) | ((c.z >> 4 & 15) << 4) | (c.x >> 4 & 15)).to_u64() }
 
 priv fn inner(c: Pos) -> u64 { (((c.y & 15) << 8) | ((c.z & 15) << 4) | (c.x & 15)).to_u64() }
 
@@ -48,22 +50,24 @@ priv fn number(c: Pos) -> u32 { (sheet(c) << 12 | inner(c)).to_u32() }
 /// The cell with this number in an atlas that starts at `lo`.
 priv fn numbered(lo: Pos, n: u32) -> Pos {
     let (x, y, z) = ((n >> 12 & 15) << 4 | (n & 15), (n >> 20) << 4 | (n >> 8 & 15), (n >> 16 & 15) << 4 | (n >> 4 & 15))
-    Pos { x: lo.x + (x.to_i32() - lo.x & 255), y: lo.y + (y.to_i32() - lo.y & 127), z: lo.z + (z.to_i32() - lo.z & 255) }
+    Pos { x: lo.x + (x.to_i32() - lo.x & 255), y: lo.y + (y.to_i32() - lo.y & 255), z: lo.z + (z.to_i32() - lo.z & 255) }
 }
 
 fn Atlas.covers(a: Atlas, c: Pos) -> bool {
     let (x, y, z) = (c.x - a.lo.x, c.y - a.lo.y, c.z - a.lo.z)
-    x >= 0 && y >= 0 && z >= 0 && x < FAR && y < HIGH && z < FAR
+    x >= SIDE && y >= SIDE && z >= SIDE && x < FAR - SIDE && y < FAR - SIDE && z < FAR - SIDE
 }
 
 /// The byte of a cell, `UNREAD` when nobody has read it.
-fn Atlas.code(a: Atlas, c: Pos) -> u8 {
-    if !a.covers(c) { return UNREAD }
-    let page = a.page[sheet(c)]
-    if page >= EVEN { (page & 255).to_u8() } else { a.pages[page.to_u64()][inner(c)] }
-}
+fn Atlas.code(a: Atlas, c: Pos) -> u8 { if a.covers(c) { a.near(c) } else { UNREAD } }
 
-fn Atlas.kind(a: Atlas, c: Pos) -> u8 { a.code(c) & 7 }
+/// The same without a look at the border, for a place less than a section away from one that the atlas covers.
+@inline(always)
+fn Atlas.near(a: Atlas, c: Pos) -> u8 { a.cells[a.page[sheet(c)].to_u64() + inner(c)] }
+
+/// What kind of cell this is, also only for a place near a covered one.
+@inline(always)
+fn Atlas.kind(a: Atlas, c: Pos) -> u8 { a.near(c) & 7 }
 
 fn Atlas.is_wet(a: Atlas, c: Pos) -> bool { let kind = a.kind(c); kind == POOL || kind == STREAM }
 
@@ -72,8 +76,8 @@ fn Atlas.forget(mut a: Atlas) {
 }
 
 priv fn Atlas.drop(mut a: Atlas, i: u64) {
-    if a.page[i] < EVEN { a.spare.push(a.page[i]) }
-    a.page[i] = EVEN
+    if !a.is_plain(a.page[i]) { a.spare.push(a.page[i]) }
+    a.page[i] = a.plain_page(UNREAD)
     a.held[i] = .None
     a.again[i] = 0
 }
@@ -82,19 +86,20 @@ priv fn Atlas.drop(mut a: Atlas, i: u64) {
 fn Atlas.follow(mut a: Atlas, at: Pos, searching: bool) {
     if a.held.is_empty() {
         a.held = Vec.filled(SECTIONS, .None)
-        a.page = Vec.filled(SECTIONS, EVEN)
+        a.plain = Vec.filled(256, NONE)
+        a.page = Vec.filled(SECTIONS, a.plain_page(UNREAD))
         a.again = Vec.filled(SECTIONS, 0)
         a.lo = middle_of(at)
     }
     let off = std.num.max(std.i32.abs(at.x - a.lo.x - FAR / 2), std.i32.abs(at.z - a.lo.z - FAR / 2))
-    let tall = std.i32.abs(at.y - a.lo.y - HIGH / 2)
+    let tall = std.i32.abs(at.y - a.lo.y - FAR / 2)
     if off < 32 && tall < 24 || searching && off < 80 && tall < 40 { return }
     a.lo = middle_of(at)
     for i in 0..SECTIONS { if a.held[i] is .Some(low) && !a.covers(low) { a.drop(i) } }
     for i in 0..SECTIONS { a.again[i] = 0 }
 }
 
-priv fn middle_of(at: Pos) -> Pos { corner(at.plus(8 - FAR / 2, 8 - HIGH / 2, 8 - FAR / 2)) }
+priv fn middle_of(at: Pos) -> Pos { corner(at.plus(8 - FAR / 2, 8 - FAR / 2, 8 - FAR / 2)) }
 
 /// Keeps a section. Most of them are only air or only rock and need no page.
 fn Atlas.keep(mut a: Atlas, low: Pos, codes: [u8]) {
@@ -104,30 +109,35 @@ fn Atlas.keep(mut a: Atlas, low: Pos, codes: [u8]) {
     a.held[i] = .Some(low)
     let first = codes[0]
     let same = for c in codes { if c != first { break false } } else { true }
-    if same { a.page[i] = EVEN | first.to_u32(); return }
-    let page = a.open_page(EVEN)
-    for k in 0..CUBE { a.pages[page][k] = codes[k] }
-    a.page[i] = page.to_u32()
+    a.page[i] = if same { a.plain_page(first) } else { a.own_page(codes) }
 }
 
-priv fn Atlas.open_page(mut a: Atlas, fill: u32) -> u64 {
-    if (try a.spare.pop()).ok() is .Some(old) { return old.to_u64() }
-    a.pages.push(Vec.filled(CUBE, (fill & 255).to_u8()))
-    a.pages.len() - 1
+/// A page that belongs to one section.
+priv fn Atlas.own_page(mut a: Atlas, codes: [u8]) -> u32 {
+    if (try a.spare.pop()).ok() is .Some(old) { std.buf.copy_from_slice(mut a.cells.items, old.to_u64(), codes, 0, CUBE); return old }
+    let page = a.cells.len().to_u32()
+    for code in codes { a.cells.push(code) }
+    page
 }
+
+priv fn Atlas.plain_page(mut a: Atlas, code: u8) -> u32 {
+    let i = code.to_u64()
+    if a.plain[i] == NONE { a.plain[i] = a.cells.len().to_u32(); for _ in 0..CUBE { a.cells.push(code) } }
+    a.plain[i]
+}
+
+priv fn Atlas.is_plain(a: Atlas, page: u32) -> bool { a.plain[a.cells[page.to_u64()].to_u64()] == page }
 
 /// Takes over one changed block.
 fn Atlas.change(mut a: Atlas, c: Pos, code: u8) {
     if !a.covers(c) || a.held[sheet(c)].is_none() || a.code(c) == code { return }
     let i = sheet(c)
-    if a.page[i] >= EVEN {
-        let old = a.page[i]
-        let page = a.open_page(old)
-        for k in 0..CUBE { a.pages[page][k] = (old & 255).to_u8() }
-        a.page[i] = page.to_u32()
+    if a.is_plain(a.page[i]) {
+        let codes: [u8; 4096] = [a.near(c); 4096]
+        a.page[i] = a.own_page(codes)
     }
-    let page = a.page[i].to_u64()
-    a.pages[page][inner(c)] = code
+    let k = a.page[i].to_u64() + inner(c)
+    a.cells[k] = code
 }
 
 /// How a body can be at a place.
@@ -147,25 +157,26 @@ fn Foot.lets(f: Foot, dx: i32, dz: i32) -> bool { f.gate == 0 || (if f.gate & AL
 
 /// What a body finds under it when its feet are in this cell.
 fn Atlas.foot(a: Atlas, c: Pos) -> Foot {
-    let feet = a.code(c)
+    if !a.covers(c) { return Foot {} }
+    let feet = a.near(c)
     let kind = feet & 7
     if kind == UNREAD || kind >= FIELD { return if feet & GATE == GATE { a.doorway(c, feet) } else { Foot {} } }
     if a.kind(c.up()) != FREE { return Foot {} }
     if kind == POOL || kind == STREAM {
-        let floor = a.code(c.down())
+        let floor = a.near(c.down())
         let low = if floor & 7 == SOLID { c.y * 16 - 16 + (floor >> 3).to_i32() } else { c.y * 16 - 8 }
         return Foot { how: .Wet, high: c.y * 16 + 14, low }
     }
     let top = (feet >> 3).to_i32()
     if kind == SOLID { return if top > 9 || top > 3 && a.kind(c.up(2)) != FREE { Foot {} } else { Foot { how: .Dry, high: c.y * 16 + top, low: c.y * 16 + top } } }
-    let below = a.code(c.down())
+    let below = a.near(c.down())
     let high = c.y * 16 - 16 + (below >> 3).to_i32()
     if below & 7 == SOLID && below >> 3 > 9 || below & 7 == FIELD { Foot { how: .Dry, high, low: high } } else { Foot {} }
 }
 
 /// The floor in a doorway. The upper half of a door belongs to it, a fence gate has none.
 priv fn Atlas.doorway(a: Atlas, c: Pos, gate: u8) -> Foot {
-    let (head, below) = (a.code(c.up()), a.code(c.down()))
+    let (head, below) = (a.near(c.up()), a.near(c.down()))
     if head & 7 != FREE && head & GATE != GATE || below & 7 != SOLID || below >> 3 != 16 { return Foot {} }
     Foot { how: .Dry, high: c.y * 16, low: c.y * 16, gate }
 }

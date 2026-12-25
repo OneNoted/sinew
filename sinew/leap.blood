@@ -150,10 +150,10 @@ priv fn room_between(g: Ground, from: Pos, to: Pos) -> bool {
     true
 }
 
-/// True when there is nothing to stand on beside a place, so a leap may be worth it.
+/// True when there is no floor beside a place and none a block lower, so a leap may be worth it. Water counts as no floor.
 priv fn is_brink(g: Ground, at: Pos, side: (i32, i32)) -> bool {
     let next = at.plus(side.0, 0, side.1)
-    g.atlas.kind(next) == FREE && g.atlas.foot(next).how is .No && g.atlas.kind(next.up(1)) == FREE
+    g.atlas.kind(next) == FREE && g.atlas.near(next.down()) & 7 < SOLID && g.atlas.kind(next.up()) == FREE && !(g.atlas.foot(next.down()).how is .Dry)
 }
 
 /// The last place of the route that the body can walk to from where it is.

@@ -1,8 +1,7 @@
 namespace sinew
 
-/// One entry of the open list. The cheapest guess comes out first.
-@derive(Copy, Eq, Ord)
-priv struct Open { rank: u32, slot: u32 }
+/// One entry of the open list: what the way through a place costs at least, and the place. The cheapest one is the greatest number and comes out first.
+priv fn entry(ticks: u32, slot: u32) -> u64 { (NONE - ticks).to_u64() << 32 | slot.to_u64() }
 
 @derive(Copy, Eq, Show)
 enum Hunt {
@@ -41,7 +40,7 @@ struct Planner {
     leaf_round: Vec<u32> = []
     used: u32 = 0
     round: u32 = 0
-    open: std.BinaryHeap<Open> = std.BinaryHeap.new<Open>()
+    open: std.BinaryHeap<u64> = std.BinaryHeap.new<u64>()
     /// The place the search looked at last. The way there is the best guess so far.
     hope: Pos = Pos { x: 0, y: 0, z: 0 }
     edge: Option<Pos> = .None
@@ -146,12 +145,12 @@ priv fn Planner.offer(mut p: Planner, from: u32, at: Pos, base: u32, ticks: f64)
     let total = base + (ticks * FINE).to_u32()
     if old.mark == p.round * 2 && old.cost <= total { return }
     p.nodes[page][i] = Node { cost: total, from, mark: p.round * 2 }
-    p.open.push(Open { rank: NONE - total - (p.goal.left(at) * FINE).to_u32(), slot })
+    p.open.push(entry(total + (p.goal.left(at) * FINE).to_u32(), slot))
 }
 
 /// True when both cells are free, so a body can pass there.
 priv fn passes(g: Ground, c: Pos) -> bool {
-    let (feet, head) = (g.atlas.code(c), g.atlas.kind(c.up()))
+    let (feet, head) = (g.atlas.near(c), g.atlas.kind(c.up()))
     let kind = feet & 7
     (kind >= FREE && kind <= STREAM || kind == SOLID && feet >> 3 <= 9) && head >= FREE && head <= STREAM
 }
@@ -252,7 +251,7 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
         if step_to(g, at, foot, dx, dz) is .Some(way) { p.offer(slot, way.0, base, way.1 + extra) }
     }
     if !(foot.how is .Dry) || g.atlas.kind(at.up(2)) != FREE { return }
-    for side in SIDES[0..4] { if is_brink(g, at, side) { p.open.push(Open { rank: NONE - base - ((p.goal.left(at) + LATE) * FINE).to_u32(), slot: slot | LEAPING }); return } }
+    for side in SIDES[0..4] { if is_brink(g, at, side) { p.open.push(entry(base + ((p.goal.left(at) + LATE) * FINE).to_u32(), slot | LEAPING)); return } }
 }
 
 /// Offers the leaps from a place. They come `LATE`, when the ways on foot have become that much longer than the guess, because looking for them is dear
@@ -340,17 +339,18 @@ fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -
     if p.lo != g.atlas.lo { let (start, goal) = (p.start, p.goal); p.begin(g, start, goal) }
     for i in 0..budget {
         if i & 31 == 31 && Body.now_ns() > g.until { return .Busy }
-        let next = p.open.pop() ?? Open { rank: 0, slot: NONE }
-        if (NONE - next.rank).to_f64() / FINE >= p.edge_rank || next.slot == NONE || p.seen >= MOST { return p.give_in(g) }
-        if next.slot & LEAPING != 0 {
-            if !leaps_over(mut g, numbered(p.lo, next.slot & ~LEAPING)) { p.open.push(next); return .Busy }
-            p.leap_off(g, next.slot & ~LEAPING)
+        let next = p.open.pop() ?? entry(NONE, NONE)
+        let (ticks, slot) = (NONE - (next >> 32).to_u32(), (next & 0xFFFF_FFFF).to_u32())
+        if ticks.to_f64() / FINE >= p.edge_rank || slot == NONE || p.seen >= MOST { return p.give_in(g) }
+        if slot & LEAPING != 0 {
+            if !leaps_over(mut g, numbered(p.lo, slot & ~LEAPING)) { p.open.push(next); return .Busy }
+            p.leap_off(g, slot & ~LEAPING)
             continue
         }
-        let (page, i) = p.place(next.slot)
+        let (page, i) = p.place(slot)
         let node = p.nodes[page][i]
         if node.mark == p.round * 2 + 1 { continue }
-        let at = numbered(p.lo, next.slot)
+        let at = numbered(p.lo, slot)
         if !touches(mut g, at) { p.open.push(next); return .Busy }
         p.nodes[page][i].mark = p.round * 2 + 1
         p.seen += 1
@@ -361,7 +361,7 @@ fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -
             p.guess = p.cost
             return .Found
         }
-        p.spread(g, next.slot, at, node.cost, grudges)
+        p.spread(g, slot, at, node.cost, grudges)
     }
     .Busy
 }
