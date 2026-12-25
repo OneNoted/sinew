@@ -34,6 +34,47 @@ let _ = bot.part("sticks", { bot => total += bot.count("stick")?; true })?
 total += bot.part("sticks", { bot => bot.count("stick")? })?
 ```
 
+## Your own script
+
+`tools/new wood_run` makes a folder with everything a script needs. The script is `wood_run/lib.blood`. Its test in `wood_run/tests.blood` wants to hear what the script says, so change both together or delete the test.
+
+This lists every verb with its arguments and what it does. The signatures alone are in [`docs/surface.txt`](docs/surface.txt).
+
+```sh
+blood map --sig 'sinew.Bot.*' --docs
+```
+
+A place is a position, a found block, an animal or a player, or a goal. `Column` is the goal for a place whose height you do not know. This walks thirty blocks to the east and puts a torch on the ground there:
+
+```blood
+let home = bot.here()?
+bot.goto(sinew.Goal.Column { x: home.x + 30, z: home.z })?
+bot.place("torch", bot.here()?.plus(1, 0, 0))?
+```
+
+A step that cannot do its work ends the script with a sentence. Catch it when the script should go on:
+
+```blood
+bot.collect("oak_log", 16) catch { sinew.Stop.Trouble { why, .. } => bot.say(why)?, _ => ? }
+```
+
+The key and the rules are in `wood_run/hooks.blood`. One mod can hold several scripts, each with its own line and its own key. When one starts, the other one ends.
+
+```blood
+sinew.play("Wood run", key: 'K') { bot => try script(mut bot) }
+sinew.play("Night lamps", key: 'J', rules: sinew.Rules { eat_at: 10, stop_at_health: 8.0 }) { bot => try night_lamps(mut bot) }
+```
+
+| Rule | |
+|---|---|
+| `eat_at` | He eats when the food bar falls to this, or earlier when half of his health is gone. 14, and 0 turns it off |
+| `stop_at_health` | He stops when health falls to this. 6 |
+| `most_fall` | The longest fall he plans. 3 |
+| `turn` | Most degrees the view turns in a tick. 30 |
+| `break_builds` | True lets him dig what somebody built. False |
+
+[`cookbook/scripts.blood`](cookbook/scripts.blood) has more scripts to copy: answer in chat, come when called, dig a room, light a way, cut wood all day. `tools/pack cookbook.echo` packs one of them as it is.
+
 ## While it runs
 
 The sign in the corner names the step and the reason. Its colour, which the route in the world shares, says how it is going:
@@ -48,11 +89,11 @@ The sign in the corner names the step and the reason. Its colour, which the rout
 
 ![Five signs, one in each colour](docs/pictures/signs.jpg)
 
-Any key of the game, the mouse and its wheel give you control. In front of an open chest a click, a move of the mouse and every key do. He lets go of all keys, and only K gives the body back to him.
+Any key of the game, the mouse and its wheel give you control. In front of an open chest a click, a move of the mouse and every key do, and so does a screen that you open, such as the menu or the chat. He lets go of all keys, and only K gives the body back to him. While a screen of yours is open, K belongs to that screen and does nothing else.
 
 On your own machine K starts a script at once. On somebody else's server the first press only asks, because many servers forbid scripts that play for you. A second press says that you are allowed to, and he does not ask again for that server until you close the game.
 
-You can change the script while it runs. `tools/dev wood_run --game-dir <folder of the game>` loads it into the game each time you save it. He goes on from the first line that is different, also in the middle of a walk, a dig or in front of an open chest.
+You can change the script while it runs. `tools/dev wood_run --game-dir <folder of the game>` loads it into the game each time you save it. He goes on from the first line that is different, also in the middle of a walk, a dig or in front of an open chest. Marrow carries about a thousand finished steps over such a change. A longer job ends there and says so. A `bot.part` counts as one step when it is done, and `bot.forever` keeps only the round it is in.
 
 ## Start
 
@@ -71,8 +112,6 @@ A Marrow you built yourself also wants to know its parts: `--agent-jar`, `--brid
 
 If a program is not on your `PATH`, copy `local.env.example` to `local.env` and write its place there.
 
-[`cookbook/scripts.blood`](cookbook/scripts.blood) has more scripts to copy: answer in chat, come when called, dig a room, cut wood all day.
-
 ## What works
 
 | | |
@@ -85,7 +124,7 @@ If a program is not on your `PATH`, copy `local.env.example` to `local.env` and 
 | Chat | `say`, `listen`, `log` |
 | Order | `part`, `forever`, `whenever`, `until`, `wait`, `ask`, `act`, `step` |
 
-He walks, sprints, jumps on long straights, climbs one block and drops up to three. He swims through lakes with a level view and comes up for air. When only leaves are in his way he cuts through them. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature, and logs in a house stay where they are. A tree he started is finished, so hardly anything hangs in the air. For a tall one he goes up on his own blocks and takes them back. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
+He walks, sprints, jumps on long straights, climbs one block and drops up to three. He swims through lakes with a level view and comes up for air. When only leaves are in his way he cuts through them. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature. Logs that touch something built, stand on rock or have rock beside them and no leaves around belong to a house and stay where they are. A tree he started is finished, so hardly anything hangs in the air. For a tall one he goes up on his own blocks and takes them back. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
 
 ## What does not work yet
 
@@ -95,6 +134,7 @@ He walks, sprints, jumps on long straights, climbs one block and drops up to thr
 - A branch over water or a pit can stay in the air, because there is no place to cut it from. The log says so.
 - Where the shore is more than one block high he swims along it until he finds a way out, and that can take a while.
 - After a death he stops.
+- Two mods with Sinew do not know of each other, so put all your scripts into one. `tools/pack` takes only one mod.
 - Digging stops while the game window is in the background. That is how the game works.
 
 ## Try it in the real game without a person

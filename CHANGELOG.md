@@ -9,6 +9,7 @@ The first version. It runs in Minecraft 26.4.1 on Marrow at the commit in [`pins
 - A script reads like one that waits, also over many minutes. Finished steps are remembered, and it goes on after a hot reload, also when you changed it.
 - `part`, `forever`, `whenever`, `until`, `wait`, `ask`, `act` and `step` for the order of things and for steps of your own.
 - Every step ends, done or with a sentence that says what is wrong, also when nothing happens any more. A step that waits says for what.
+- An alarm of `whenever` that stays true comes again after ten seconds, so the script gets on in between.
 
 ### Walking
 
@@ -19,14 +20,16 @@ The first version. It runs in Minecraft 26.4.1 on Marrow at the commit in [`pins
 
 ### Working
 
-- `collect` picks the tree that gives the most logs for the time and cuts every log of it he can get at. For a tall one he goes up on his own blocks and takes them back. Logs in a wall stay where they are.
-- `dig` takes the quickest tool in the bag and refuses a block that would give nothing. `pick_up`, `eat`, `equip`, and `use_on` for doors, levers and beds.
-- `place` puts a block on the ground, on another block or under his feet, and `clean_up` takes back everything he placed, also after a reload or a stopped script.
-- `store` and `take` count exactly, know chests, double chests and barrels, and go on to the next one when one is full or empty.
+- `collect` picks the tree that gives the most logs for the time and cuts every log of it he can get at. For a tall one he goes up on his own blocks and takes them back. Logs in a house stay where they are, also in one of plain stone.
+- `dig` takes the quickest tool in the bag, digs on when sand or gravel falls into the place, and refuses a block that would give nothing. `pick_up`, `eat`, `equip`, and `use_on` for doors, levers and beds.
+- `place` puts a block on the ground, on another block or under his feet, and `clean_up` takes back everything he placed, also after a reload, a stopped script or a take over in the middle of a jump.
+- `store` and `take` count exactly, know chests, double chests and barrels, and go on to the next one when one is full or empty. A chest that is left open is closed by the next step that walks or works.
+- He eats on his own when he is hungry, and earlier when he is hurt. An empty bag does not end the script.
 
 ### You and the script
 
-- Any key, click or move of the mouse gives you control, in a walk, a dig, a meal and in front of an open chest. K goes on, Shift and K ends it.
+- Any key, click or move of the mouse gives you control, in a walk, a dig, a meal and in front of an open chest, and so does a screen that you open. K goes on, Shift and K ends it. While a screen of yours is open, K does nothing.
+- After a death the script ends, also on a server that lets the dead come back at once.
 - A sign names the step and the reason, and the route and the block he works on are drawn in the world.
 - On somebody else's server the first press only asks.
 
