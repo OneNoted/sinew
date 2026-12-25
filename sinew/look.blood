@@ -59,7 +59,10 @@ pub fn Bot.health(mut bot: Bot) -> f32 fails { Stop } { bot.drive<f32>("health",
 /// Food now, 20 is full.
 pub fn Bot.food(mut bot: Bot) -> u32 fails { Stop } { bot.drive<u32>("food", 1) { bot => .Done { value: bot.tick.now.food } }? }
 
-priv fn block_name(bot: Bot, at: Pos) -> str needs { Body } { short(state_name(Body.get_block(bot.kit.dim, at.x, at.y, at.z))) }
+/// The block state at a place. The piece of the world around the player comes first, so everything in one tick sees the same.
+fn state_at(bot: Bot, c: Pos) -> u32 needs { Body } { bot.kit.ground.state(c) ?? Body.get_block(bot.kit.dim, c.x, c.y, c.z) }
+
+priv fn block_name(bot: Bot, at: Pos) -> str needs { Body } { short(state_name(state_at(bot, at))) }
 
 priv fn nearer(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
 

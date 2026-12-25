@@ -81,6 +81,43 @@ test "a tall tree is cut from a column of own blocks that is taken back" {
     }
 }
 
+test "leaves down to the ground are no reason to stand still" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        plant(mut stage, at(0, 64, 6), 6)
+        for z in 0..6i32 { for x in -5..6i32 { stage.put(LEAF, at(x, 65, z)) } }
+        assert plays(mut stage, 1500) { bot => try bot.collect("oak_log", 3) } == "test: done"
+        assert in_the_air(stage) == 0
+        stage.put("chest", at(0, 64, -6))
+        for y in 64..66i32 { for z in -24..25i32 { for x in -24..25i32 { if std.i32.abs(x) + std.i32.abs(z + 6) > 2 && (std.i32.abs(x) > 1 || std.i32.abs(z - 6) > 2) && stage.block(at(x, y, z)) == "air" { stage.put(LEAF, at(x, y, z)) } } } }
+        assert plays(mut stage, 2500) { bot => try bot.store("oak_log") } == "test: done"
+        assert stage.holds(at(0, 64, -6), "oak_log") == 6
+    }
+}
+
+test "a chest in a thicket is reached through the leaves" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.give(0, "dirt", 7)
+        for y in 64..68i32 { for z in -16..-3i32 { for x in -6..7i32 { stage.put(LEAF, at(x, y, z)) } } }
+        stage.put("chest", at(0, 64, -10))
+        assert plays(mut stage, 1500) { bot => try bot.store("dirt") } == "test: done"
+        assert stage.holds(at(0, 64, -10), "dirt") == 7
+    }
+}
+
+test "trees behind a wall are told" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        plant(mut stage, at(0, 64, 12), 6)
+        for x in -3..4i32 { for z in -3..4i32 { for y in 64..68i32 { if std.i32.abs(x) == 3 || std.i32.abs(z) == 3 { stage.put("stone", at(x, y, z)) } } } }
+        assert plays(mut stage, 1500) { bot => try bot.collect("oak_log", 3) } == "test: gave up, no oak_log within 32 blocks that I can get at"
+    }
+}
+
 test "logs in a wall belong to a house" {
     let stage = Stage.flat()
     defer stage.close()

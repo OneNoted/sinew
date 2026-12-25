@@ -23,6 +23,12 @@ struct Hands {
     path: Option<Pos> = .None
     /// Leaves that carry an item. Without them it falls down.
     under: Option<Pos> = .None
+    /// The leaves that are cut to get through, how many there were, and whether that is the way to go now.
+    leaf: Option<Pos> = .None
+    thicket: u32 = 0
+    hacks: bool = false
+    /// The free cells around when that began. Many more mean that the body is through.
+    room: u64 = 0
     /// The last tick in which a walk had the body.
     walked: u64 = 0
     /// The trees that are compared, and the best one so far.
@@ -81,7 +87,7 @@ pub fn Bot.collect(mut bot: Bot, item: str, count: u32 = 1, o: Gather = Gather {
             if have >= count { break }
             bot.check_room(item, have, count)?
             let round = bot.part<Catch>("next $source") { bot => bot.fetch(source, item, count, o)? } catch {
-                Stop.Trouble { kind: .Missing, why } => fail .Trouble { kind: .Missing, why: short_of(why, item, have, count, left) },
+                Stop.Trouble { kind, why } => fail .Trouble { kind, why: short_of(why, item, have, count, left) },
                 _ => ?,
             }
             left += round.left
@@ -131,6 +137,7 @@ priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) 
         let .Some(first) = found.get_cloned(0) else { return .Failed { kind: .Missing, why: "no $source within ${o.radius} blocks" } }
         if is_log(first.name) {
             bot.kit.hands.found = feet_of(mut bot, found)
+            if bot.kit.hands.found.is_empty() && !bot.kit.shunned.is_empty() { return .Failed { kind: .NoPath, why: "no $source within ${o.radius} blocks that I can get at" } }
             if bot.kit.hands.found.is_empty() { bot.kit.hands.found = [first.clone()] }
             bot.tick.phase = 1
             return .More { why: "comparing trees" }
@@ -301,7 +308,7 @@ const SURE: u32 = 4
 priv fn dig(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
     if !Body.is_loaded(bot.kit.dim, to.x >> 4, to.z >> 4) { return .Failed { kind: .NoPath, why: "${to.text()} is not loaded" } }
-    let state = Body.get_block(bot.kit.dim, to.x, to.y, to.z)
+    let state = state_at(bot, to)
     if is_empty(mut bot, state) {
         bot.kit.hands.gone += 1
         return if bot.kit.hands.gone >= SURE { .Done { value: true } } else { .More { why: "making sure it is gone" } }
@@ -351,8 +358,17 @@ fn strike(mut bot: Bot) -> Option<(Kind, str)> needs { Body } {
     .None
 }
 
+/// One tick of cutting a leaf block close by. Answers false when the hand cannot get at it.
+fn cut_leaves(mut bot: Bot, c: Pos) -> bool needs { Body } {
+    if bot.tick.now.target == .Some(c) { bot.tick.press(marrow.ACTION_ATTACK); return true }
+    let .Some(a) = aim_at(mut bot, eye_of(bot.tick.now.feet), c, 0) else { return false }
+    bot.kit.hands.aim = .Some(a)
+    strike(mut bot).is_none()
+}
+
 /// Walks and remembers the tick, so that a jump on the way is steered to its end.
 fn go(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
+    if settled(bot) && stuff_at(mut bot, here_of(bot).up()) is .Leaves && cut_leaves(mut bot, here_of(bot).up()) { return .More { why: "cutting the leaves around my head" } }
     bot.kit.hands.walked = bot.run.ticks
     walk(mut bot, to)
 }
@@ -378,11 +394,17 @@ fn come_close(mut bot: Bot, to: Pos) -> Option<Step<bool>> needs { Body } {
         let avoid = bot.kit.hands.avoid.clone()
         bot.kit.hands.stand = best_stand(mut bot, [to], false, avoid)
     }
+    if bot.kit.hands.stand.is_some() || bot.kit.hands.hacks && bot.tick.ticks % 10 == 0 && bot.kit.ground.walks(here, 1200).len() > bot.kit.hands.room * 2 + 50 { bot.kit.hands.hacks = false }
+    if bot.kit.hands.hacks { return .Some(if through_leaves(mut bot, to) { .More { why: "cutting a way through the leaves" } } else { .Failed { kind: .NoPath, why: "no way to ${to.text()}, also not through the leaves" } }) }
     let step = if bot.kit.hands.stand is .Some(s) { go(mut bot, .On { to: s.at }) } else { go(mut bot, reach(to)) }
     match step {
         .More { why } => return .Some(.More { why }),
         .Failed { kind, why } => {
-            let .Some(s) = bot.kit.hands.stand else { return .Some(.Failed { kind, why }) }
+            let .Some(s) = bot.kit.hands.stand else {
+                bot.kit.hands.room = bot.kit.ground.walks(here, 1200).len()
+                bot.kit.hands.hacks = through_leaves(mut bot, to)
+                return .Some(if bot.kit.hands.hacks { .More { why: "cutting a way through the leaves" } } else { .Failed { kind, why } })
+            }
             bot.kit.hands.avoid.push(s.at)
             bot.kit.hands.stand = .None
             if bot.kit.hands.avoid.len() > 6 { return .Some(.Failed { kind, why }) }

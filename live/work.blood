@@ -29,5 +29,6 @@ pub fn chore(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
     }
     if flag.name == "light_gray_wool" { bot.place("dirt", home.plus(3, 0, 0))? }
     if flag.name == "cyan_wool" { bot.use_on(bot.find("*_door", radius: 8)?)? }
+    if flag.name == "blue_wool" { bot.use_on(bot.find("lever", radius: 8)?)? }
     if flag.name == "purple_wool" { bot.use_on(bot.find("*_bed", radius: 8)?)? }
 }

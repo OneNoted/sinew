@@ -278,14 +278,15 @@ class Game:
         return re.findall(rf"\[Server thread/INFO\]: (?:\[Not Secure\] )?<{who}> (.*)", (self.server or self.me).text())
 
     def stand(self, x=None, z=None, who=None):
-        """Puts a player on the ground of a place, beside a tree and not on it, and waits until everything around it is loaded."""
+        """Puts a player on the ground of a place, beside a tree and not on or in it, and waits until everything around it is loaded."""
         x, z = self.place if x is None else (x, z)
         one = who or self.me
         self.calm()
         self.hover(one, x + 0.5, 200, z + 0.5)
         for x in range(x, x + 24, 3):
             top = f"execute in overworld positioned {x}.5 0 {z}.5 positioned over motion_blocking_no_leaves"
-            if self.ask(f"{top} if block ~ ~-1 ~ #minecraft:logs", r"Test (passed|failed)").group(1) == "failed":
+            on_a_log, free = (self.ask(f"{top} if block {test}", r"Test (passed|failed)").group(1) == "passed" for test in ("~ ~-1 ~ #minecraft:logs", "~ ~1 ~ air"))
+            if free and not on_a_log:
                 break
         self.land(one, f"{top} run tp {one.name} ~ ~ ~")
 

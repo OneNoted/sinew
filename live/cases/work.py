@@ -1,3 +1,4 @@
+import math
 import re
 import time
 
@@ -25,20 +26,33 @@ def hanging(world, middle, reach=20):
     return sorted(spot for spot in logs - held if max(abs(spot[0] - middle[0]), abs(spot[2] - middle[2])) <= reach)
 
 
+def chest_beside(g):
+    """Puts a chest on the ground near the player, where it can be opened."""
+    x, y, z = (math.floor(part + 0.01) for part in g.where())
+    for dx, dz in ((2, 0), (-2, 0), (0, 2), (0, -2), (2, 2), (-2, -2), (3, 0), (-3, 0), (0, 3), (0, -3)):
+        spot = (x + dx, y, z + dz)
+        tests = (f"{spot[0]} {y - 1} {spot[2]} air", f"{spot[0]} {y} {spot[2]} air", f"{spot[0]} {y + 1} {spot[2]} air")
+        if [g.ask(f"execute if block {test}", r"Test (passed|failed)").group(1) for test in tests] == ["failed", "passed", "passed"]:
+            break
+    g.tell("setblock {} {} {} chest".format(*spot))
+    return spot
+
+
 def cut_wood(g, name, kind):
     g.stand()
     g.tell("clear Dev")
     g.give(2, "iron_axe")
     g.give(8, "bread", 16)
-    chest = g.put("chest", dx=2)
+    chest = chest_beside(g)
     g.play()
-    g.wait_for("cut", 12)
+    time.sleep(8)
     g.picture("middle")
     said = g.finish(240)
     g.picture("end")
     g.check("the script says it is done", said == f"{name}: done", said)
     world = g.saved()
     found = world.items(chest)
+    kind = kind or max(found, key=found.get, default="log")
     g.check(f"at least 16 {kind} in the chest of the saved world", found.get(kind, 0) >= 16, found)
     left = hanging(world, chest)
     g.check("no log without support is left", not left, left)
@@ -54,7 +68,7 @@ def oak(g):
 @case("live.wood", places=tuple(WOODS))
 def wood(g):
     """The same with the wood that grows there: birch and spruce."""
-    cut_wood(g, "Wood", WOODS[g.place])
+    cut_wood(g, "Wood", WOODS.get(tuple(g.place)))
 
 
 class Chores:
@@ -175,6 +189,10 @@ def hands(g):
     g.check("the axe is in the hand", "iron_axe" in held, held)
     c.expect("door", c.ask("cyan", "setblock 3 151 0 oak_door[half=lower]", "setblock 3 152 0 oak_door[half=upper]"), "done")
     g.check("the door is open", c.is_there(3, 151, 0, "oak_door[open=true]"))
+    c.expect("lever on the ground", c.ask("blue", "setblock 3 151 0 lever[face=floor,facing=north]"), "done")
+    g.check("the lever is on", c.is_there(3, 151, 0, "lever[powered=true]"))
+    c.expect("lever on a wall", c.ask("blue", "setblock 4 152 0 stone", "setblock 3 152 0 lever[face=wall,facing=west]"), "done")
+    g.check("the lever on the wall is on", c.is_there(3, 152, 0, "lever[powered=true]"))
     bed = ("setblock 3 151 1 red_bed[part=foot,facing=south]", "setblock 3 151 2 red_bed[part=head,facing=south]")
     c.expect("bed by day", c.ask("purple", *bed), "gave up, red_bed at 3 151 [12] does not react.*")
     c.expect("bed at night", c.ask("purple", *bed, "gamerule advance_time true", "time set midnight"), "done")

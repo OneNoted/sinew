@@ -58,20 +58,20 @@ If a program is not on your `PATH`, copy `local.env.example` to `local.env` and 
 |---|---|
 | Find | `find`, `find_all`, `block`, `nearest`, `find_entities`, `player`, `here`, `health`, `food` |
 | Walk | `goto` a place, a block, an animal or a goal, `follow` |
-| Work | `dig`, `collect`, `pick_up`, `eat` |
-| Chests | `open`, `store`, `close_screen`, `count`, `bag` |
+| Work | `dig`, `collect`, `pick_up`, `eat`, `equip`, `use_on` a door, a lever or a bed |
+| Build | `place`, and `clean_up` takes back everything he placed |
+| Chests | `store`, `take`, `open`, `close_screen`, `count`, `bag`, also with barrels and double chests |
 | Chat | `say`, `listen`, `log` |
 | Order | `part`, `forever`, `whenever`, `until`, `wait`, `ask`, `act`, `step` |
 
-He walks, sprints, climbs one block and drops up to three. He looks ahead before each step and does not walk off a cliff. He only digs what grew or lay there by nature. A script goes on after a hot reload, also when you changed it.
+He walks, sprints, climbs one block and drops up to three. He looks ahead before each step and does not walk off a cliff. He only digs what grew or lay there by nature, and logs in a house stay where they are. A tree he started is finished, so nothing hangs in the air. For a tall one he goes up on his own blocks and takes them back. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
 
 ## What does not work yet
 
 - Water costs him a lot of time and he turns too much in it.
 - On long ways he sometimes walks back and forth and then says that there is no way.
-- He leaves parts of trees hanging in the air.
-- Taking out of chests, placing, crafting, fighting, sleeping and doors are not built.
-- He only uses tools and food from the hotbar.
+- Crafting and fighting are not built, and he does not open doors on his way by himself.
+- Trees with trunks of two by two blocks were never tried in the real game.
 - After a death he stops.
 - Digging stops while the game window is in the background. That is how the game works.
 

@@ -61,7 +61,7 @@ priv fn body_of(mut bot: Bot, to: Pos) -> ([f64; 3], [f64; 3]) needs { Body } {
         let name = state_name(s)
         let lean: f64 = if name.contains("wall") { 0.3 } else { 0.0 }
         let (x, z): (f64, f64) = (if name.contains("facing=west") { lean } else if name.contains("facing=east") { - lean } else { 0.0 }, if name.contains("facing=north") { lean } else if name.contains("facing=south") { - lean } else { 0.0 })
-        return ([0.44 + x, 0.05 + lean, 0.44 + z], [0.56 + x, 0.55 + lean, 0.56 + z])
+        return ([0.44 + x, 0.05 + lean, 0.44 + z], [0.56 + x, 0.3 + lean, 0.56 + z])
     }
     let at = shape.first_box.to_u64() * 6
     for k in 0..3u64 { lo[k] = bot.kit.ground.shapes.boxes[at + k].to_f64(); hi[k] = std.num.min(bot.kit.ground.shapes.boxes[at + 3 + k].to_f64(), 1.0) }

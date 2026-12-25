@@ -102,7 +102,7 @@ priv fn becomes(item: str, name: str) -> bool { name != "" && (name == item || n
 priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start(); bot.kit.hands.before = std.u32.MAX }
     if bot.kit.hands.fill is .Some(f) { return under_me(mut bot, item, f) }
-    let state = Body.get_block(bot.kit.dim, to.x, to.y, to.z)
+    let state = state_at(bot, to)
     let name = short(state_name(state))
     if becomes(item, name) {
         bot.kit.hands.gone += 1
@@ -220,7 +220,7 @@ priv fn press(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
         if bot.kit.hands.pressed is .Some(p) && p.to == to && bot.run.ticks < p.tick + 60 { bot.kit.hands.pressed = .None; return .Done { value: true } }
         bot.kit.hands.pressed = .None
     }
-    let state = Body.get_block(bot.kit.dim, to.x, to.y, to.z)
+    let state = state_at(bot, to)
     let name = short(state_name(state))
     if bot.kit.hands.pressed is .Some(p) {
         if state != p.before || bot.tick.now.screen_open { bot.kit.hands.pressed = .None; return .Done { value: true } }

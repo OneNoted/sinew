@@ -197,6 +197,7 @@ priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str) -> Step<u32> needs {
     if todo.is_empty() { for p in bot.kit.hands.placed { if p.tower { todo.push(p.at) } } }
     if todo.is_empty() {
         let left = bot.kit.hands.tree.left.len()
+        if left > 0 && bot.kit.hands.tree.cut.is_empty() { return .Failed { kind: .NoPath, why: bot.kit.hands.tree.why.clone() } }
         if left > 0 { bot.note("leaves $left logs of the tree at ${foot.text()}: ${bot.kit.hands.tree.why}") }
         return .Done { value: left.to_u32() }
     }
@@ -278,8 +279,31 @@ priv fn no_stand(mut bot: Bot, foot: Pos, todo: [Pos], name: str) -> Step<u32> n
         bot.note("goes up ${plan.1} blocks at ${plan.0.text()}")
         return .More { why: "going up" }
     }
+    if through_leaves(mut bot, foot) { return .More { why: "cutting a way through the leaves" } }
     give_up_rest(mut bot, "there is no way to them")
     .More { why: "leaving the rest" }
+}
+
+/// Most leaves that are cut on the way to one place.
+const THICKET: u32 = 40
+
+/// Goes as close to a place as the free cells allow and cuts the leaves that are in the way there. Answers false when no leaves are.
+fn through_leaves(mut bot: Bot, to: Pos) -> bool needs { Body } {
+    if bot.kit.hands.thicket > THICKET { return false }
+    let here = stands(bot)
+    let next = here
+    for (c, _) in bot.kit.ground.walks(here, 600) { if c.distance(to) < next.distance(to) - 0.1 { next = c } }
+    if next != here && go(mut bot, .On { to: next }) is .More { .. } { return true }
+    let (dx, dz) = (to.x - here.x, to.z - here.z)
+    let (along, aside) = (here.plus(std.num.clamp(dx, -1, 1), 0, 0), here.plus(0, 0, std.num.clamp(dz, -1, 1)))
+    let (first, second) = if std.i32.abs(dx) > std.i32.abs(dz) { (along, aside) } else { (aside, along) }
+    for c in [here.up(), first.up(), first, first.up(2), second.up(), second] {
+        if c == here || !(stuff_at(mut bot, c) is .Leaves) { continue }
+        if !cut_leaves(mut bot, c) { continue }
+        if bot.kit.hands.leaf != .Some(c) { bot.kit.hands.leaf = .Some(c); bot.kit.hands.thicket += 1 }
+        return true
+    }
+    false
 }
 
 /// Own blocks that cannot be taken back stay in the memory of `clean_up`.
