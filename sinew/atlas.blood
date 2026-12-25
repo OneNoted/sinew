@@ -181,5 +181,7 @@ fn Ground.reads(mut g: Ground, c: Pos) -> Read needs { Body } {
     if g.atlas.reads == 0 || Body.now_ns() > g.until { return .Later }
     if !Body.is_loaded(g.dim, c.x >> 4, c.z >> 4) { g.atlas.again[i] = g.tick + 20; return .No }
     g.atlas.reads -= 1
-    if g.fetch(corner(c)) { .Yes } else { .Later }
+    let got = g.fetch(corner(c))
+    if got is .No { g.atlas.again[i] = g.tick + 20 }
+    got
 }

@@ -32,6 +32,9 @@ struct Hands {
     hacks: bool = false
     /// The free cells around when that began. Many more mean that the body is through.
     room: u64 = 0
+    /// Where the last walk found no way, and how often that was.
+    lost_at: Pos = Pos { x: 0, y: -999, z: 0 }
+    losses: u32 = 0
     /// The trees that are compared, and the best one so far.
     found: Vec<Block> = []
     best: Option<Block> = .None
@@ -399,18 +402,28 @@ fn go(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
 fn go_through(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
     let here = stands(bot)
     let spot = match to { .Column { x, z } => at(x, here.y, z), .AwayFrom { from, .. } => at(here.x * 2 - from.x, here.y, here.z * 2 - from.z), _ => to.spot() ?? here }
-    if bot.kit.hands.hacks && settled(bot) {
-        if bot.tick.ticks % 10 != 0 || bot.kit.ground.walks(here, 1200).len() <= bot.kit.hands.room * 2 + 50 {
+    if bot.kit.hands.hacks && !settled(bot) {
+        if bot.kit.legs.goal is .Some(goal) { let _ = go(mut bot, goal) }
+        return .More { why: "cutting a way through the leaves" }
+    }
+    if bot.kit.hands.hacks {
+        let through = bot.tick.ticks % 10 == 0 && (here.distance(bot.kit.hands.lost_at) > 6.0 || bot.kit.ground.walks(here, 1200).len() > bot.kit.hands.room * 2 + 50)
+        if !through {
             return if through_leaves(mut bot, spot) { .More { why: "cutting a way through the leaves" } } else { .Failed { kind: .NoPath, why: "no way to ${spot.text()}, also not through the leaves" } }
         }
         bot.kit.hands.hacks = false
     }
     let step = go(mut bot, to)
-    let .Failed { kind: .NoPath | .Stuck, .. } = step else { return step }
+    let .Failed { kind: .NoPath | .Stuck, why } = step else { return step }
+    bot.kit.hands.lost_at = here
+    bot.kit.hands.losses += 1
+    if bot.kit.hands.losses > 8 { return step }
     let around = bot.kit.ground.walks(here, 1200)
     bot.kit.hands.room = around.len()
     bot.kit.hands.hacks = among_leaves(mut bot, around) && through_leaves(mut bot, spot)
-    if bot.kit.hands.hacks { .More { why: "cutting a way through the leaves" } } else { step }
+    if !bot.kit.hands.hacks { return step }
+    bot.note("tries the leaves, $why")
+    .More { why: "cutting a way through the leaves" }
 }
 
 /// True when leaves are what ends some of the ways to go.

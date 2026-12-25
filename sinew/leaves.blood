@@ -7,8 +7,8 @@ const AIRY: u64 = 60
 /// How far a way through leaves is looked for.
 const REACHES: i32 = 10
 
-/// Goes as close to a place as the free cells allow and cuts a way through the leaves from there. A body that is shut in cuts its way
-/// to the nearest place from which it goes on. Answers false when there is no such way.
+/// Goes as close to a place as the free cells allow and cuts a way through the leaves from there, to that place or to the nearest one
+/// from which it goes on. Answers false when there is no such way.
 fn through_leaves(mut bot: Bot, to: Pos) -> bool needs { Body } {
     if bot.kit.hands.thicket > THICKET { return false }
     let here = stands(bot)
@@ -66,8 +66,11 @@ priv fn lane_out(mut bot: Bot, here: Pos, around: Vec<(Pos, u32)>, to: Pos) -> V
             k += 1
             let c = all[i].at
             if !met.insert(c) { continue }
-            let airy = around.len() < AIRY && !(bot.kit.ground.atlas.foot(c).how is .No) && bot.kit.ground.walks(c, AIRY).len() >= AIRY
-            if !inside.contains(c) && (airy || c.distance(to) < 2.2) { return lane_to(all, i) }
+            if !inside.contains(c) {
+                let onward = around.len() < AIRY || c.distance(to) < here.distance(to) - 2.0
+                let airy = onward && !(bot.kit.ground.atlas.foot(c).how is .No) && bot.kit.ground.walks(c, AIRY).len() >= AIRY
+                if airy || c.distance(to) < 2.2 { return lane_to(all, i) }
+            }
             for (dx, dz) in SIDES[0..4] {
                 let next = c.plus(dx, 0, dz)
                 if std.i32.abs(next.x - here.x) > REACHES || std.i32.abs(next.z - here.z) > REACHES { continue }

@@ -198,26 +198,29 @@ fn Ground.forget(mut g: Ground, low: Pos) {
     } }
 }
 
-/// Asks the game about the blocks of a section it has not met yet. Answers false when there are too many of them for this tick.
-priv fn Ground.meets(mut g: Ground, raw: [u32]) -> bool needs { Body } {
+/// Asks the game about the blocks of a section it has not met yet. Answers `Later` when there are too many of them for this tick,
+/// and `No` when a part of the section is still missing. The game can say that a chunk is loaded before all of it is there.
+priv fn Ground.meets(mut g: Ground, raw: [u32]) -> Read needs { Body } {
     let (last, new): (u32, u32) = (0, 0)
     for s in raw {
         if s == last { continue }
         last = s
+        if s == marrow.BLOCK_UNLOADED { return .No }
         if !g.shapes.is_new(s) { continue }
         new += 1
-        if new > 8 && Body.now_ns() > g.until { return false }
+        if new > 8 && Body.now_ns() > g.until { return .Later }
         g.shapes.learn(s)
     }
-    true
+    .Yes
 }
 
 /// Reads one section into the atlas, and into the piece around the body when it belongs to that too.
-/// Answers false when it has too much that is new for this tick, then the next tick goes on with it.
-fn Ground.fetch(mut g: Ground, low: Pos) -> bool needs { Body } {
+/// Answers `Later` when it has too much that is new for this tick, then the next tick goes on with it.
+fn Ground.fetch(mut g: Ground, low: Pos) -> Read needs { Body } {
     let raw: [u32; 4096] = [0; 4096]
     let _ = Body.get_blocks(g.dim, low.x, low.y, low.z, 16, 16, 16, mut raw)
-    if !g.meets(raw) { return false }
+    let met = g.meets(raw)
+    if !(met is .Yes) { return met }
     let codes: [u8; 4096] = [0; 4096]
     let rooms: [Room; 16] = NO_ROOMS
     let close = g.slot(low).is_some()
@@ -243,7 +246,7 @@ fn Ground.fetch(mut g: Ground, low: Pos) -> bool needs { Body } {
     } }
     g.atlas.keep(low, codes)
     if close { g.held[section(low)] = .Some(low); g.edition += 1 }
-    true
+    .Yes
 }
 
 /// Moves the piece along, takes over what changed and reads a few missing sections, the nearest first.
@@ -282,8 +285,12 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos, searching: bool = false) need
     for k in 0..(if searching { 1u64 } else { READS.to_u64() }) {
         let .Some(low) = best[k] else { break }
         if !Body.is_loaded(dim, low.x >> 4, low.z >> 4) { g.again[section(low)] = g.tick + 20; continue }
-        if k > 0 && Body.now_ns() > g.until || !g.fetch(low) { break }
-        g.atlas.reads -= 1
+        if k > 0 && Body.now_ns() > g.until { break }
+        match g.fetch(low) {
+            .Yes => g.atlas.reads -= 1,
+            .No => g.again[section(low)] = g.tick + 20,
+            .Later => break,
+        }
     }
 }
 

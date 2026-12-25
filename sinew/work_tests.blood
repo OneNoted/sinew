@@ -164,6 +164,18 @@ test "he does not jump into a pit for an item or a tree" {
     }
 }
 
+test "behind a hedge he walks on as usual" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-10, 63, -10), at(70, 63, 10))
+    stage.build(LEAF, at(-10, 64, -10), at(10, 66, 10))
+    stage.build("air", at(-6, 64, -6), at(6, 66, 6))
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 700) { bot => try bot.goto(near(at(62, 64, 3))) } == "test: done" }
+    let ways: u32 = 0
+    for line in stage.log() { if line.contains("way to") { ways += 1 } }
+    assert ways < 12
+}
+
 test "an item in a bush is picked up" {
     let stage = Stage.flat()
     defer stage.close()

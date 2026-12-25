@@ -11,6 +11,7 @@ LANE = 151
 def lane(g, *parts):
     """Builds a stone lane in the air that runs to the south. A part is a block and its box, counted from the start."""
     g.calm()
+    g.tell("gamerule random_tick_speed 0")
     g.hover(g.me, 0.5, LANE + 25, 60.5)
     for box in ("-6 141 -6 6 150 60", "-6 141 61 6 150 126"):
         g.tell(f"fill {box} stone")
