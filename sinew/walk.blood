@@ -144,12 +144,10 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     let to = aim.middle()
     let away = flat(bot.tick.now.feet, to)
     let (turn, _) = turn_to(bot, to)
-    if away > 0.5 || std.f32.abs(turn) >= 60.0 || next == bot.kit.legs.route[last] { bot.tick.look(marrow.Vec3d { x: to.x, y: bot.tick.now.feet.y + EYE - std.num.min(away * 0.15, 0.6), z: to.z }) }
-    if std.f32.abs(turn) < 60.0 {
-        bot.tick.press(marrow.ACTION_FORWARD)
-        if std.f32.abs(turn) < 25.0 && bot.tick.now.food > 6 && away > 1.2 { bot.tick.press(marrow.ACTION_SPRINT) }
-    }
-    if (bot.tick.now.on_ground && next.y > here.y && flat(bot.tick.now.feet, next.middle()) < 1.5 && std.f32.abs(turn) < 45.0) || bot.tick.now.in_water { bot.tick.press(marrow.ACTION_JUMP) }
+    if away > 0.5 || next == bot.kit.legs.route[last] { bot.tick.look(marrow.Vec3d { x: to.x, y: bot.tick.now.feet.y + EYE - std.num.min(away * 0.15, 0.6), z: to.z }) }
+    bot.tick.press(marrow.ACTION_FORWARD)
+    if std.f32.abs(turn) < 25.0 && bot.tick.now.food > 6 && away > 1.2 { bot.tick.press(marrow.ACTION_SPRINT) }
+    if (bot.tick.now.on_ground && next.y > here.y && flat(bot.tick.now.feet, next.middle()) < 1.5) || bot.tick.now.in_water { bot.tick.press(marrow.ACTION_JUMP) }
     .More { why: "walking to ${goal.text()}, ${left.to_i64()} left" }
 }
 

@@ -65,6 +65,7 @@ struct Kit {
     /// The part of the turn that the frames of this tick still have to make.
     turn: Turn = Turn {}
     frames: u32 = 0
+    gaze: Gaze = Gaze {}
     idle: u32 = 0
 }
 
@@ -143,6 +144,7 @@ priv fn Bot.rest(mut bot: Bot) needs { Body } {
     for action in 0..=marrow.ACTION_USE { Body.action_set_held(action, false) }
     bot.kit.held = 0
     bot.kit.turn = Turn {}
+    bot.kit.gaze = Gaze {}
     bot.kit.expect = .None
     bot.run.view = .None
     bot.run.pull = 0.0
@@ -165,24 +167,16 @@ priv fn Bot.settle(mut bot: Bot, end: Result<(), Stop>) needs { Body } {
 
 /// Guards the wishes of this tick and hands them to the game. This is the only place that writes input.
 priv fn Bot.send(mut bot: Bot) needs { Body } {
+    let (dy, dp) = turn_head(mut bot)
     guard(mut bot)
     predict(mut bot)
     let (hold, click) = (bot.tick.hold, bot.tick.click)
     for action in 0..=marrow.ACTION_USE { if held(hold, action) != held(bot.kit.held, action) { Body.action_set_held(action, held(hold, action)) } }
     bot.kit.held = hold
     for action in 0..marrow.ACTION_COUNT { if held(click, action) { Body.action_click(action) } }
-    let (yaw, pitch) = (bot.tick.now.yaw, bot.tick.now.pitch)
-    if bot.tick.look is .Some(to) {
-        let (dy, dp) = turn_to(bot, to)
-        let most = bot.rules.turn
-        dy = std.num.clamp(dy, - most, most)
-        dp = std.num.clamp(dp, - most, most)
-        yaw += dy
-        pitch += dp
-        if bot.kit.frames == 0 { Body.turn_view(dy, dp) } else { bot.kit.turn = Turn { yaw: dy, pitch: dp, frames: bot.kit.frames } }
-    }
+    if bot.kit.frames == 0 { if dy != 0.0 || dp != 0.0 { Body.turn_view(dy, dp) } } else { bot.kit.turn = Turn { yaw: dy, pitch: dp, frames: bot.kit.frames } }
     bot.kit.frames = 0
-    bot.run.view = .Some((yaw, pitch))
+    bot.run.view = .Some((bot.tick.now.yaw + dy, bot.tick.now.pitch + dp))
     bot.kit.idle = if hold == 0 && click == 0 && bot.tick.look.is_none() && !bot.tick.now.screen_open { bot.kit.idle + 1 } else { 0 }
     if bot.kit.idle == 40 { bot.note("stands still: ${bot.status}") }
 }
@@ -196,10 +190,13 @@ priv fn sense(mut bot: Bot) -> bool needs { Body } {
     let left = bot.kit.turn
     bot.kit.turn = Turn {}
     if bot.run.view is .Some(v) { bot.run.view = .Some((v.0 - left.yaw, v.1 - left.pitch)) }
+    bot.kit.gaze.yaw -= left.yaw
+    bot.kit.gaze.pitch -= left.pitch
     bot.kit.dim = Body.player_dim(ME)
     bot.tick.hold = 0
     bot.tick.click = 0
     bot.tick.look = .None
+    bot.tick.steady = false
     bot.tick.now = Now {
         feet, yaw, pitch, health: v.health, food: v.food, air: v.air
         on_ground: v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0

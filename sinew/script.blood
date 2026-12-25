@@ -53,6 +53,8 @@ pub struct Tick {
     priv hold: u32 = 0
     priv click: u32 = 0
     priv look: Option<marrow.Vec3d> = .None
+    /// True when the step has worked out a calm turn itself. Then the view and the keys stay as it wants them.
+    priv steady: bool = false
 }
 
 /// Holds a key of the game in this tick, such as `marrow.ACTION_SNEAK`.

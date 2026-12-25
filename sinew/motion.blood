@@ -42,6 +42,7 @@ fn Moving.step(mut b: Moving, keys: u32, yaw: f64, mut g: Ground, mut near: Vec<
     let side: f64 = if held(keys, marrow.ACTION_LEFT) { 1.0 } else { 0.0 }
     if held(keys, marrow.ACTION_RIGHT) { side -= 1.0 }
     let push_share: f64 = if held(keys, marrow.ACTION_SNEAK) { 0.98 * 0.3 } else { 0.98 }
+    if ahead != 0.0 && side != 0.0 { push_share = std.num.min(push_share, 1.0 / ROOT2) }
     let fast = b.sprints
     let sprint = ahead > 0.0 && !held(keys, marrow.ACTION_SNEAK) && (b.sprints || held(keys, marrow.ACTION_SPRINT))
     let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)

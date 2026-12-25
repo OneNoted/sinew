@@ -192,7 +192,7 @@ priv fn come_close(mut bot: Bot, to: Pos) -> Option<Step<bool>> needs { Body } {
 /// Walks straight towards a point that is less than two blocks away.
 priv fn nudge(mut bot: Bot, to: marrow.Vec3d) {
     bot.tick.look(marrow.Vec3d { y: bot.tick.now.feet.y + EYE, ..to })
-    if std.f32.abs(turn_to(bot, to).0) < 30.0 { bot.tick.press(marrow.ACTION_FORWARD) }
+    bot.tick.press(marrow.ACTION_FORWARD)
 }
 
 priv fn drop_near(bot: Bot, to: Pos, want: u64) -> Option<Pos> needs { Body } {
