@@ -132,6 +132,8 @@ He walks, sprints, jumps on long straights, climbs one block and drops up to thr
 
 He moves with the same arithmetic as the game. So he can play a run-up, a leap or a fall through before he does it, about six million game ticks in a second, and he only presses keys that end well. Twenty-five leaps in the empty air take him eighteen seconds, and `tools/live parkour` shows it in the real game.
 
+![Twenty-five leaps from block to block, high above a snowy hill](https://raw.githubusercontent.com/OneNoted/sinew/media/parkour.webp)
+
 The way itself comes from a search over what the game has loaded, about a hundred blocks around him. It needs less than half a microsecond for each place it looks at: a way of a hundred blocks over wooded hills takes one millisecond, and one through a maze takes three. The search gets about 0.8 milliseconds of a tick and goes on in the next one, so the game does not stutter. In the real game a normal tick of Sinew takes about a tenth of a millisecond.
 
 These are numbers of one desktop computer. `blood bench sinew` measures them on yours.
