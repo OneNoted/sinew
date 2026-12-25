@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+import argparse
+import sys
+import time
+
+sys.dont_write_bytecode = True
+sys.stdout.reconfigure(line_buffering=True)
+from common import ROOT, WORK, check_sdk, packages, reload, stage, stop
+
+ask = argparse.ArgumentParser(description="Loads your script into the running game each time you save it. The script goes on from the first line that is different.")
+ask.add_argument("mod", nargs="+", help="the same names you gave to tools/pack")
+ask.add_argument("--game-dir", required=True, help="the folder of the running game, with .marrow in it")
+ask.add_argument("--once", action="store_true", help="load it one time and end")
+said = ask.parse_args()
+check_sdk()
+for name in said.mod:
+    if name not in packages():
+        stop(f"there is no mod called {name}")
+
+
+def saved():
+    folders = [packages()[name] for name in said.mod] + [ROOT / "sinew"]
+    return {path: path.stat().st_mtime_ns for folder in folders for path in folder.glob("*.blood")}
+
+
+seen = None
+while True:
+    now = saved()
+    if now != seen:
+        seen = now
+        done = reload(stage(said.mod, WORK / "stage" / ("dev-" + "-".join(said.mod))), said.game_dir)
+        print((done.stdout + done.stderr).strip())
+        if said.once:
+            sys.exit(done.returncode)
+    time.sleep(0.3)
