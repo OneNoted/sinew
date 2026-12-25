@@ -6,7 +6,7 @@ from rig import case
 
 NATURAL = ("air", "cave_air", "water", "_leaves", "_log", "grass", "fern", "snow", "vine", "bush", "flower", "mushroom", "sapling", "leaf_litter")
 FORESTS = ((300, 300), (-1500, 1200))
-WOODS = {(1200, -1500): "birch_log", (224, -224): "spruce_log", (496, -1628): "spruce_log"}
+WOODS = {(1200, -1500): "birch_log", (224, -224): "spruce_log", (496, -1628): "spruce_log", (80, -496): "spruce_log", (2700, 1200): "acacia_log", (1200, -950): "acacia_log"}
 
 
 def hanging(world, middle, reach=20):
@@ -67,37 +67,37 @@ def oak(g):
 
 @case("live.wood", places=tuple(WOODS))
 def wood(g):
-    """The same with the wood that grows there: birch and spruce."""
+    """The same with the wood that grows there: birch, spruce and acacia, and spruce beside a village."""
     cut_wood(g, "Wood", WOODS.get(tuple(g.place)))
 
 
 class Chores:
-    """Small jobs one after the other on one platform. A wool block beside the player says which one."""
+    """Small jobs one after the other on one platform. A coloured block beside the player says which one."""
 
-    def __init__(self, g, height=150, floor="stone"):
-        self.g, self.name = g, "Chore"
-        self.y = g.flat(height, floor=floor)
+    flag, name = "wool", "Chore"
 
-    def ask(self, wool, *commands, keep=False):
+    def __init__(self, g):
+        self.g = g
+        g.flat()
+
+    def ask(self, colour, *commands):
         """Clears the platform, runs commands, starts the script and answers its last line."""
         g = self.g
-        self.y = 151
-        if not keep:
-            g.tell("fill -12 151 -12 24 166 14 air", "fill -12 150 -12 24 150 14 stone", "kill @e[type=item]", "clear Dev")
-        g.tell("tp Dev 0.5 151 0.5 0 0", f"setblock 0 151 -1 {wool}_wool", *commands)
+        g.tell("fill -12 151 -12 24 166 14 air", "fill -12 150 -12 24 150 14 stone", "kill @e[type=item]", "clear Dev")
+        g.tell("tp Dev 0.5 151 0.5 0 0", f"setblock 0 151 -1 {colour}_{self.flag}", *commands)
         time.sleep(2.5)
         before = len(g.lines())
         g.me.press("K")
         end = time.time() + 60
         while time.time() < end:
-            done = [line for line in g.lines()[before:] if line.startswith("Chore: ")]
+            done = [line for line in g.lines()[before:] if line.startswith(f"{self.name}: ")]
             if done:
                 return done[-1]
             time.sleep(0.2)
         return "no end"
 
     def expect(self, what, said, pattern):
-        self.g.check(what, re.fullmatch("Chore: " + pattern, said), said)
+        self.g.check(what, re.fullmatch(f"{self.name}: {pattern}", said), said)
 
     def box(self, x, y, z):
         """What a box holds as the server knows it."""
@@ -125,7 +125,7 @@ def failures(g):
     c.expect("no chest", c.ask("magenta", "give Dev dirt 10"), "gave up, no chest within 48 blocks")
     c.expect("full chest", c.ask("magenta", "give Dev dirt 10", "setblock 3 151 0 chest", *full("3 151 0")), "gave up, no room for 7 dirt in the chests around")
     c.expect("covered chest", c.ask("magenta", "give Dev dirt 10", "setblock 3 151 0 chest", "setblock 3 152 0 stone"), "gave up, chest at 3 151 0 does not open, stone is on top")
-    c.expect("full bag", c.ask("light_blue", "setblock 0 151 5 oak_log", *[f"item replace entity Dev {'hotbar' if i < 9 else 'inventory'}.{i % 9 if i < 9 else i - 9} with dirt 64" for i in range(36)]), "gave up, the bag is full, I have 0 of 4 oak_log")
+    c.expect("full bag", c.ask("light_blue", "setblock 0 150 5 dirt", "setblock 0 151 5 oak_log", *[f"item replace entity Dev {'hotbar' if i < 9 else 'inventory'}.{i % 9 if i < 9 else i - 9} with dirt 64" for i in range(36)]), "gave up, the bag is full, I have 0 of 4 oak_log")
     c.expect("no tool", c.ask("yellow", "setblock 3 151 2 iron_ore"), "gave up, iron_ore gives nothing without a stone_pickaxe or a better one")
     c.expect("lost drop", c.ask("light_blue", "give Dev iron_axe", "fill 23 150 -12 24 150 14 air", "setblock 23 151 0 oak_log"), r"gave up, no oak_log within 32 blocks.*")
     c.expect("no block to put it against", c.ask("light_gray", "give Dev dirt 2", "fill 2 150 -1 4 150 1 air"), "gave up, nothing to put it against at 3 151 0")
@@ -185,7 +185,7 @@ def tall(g):
     """A trunk of twelve logs is cut from own blocks that are taken back, and the logs in a wall stay where they are."""
     c = Chores(g)
     before = len(g.lines())
-    c.expect("a tall tree", c.ask("light_blue", "give Dev iron_axe", "fill 5 151 0 5 162 0 oak_log", "fill 4 159 -1 6 163 1 oak_leaves keep"), "done")
+    c.expect("a tall tree", c.ask("light_blue", "give Dev iron_axe", "setblock 5 150 0 dirt", "fill 5 151 0 5 162 0 oak_log", "fill 4 159 -1 6 163 1 oak_leaves keep"), "done")
     g.check("it went up", any("goes up" in line for line in g.lines()[before:]), g.lines()[before:])
     left = [spot for spot in ((x, y, z) for x in range(4, 7) for y in range(151, 163) for z in (-1, 0, 1)) if c.is_there(*spot, "oak_log")]
     g.check("no log is left", not left, left)

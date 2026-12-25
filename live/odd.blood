@@ -1,0 +1,33 @@
+namespace live
+
+/// Does one small job in which something comes in between. The terracotta beside the player says which one.
+pub fn odd_job(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let flag = bot.find("*_terracotta", radius: 2, height: 2)?
+    let home = bot.here()?
+    if flag.name == "white_terracotta" { bot.goto(home.plus(8, 0, 0))?; bot.goto(home)? }
+    if flag.name == "orange_terracotta" {
+        for box in bot.find_all("chest", radius: 12, height: 2)? { bot.open(box)?; bot.wait(10)? }
+        bot.goto(home.plus(-6, 0, 0))?
+    }
+    if flag.name == "magenta_terracotta" { bot.take("ender_pearl", 20)? }
+    if flag.name == "light_blue_terracotta" { bot.collect("oak_log", 4)? }
+    if flag.name == "yellow_terracotta" { let _ = bot.nearest("player")? }
+    if flag.name == "lime_terracotta" {
+        bot.dig(home.plus(0, 0, 3))?
+        bot.log("there is ${bot.block(home.plus(0, 0, 3))?}")?
+    }
+    if flag.name == "gray_terracotta" {
+        bot.whenever("low health", { now => now.health < 10.0 }) { bot => bot.goto(sinew.away_from(home, 6))? }?
+        bot.goto(home.plus(-9, 0, -9))?
+        bot.goto(home.plus(14, 0, 9))?
+    }
+    if flag.name == "pink_terracotta" { bot.place("dirt", home.plus(3, 0, 0))? }
+}
+
+/// Goes twelve blocks up on dirt and takes it back.
+pub fn mast(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    for i in 0..12i32 { bot.place("dirt", home.up(i))? }
+    bot.wait(10)?
+    bot.clean_up()?
+}

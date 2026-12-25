@@ -67,7 +67,10 @@ def run(command, gigabytes=0, **more):
         room = shlex.split(setting("SINEW_ROOM"))
         command = [*room, str(gigabytes), *command] if room else command
         env["SINEW_HAS_ROOM"] = "yes"
-    return subprocess.run([str(part) for part in command], env=env, cwd=more.pop("cwd", ROOT), text=True, **more)
+    try:
+        return subprocess.run([str(part) for part in command], env=env, cwd=more.pop("cwd", ROOT), text=True, **more)
+    except FileNotFoundError as gone:
+        stop(f"there is no {gone.filename}. Put it on your PATH or write its place into local.env, see local.env.example.")
 
 
 def packages():
@@ -107,6 +110,13 @@ def stage(names, folder, edits=()):
     for file, old, new in edits:
         change(folder / file, old, new)
     return folder
+
+
+def only(names):
+    """Two mods do not know of each other, so two scripts in two mods would both move the player."""
+    if len(names) > 1:
+        stop("one pack holds one mod. To have several scripts in the game, give each its own line and key in hooks.blood, see the readme.")
+    return names
 
 
 def frame(folder, name):

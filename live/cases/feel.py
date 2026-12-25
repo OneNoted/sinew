@@ -136,7 +136,7 @@ def edits(g):
 def signs(g):
     """Somebody else's server asks for a second press, and the sign shows each state in its own colour."""
     g.flat()
-    g.tell("fill 0 151 3 0 152 3 oak_log")
+    g.tell("setblock 0 150 3 dirt", "fill 0 151 3 0 152 3 oak_log")
     time.sleep(1)
     g.me.press("K")
     time.sleep(1)

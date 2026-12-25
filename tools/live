@@ -101,7 +101,7 @@ def main():
     chosen = [rig.CASES[name] for name in said.case] or [one for one in rig.CASES.values() if not one.named]
     runs = []
     for one in chosen:
-        stage([one.script, "eyes"], WORK / "stage" / f"live-{one.script}")
+        stage([one.script, "eyes"], WORK / "stage" / f"live-{one.script}", [("sinew/guard.blood", "WATCHED: bool = false", "WATCHED: bool = true")])
         places = [tuple(said.at)] if said.at else one.places if said.places else one.places[:1]
         for single in (False, True):
             if (single and (not one.single or said.server)) or (not single and (not one.server or said.single)):

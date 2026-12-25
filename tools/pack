@@ -3,12 +3,12 @@ import argparse
 import sys
 
 sys.dont_write_bytecode = True
-from common import ROOT, WORK, fuse, stage
+from common import WORK, fuse, only, stage
 
-ask = argparse.ArgumentParser(description="Packs Sinew and one or more mods into one file for Marrow.")
-ask.add_argument("mod", nargs="+")
+ask = argparse.ArgumentParser(description="Packs Sinew and your mod into one file for Marrow.")
+ask.add_argument("mod", nargs="+", help="a mod, or one script of the cookbook such as cookbook.echo")
 ask.add_argument("-o", "--out")
 said = ask.parse_args()
-name = "-".join(said.mod)
-out = fuse(stage(said.mod, WORK / "stage" / name), said.out or WORK / f"{name}.clot")
+name = only(said.mod)[0]
+out = fuse(stage([name], WORK / "stage" / name), said.out or WORK / f"{name}.clot")
 print(out)
