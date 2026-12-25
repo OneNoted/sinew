@@ -237,12 +237,20 @@ fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
             if far > 30 && stuff_at(mut bot, c) is .Leaves { bot.kit.hands.under = .Some(c); bot.kit.hands.stand = .None; bot.kit.hands.path = .None; return .More { why: "an item lies on leaves" } }
         }
         if bot.kit.hands.path is .None && !rests && bot.kit.hands.spent < 40 { return .More { why: "waiting for the item to fall" } }
-        if bot.kit.hands.path is .None { return bot.lose(d, "there is no way to it") }
+        if bot.kit.hands.path is .None {
+            let c = pos_of(d.pos)
+            for side in sides(c) { if stuff_at(mut bot, side) is .Leaves && through_leaves(mut bot, c) { return .More { why: "cutting the leaves around an item" } } }
+            return bot.lose(d, "there is no way to it")
+        }
     }
     let .Some(to) = bot.kit.hands.path else { return .More { why: "landing" } }
     match go(mut bot, .On { to }) {
         .Failed { why, .. } => bot.lose(d, why),
-        .Done { .. } => { nudge(mut bot, d.pos); .More { why: "picking up" } },
+        .Done { .. } => {
+            nudge(mut bot, d.pos)
+            bot.kit.hands.wrong += 1
+            if bot.kit.hands.wrong > 30 && room_for(d.item) { bot.lose(d, "I do not get it") } else { .More { why: "picking up" } }
+        },
         .More { .. } => .More { why: "going to an item" },
     }
 }

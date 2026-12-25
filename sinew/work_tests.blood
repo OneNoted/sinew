@@ -107,6 +107,16 @@ test "he gets out of the crown of the tree he just felled" {
     }
 }
 
+test "an item in a bush is picked up" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build(LEAF, at(3, 64, -1), at(5, 66, 1))
+    stage.put("air", at(4, 64, 0))
+    stage.lay("oak_log", at(4, 64, 0))
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 400) { bot => try bot.pick_up(at(4, 64, 0)) } == "test: done" }
+    assert stage.carries("oak_log") == 1
+}
+
 test "an item in a hole is picked up without a pause" {
     let stage = Stage.flat()
     defer stage.close()
