@@ -128,6 +128,14 @@ If a program is not on your `PATH`, copy `local.env.example` to `local.env` and 
 
 He walks, sprints, jumps on long straights, climbs one block and drops up to three. He leaps over gaps of three blocks, and of four when he lands lower. Before each leap he plays it through with the same motion as the game, so he lands where he wants to. He opens doors and fence gates on his way. He swims through lakes with a level view and comes up for air. When only leaves are in his way he cuts through them. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature. Logs that touch something built, stand on rock or have rock beside them and no leaves around belong to a house and stay where they are. A tree he started is finished, so hardly anything hangs in the air. For a tall one he goes up on his own blocks and takes them back. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
 
+## How he finds his way
+
+He moves with the same arithmetic as the game. So he can play a run-up, a leap or a fall through before he does it, about six million game ticks in a second, and he only presses keys that end well. Twenty-five leaps in the empty air take him eighteen seconds, and `tools/live parkour` shows it in the real game.
+
+The way itself comes from a search over what the game has loaded, about a hundred blocks around him. It needs less than half a microsecond for each place it looks at: a way of a hundred blocks over wooded hills takes one millisecond, and one through a maze takes three. The search gets about 0.8 milliseconds of a tick and goes on in the next one, so the game does not stutter. In the real game a normal tick of Sinew takes about a tenth of a millisecond.
+
+These are numbers of one desktop computer. `blood bench sinew` measures them on yours.
+
 ## What does not work yet
 
 - He climbs no ladders and vines and does not press buttons for iron doors. When only that leads to a place he says that there is no way. Doors that he opened stay open.
