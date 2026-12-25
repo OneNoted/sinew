@@ -180,9 +180,10 @@ fn Bot.drive<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -
     }
 }
 
-/// The same for a step that has to get on with something. When nothing has moved for this many ticks it ends, because waiting longer would not help.
+/// Ticks without a key, a turn or a move after which a step that has to get on with something ends.
 const LISTLESS: u32 = 440
 
+/// The same as `drive` for a step that never waits for long. When nothing happens any more it ends, because waiting longer would not help.
 @inline
 fn Bot.work<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -> Step<T>) -> T fails { Stop } {
     bot.drive<T>(name, limit) { bot =>
