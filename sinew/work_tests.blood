@@ -212,7 +212,8 @@ test "store fills the nearest box first and then the next one" {
         assert stage.carries("oak_log") == 5
         stage.fill(at(-4, 64, 3), "stone", 30 * 64)
         stage.give(0, "dirt", 7)
-        assert plays(mut stage, 800) { bot => try bot.store("dirt") } == "test: gave up, no room for 7 dirt in any chest around"
+        assert plays(mut stage, 800) { bot => try bot.store("dirt") } == "test: gave up, no room for 7 dirt in the chests around"
+        assert plays(mut stage, 800) { bot => try bot.store("dirt", at: .Some(at(3, 64, 0))) } == "test: gave up, no room for 7 dirt in the box at 3 64 0"
     }
 }
 

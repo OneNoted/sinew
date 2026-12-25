@@ -42,7 +42,7 @@ pub fn Bot.store(mut bot: Bot, item: str, o: Store = Store {}) needs { Body } fa
     let _ = bot.part<bool>("store $item") { bot =>
         if bot.count(item)? <= o.keep { return true }
         let left = bot.at_boxes("put $item", o.at) { bot, box => shift(mut bot, box, item, o.keep, true) }?
-        if left > 0 { fail .Trouble { kind: .Full, why: "no room for $left $item in any chest around" } }
+        if left > 0 { fail .Trouble { kind: .Full, why: "no room for $left $item in ${which(o.at)}" } }
         true
     }?
 }
@@ -52,10 +52,12 @@ pub fn Bot.take(mut bot: Bot, item: str, count: u32, o: From = From {}) needs { 
     let _ = bot.part<bool>("take $count $item") { bot =>
         if bot.count(item)? >= count { return true }
         let left = bot.at_boxes("take $item", o.at) { bot, box => shift(mut bot, box, item, count, false) }?
-        if left > 0 { fail .Trouble { kind: .Missing, why: "$left $item are missing, there are no more in the chests around" } }
+        if left > 0 { fail .Trouble { kind: .Missing, why: "$left $item are missing, there are no more in ${which(o.at)}" } }
         true
     }?
 }
+
+priv fn which(only: Option<Pos>) -> str { if only is .Some(p) { "the box at ${p.text()}" } else { "the chests around" } }
 
 /// Goes from container to container until `work` has nothing left to do. Answers how much is left.
 @inline
