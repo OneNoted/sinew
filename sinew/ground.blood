@@ -188,12 +188,6 @@ fn Ground.slot(g: Ground, c: Pos) -> Option<u64> {
     .Some(place(c))
 }
 
-fn Ground.cell_of(g: Ground, slot: u64) -> Pos {
-    let i = slot.to_i32()
-    let (x, y, z) = (i % WIDE, i / (WIDE * WIDE), i / WIDE % WIDE)
-    Pos { x: g.lo.x + wrap(x - g.lo.x, WIDE), y: g.lo.y + wrap(y - g.lo.y, TALL), z: g.lo.z + wrap(z - g.lo.z, WIDE) }
-}
-
 fn Ground.room(g: Ground, c: Pos) -> Room { if g.slot(c) is .Some(i) { g.rooms[i] } else { .Unknown } }
 
 fn Ground.forget(mut g: Ground, low: Pos) {
