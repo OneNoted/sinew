@@ -131,7 +131,7 @@ priv fn leap_to(g: Ground, from: Pos, foot: Foot, side: (i32, i32), leap: (i32, 
         let next = g.atlas.foot(to)
         if next.how is .No { if g.atlas.kind(to) != FREE { return .None }; continue }
         if !(next.how is .Dry) || foot.high - next.high > 34 || g.atlas.kind(to.down()) == FIELD { return .None }
-        return .Some((to, 17.0 + std.f64.hypot(dx.to_f64(), dz.to_f64()) + 1.5 * (from.y - to.y).to_f64()))
+        return .Some((to, 15.0 + std.f64.hypot(dx.to_f64(), dz.to_f64()) * 0.5 + 1.5 * (from.y - to.y).to_f64()))
     }
     .None
 }
