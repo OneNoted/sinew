@@ -42,6 +42,16 @@ struct Legs {
     ran: u64 = 0
     /// It found no way once and looked again.
     doubt: bool = false
+    /// The last place of the route the body can walk to: its end, or the brink of the next gap.
+    end: u64 = 1
+    /// Where the last leap landed.
+    over: u64 = 0
+    /// Works out the next leap, also while the body is still in the air of the one before.
+    leaper: Leaper = Leaper {}
+    /// The leap the body is in, and how it lands.
+    beats: Vec<Beat> = []
+    beat: u64 = 0
+    lands: Moving = Moving {}
 }
 
 /// Ticks without progress before the walk tries another way.
@@ -160,6 +170,8 @@ priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } 
     bot.kit.legs.aim = 1
     bot.kit.legs.best = 1.0e9
     bot.kit.legs.measure()
+    bot.kit.legs.beats.clear()
+    bot.kit.legs.over = 0
     bot.kit.legs.since = bot.run.ticks
     take_over(mut bot, found, goal)
     .More { why: "found a way" }
@@ -233,7 +245,7 @@ priv fn Legs.left(l: Legs, p: marrow.Vec3d) -> f64 {
 /// How far along the route a point is, and how far beside it.
 priv fn Legs.along(l: Legs, p: marrow.Vec3d) -> (f64, f64) {
     let (at, off, best): (f64, f64, f64) = (l.next.to_f64(), 1.0e9, 1.0e9)
-    for i in std.num.max(l.next, 3) - 2..std.num.min(l.next + 9, l.route.len()) {
+    for i in std.num.max(l.next, 3) - 2..std.num.min(l.next + 9, l.end + 1) {
         let (a, b) = (l.route[i - 1], l.route[i])
         let (dx, dz) = ((b.x - a.x).to_f64(), (b.z - a.z).to_f64())
         let (px, pz) = (p.x - a.x.to_f64() - 0.5, p.z - a.z.to_f64() - 0.5)
@@ -315,7 +327,7 @@ priv struct Trial { left: f64 = 1.0e9, off: f64 = 0.0, fall: f64 = 0.0, hurt: bo
 /// and over a hole it does not turn to a place that is only open from below. When a wall holds it back it goes to the very middle first.
 priv fn Legs.onward(l: Legs, g: Ground, to: u64, b: Moving) -> u64 {
     let (i, close): (u64, f64) = (to, if b.bumped { 0.25 } else { 0.9 })
-    while i + 1 < l.route.len() && flat(b.pos, l.route[i].middle()) < close {
+    while i < l.end && flat(b.pos, l.route[i].middle()) < close {
         if l.route[i + 1].y.to_f64() > b.pos.y + 0.1 && !(b.grounded && std.f64.abs(b.pos.y - l.route[i].y.to_f64()) < 0.6) { break }
         if b.pos.y > l.route[i].y.to_f64() + 0.6 && !passes(g, Pos { y: std.f64.floor(b.pos.y + 0.01).to_i32(), ..l.route[i + 1] }) { break }
         i += 1
@@ -328,7 +340,7 @@ priv fn Legs.onward(l: Legs, g: Ground, to: u64, b: Moving) -> u64 {
 /// beside the way as the keys make up for. In water and for a jump past a corner it leads the body.
 priv fn Legs.steer(l: Legs, yaw: f64, was: f64, aside: i32, from: marrow.Vec3d, to: u64, wet: bool) -> f64 {
     let (i, spot) = (to, l.route[to].middle())
-    while !wet && l.plain && i + 1 < l.route.len() && flat(from, l.route[i].middle()) < OUTLOOK { i += 1 }
+    while !wet && l.plain && i < l.end && flat(from, l.route[i].middle()) < OUTLOOK { i += 1 }
     let d = off_course(yaw, from, spot)
     if i > to { d = turn_between(45.0 * eighths(turn_between(off_course(yaw, from, l.route[i].middle()), d), aside).to_f32(), d) }
     if flat(from, spot) < 0.3 || std.f32.abs(d) < 1.5 { d = 0.0 }
@@ -339,7 +351,7 @@ priv fn Legs.steer(l: Legs, yaw: f64, was: f64, aside: i32, from: marrow.Vec3d, 
 /// With `lets_go` nothing is pressed any more once the feet have left the ground.
 priv fn try_out(mut bot: Bot, keys: u32, first: u32 = 0, lets_go: bool = false) -> Trial {
     let (b, yaw, turn) = (bot.kit.body, bot.tick.now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64())
-    let last = bot.kit.legs.route.len() - 1
+    let last = bot.kit.legs.end
     let (out, to, aside) = (Trial {}, bot.kit.legs.aim, bot.kit.gaze.aside)
     for i in 0..FORESIGHT + 14 {
         if i >= FORESIGHT && (b.grounded || bot.kit.ground.room(pos_of(b.pos)) is .Water) { break }
@@ -371,7 +383,7 @@ priv fn try_out(mut bot: Bot, keys: u32, first: u32 = 0, lets_go: bool = false) 
 /// The lowest place on the next part of the route.
 priv fn Legs.lowest(l: Legs) -> f64 {
     let low = l.route[l.next].y
-    for i in l.next - 1..std.num.min(l.next + 10, l.route.len()) { low = std.num.min(low, l.route[i].y) }
+    for i in l.next - 1..std.num.min(l.next + 10, l.end + 1) { low = std.num.min(low, l.route[i].y) }
     low.to_f64()
 }
 
@@ -396,7 +408,11 @@ priv fn Trial.fine(t: Trial, most: f64) -> bool { !t.hurt && !t.sinks && t.fall 
 
 priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } {
     let now = bot.tick.now
-    let last = bot.kit.legs.route.len() - 1
+    if leaps(mut bot) { return .More { why: "leaping to ${goal.text()}, ${bot.kit.legs.route.len() - 1 - bot.kit.legs.next} left" } }
+    if bot.kit.legs.route.is_empty() { return .More { why: "tries another way" } }
+    let last = bot.kit.legs.end
+    if last < bot.kit.legs.next { nudge(mut bot, bot.kit.legs.route[last].middle()); return .More { why: "lining up for a leap" } }
+    let ends = last == bot.kit.legs.route.len() - 1
     let (far, off) = bot.kit.legs.along(now.feet)
     let next = std.num.clamp(far.to_u64() + 1, 1, last)
     bot.kit.legs.next = next
@@ -404,7 +420,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     bot.kit.legs.plain = sure && bot.kit.legs.still < 3
     let left = bot.kit.legs.left(now.feet)
     if left < bot.kit.legs.best - 1.0 { bot.kit.legs.best = left; bot.kit.legs.since = bot.run.ticks }
-    let there = here == bot.kit.legs.route[last] || bot.kit.legs.partial && flat(now.feet, bot.kit.legs.route[last].middle()) < 1.0
+    let there = ends && (here == bot.kit.legs.route[last] || bot.kit.legs.partial && flat(now.feet, bot.kit.legs.route[last].middle()) < 1.0)
     if settled(bot) && (there || off > 2.5 && !sure) {
         bot.kit.legs.route.clear()
         bot.kit.plan.state = .Idle
