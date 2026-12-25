@@ -537,3 +537,22 @@ test "clean_up also takes back what was placed before a reload or by the script 
         }
     }
 }
+
+fn picks(mut bot: Bot) needs { Body } fails { Stop } { bot.pick_up(at(3, 64, 3))? }
+
+test "he does not walk to the end of the world for an item on the roof of a wood" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-64, 63, -64), at(63, 63, 63))
+    stage.build("oak_leaves", at(-22, 71, -22), at(22, 71, 22))
+    stage.lay("oak_log", at(3, 72, 3))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        for _ in 0..300 {
+            stage.run(1) { => play("picks", key: 'T') { bot => try picks(mut bot) } }
+            assert flat(stage.body.pos, marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 }) < 8.0
+            if last(stage) == "picks: done" { break }
+        }
+    }
+    assert last(stage) == "picks: done"
+}

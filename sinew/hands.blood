@@ -227,7 +227,8 @@ fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
     if bot.kit.hands.under is .Some(leaf) {
         if stuff_at(mut bot, leaf) is .Leaves {
             let step = come_close(mut bot, leaf) ?? .Done { value: true }
-            let lost = step is .Failed { .. } || step is .Done { .. } && strike(mut bot).is_some()
+            let strays = bot.kit.legs.ran == bot.run.ticks && bot.kit.legs.partial
+            let lost = strays || step is .Failed { .. } || step is .Done { .. } && strike(mut bot).is_some()
             return if lost { bot.lose(d, "it lies on leaves out of reach") } else { .More { why: "cutting the leaves under an item" } }
         }
         bot.kit.hands.under = .None
