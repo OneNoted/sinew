@@ -3,6 +3,7 @@ import subprocess
 import time
 
 import common
+from cases.walks import blocks_in_the_air
 from rig import case, held
 
 BLUR = "scale=1280:720:flags=lanczos,gblur=sigma=14,eq=brightness=-0.22:saturation=0.8"
@@ -83,3 +84,16 @@ def film(g):
     g.check("the logs are in the chest", logs.get("oak_log", 0) >= 16, logs)
     source = (common.ROOT / "lumberjack/lib.blood").read_text().splitlines()
     finish(g.folder / "film.mp4", g.folder / "lumberjack.mp4", source[source.index("") + 1:], camera.captions)
+
+
+@case("live.parkour", single=False, wide=True, named=True)
+def parkour_film(g):
+    """A film of the parkour with sixty pictures a second. It only plays when it is named."""
+    blocks_in_the_air(g)
+    time.sleep(12)
+    with g.film("film", rate=1.5):
+        nap(g, 0.5)
+        g.play()
+        said = g.finish(60 * g.me.slower)
+        nap(g, 1)
+    g.check("the script says it is done", said == "Parkour: done", said)

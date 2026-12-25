@@ -142,17 +142,25 @@ LEAPS = [
 ]
 
 
-@case("live.parkour")
-def parkour(g):
-    """Twenty-five single blocks in the empty air, one leap from each to the next, without a fall and without a stop."""
+COLOURS = ("red", "orange", "yellow", "lime", "light_blue", "blue", "purple", "magenta")
+
+
+def blocks_in_the_air(g):
+    """Puts the player on the first block of the course and answers where one stands on the last."""
     g.calm()
     g.hover(g.me, 0.5, LANE + 30, 0.5)
     x, y, z = 0, LANE, 0
-    g.tell(f"setblock {x} {y - 1} {z} stone")
-    for dx, dy, dz in LEAPS:
+    for i, (dx, dy, dz) in enumerate([(0, 0, 0), *LEAPS]):
         x, y, z = x + dx, y + dy, z + dz
-        g.tell(f"setblock {x} {y - 1} {z} stone")
+        g.tell(f"setblock {x} {y - 1} {z} {COLOURS[i % len(COLOURS)]}_concrete")
     g.land(g.me, f"tp Dev 0.5 {LANE} 0.5 -90 0")
+    return x + 0.5, y, z + 0.5
+
+
+@case("live.parkour")
+def parkour(g):
+    """Twenty-five single blocks in the empty air, one leap from each to the next, without a fall and without a stop."""
+    end = blocks_in_the_air(g)
     g.play()
     time.sleep(3)
     g.picture("in the air")
@@ -162,7 +170,7 @@ def parkour(g):
     g.note("ticks", way[-1].n - way[0].n)
     g.note("ticks without a move", still)
     g.check("the script says it is done", said == "Parkour: done", said)
-    g.check("it stands on the last block", math.dist(way[-1][1:4], (x + 0.5, y, z + 0.5)) < 0.7, way[-1][1:4])
+    g.check("it stands on the last block", math.dist(way[-1][1:4], end) < 0.7, way[-1][1:4])
     g.check("nothing hurt it", min(t.health for t in way) >= 20)
     off, late = misses(g)
     g.note("turns that came a tick late", late)
