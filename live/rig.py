@@ -162,7 +162,11 @@ class Client:
         ]
         self.process = start(command, self.game, self.log)
         joined = f"{name} joined the game"
-        until(lambda: joined in (server or self).text() or self.process.poll() is not None, 240, f"{name} joining")
+        try:
+            until(lambda: joined in (server or self).text() or self.process.poll() is not None, 240, f"{name} joining")
+        except Broken:
+            end_of(self.process, 0)
+            raise
         if self.process.poll() is not None:
             raise Broken(f"the game of {name} ended while it started, see {self.log}")
         self.reader = threading.Thread(target=self.follow, daemon=True)
