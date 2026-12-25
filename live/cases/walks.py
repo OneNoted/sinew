@@ -134,3 +134,36 @@ def trek(g):
     off, late = misses(g)
     g.note("off", off)
     g.note("turns that came a tick late", late)
+
+
+LEAPS = [
+    (3, 0, 0), (3, 0, 1), (4, 0, 0), (2, 1, 1), (3, -1, -2), (1, 0, 4), (0, 1, 3), (-2, 0, 3), (-3, 1, 0), (-4, 0, 0), (-3, 0, -1), (-4, -1, 2), (0, -2, 5),
+    (0, 0, 4), (3, 1, 1), (2, 1, 2), (4, -1, 0), (4, 0, -1), (5, -2, 0), (3, 0, 2), (0, 1, 4), (0, 1, 4), (2, 0, 3), (4, 1, 0), (3, 0, 2),
+]
+
+
+@case("live.parkour")
+def parkour(g):
+    """Twenty-five single blocks in the empty air, one leap from each to the next, without a fall and without a stop."""
+    g.calm()
+    g.hover(g.me, 0.5, LANE + 30, 0.5)
+    x, y, z = 0, LANE, 0
+    g.tell(f"setblock {x} {y - 1} {z} stone")
+    for dx, dy, dz in LEAPS:
+        x, y, z = x + dx, y + dy, z + dz
+        g.tell(f"setblock {x} {y - 1} {z} stone")
+    g.land(g.me, f"tp Dev 0.5 {LANE} 0.5 -90 0")
+    g.play()
+    time.sleep(3)
+    g.picture("in the air")
+    said = g.finish(60)
+    way = [t for t in g.me.ticks() if t.n >= g.first]
+    still = sum(math.hypot(b.x - a.x, b.z - a.z) < 0.02 for a, b in zip(way, way[1:]))
+    g.note("ticks", way[-1].n - way[0].n)
+    g.note("ticks without a move", still)
+    g.check("the script says it is done", said == "Parkour: done", said)
+    g.check("it stands on the last block", math.dist(way[-1][1:4], (x + 0.5, y, z + 0.5)) < 0.7, way[-1][1:4])
+    g.check("nothing hurt it", min(t.health for t in way) >= 20)
+    off, late = misses(g)
+    g.note("turns that came a tick late", late)
+    g.check("the look-ahead fits the game", not off, off[:5])

@@ -127,7 +127,7 @@ fn Stage.state(mut g: Stage, name: str) -> u32 {
     for (fluid, flag) in [("water", marrow.BLOCK_FLUID_WATER), ("lava", marrow.BLOCK_FLUID_LAVA)] {
         if plain == fluid { marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, flag, 100.0, []); return id }
     }
-    let bare = planted(plain) && !name.contains("layers=") || plain.contains("torch") || plain.contains("door") && name.contains("open=true")
+    let bare = planted(plain) && !name.contains("layers=") || plain.contains("torch") || (plain.contains("door") || plain.ends_with("_gate")) && name.contains("open=true")
     let top: f32 = if name.ends_with("_slab") { 0.5 } else if name == "soul_sand" { 0.875 } else if name == "snow[layers=4]" { 0.375 } else { 1.0 }
     let flags: u32 = (if drops_down(plain) { marrow.BLOCK_FALLS } else { 0 }) | (if plain.contains("obsidian") || plain.ends_with("_ore") { marrow.BLOCK_NEEDS_TOOL } else { 0 }) | (if plain == "short_grass" { marrow.BLOCK_REPLACEABLE } else { 0 })
     let boxes: Vec<f32> = if bare { [] } else { [0.0, 0.0, 0.0, 1.0, top, 1.0] }

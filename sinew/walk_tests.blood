@@ -343,3 +343,31 @@ test "the body can do every leap of the planner from a single block" {
     } } }
     assert std.text.join(bad, ", ") == ""
 }
+
+/// A wall across the whole stage with one opening of a block in it, two blocks high.
+priv fn wall_with(mut stage: Stage, door: str) {
+    stage.build("stone", at(5, 64, -24), at(5, 66, 24))
+    stage.put("$door[facing=west,half=lower,open=false]", at(5, 64, 2))
+    if door.ends_with("_door") { stage.put("$door[facing=west,half=upper,open=false]", at(5, 65, 2)) } else { stage.put("air", at(5, 65, 2)) }
+}
+
+test "he opens the door on his way and walks through" {
+    for door in ["oak_door", "oak_fence_gate"] {
+        let stage = Stage.flat()
+        defer stage.close()
+        wall_with(mut stage, door)
+        let trip = travel(mut stage, .On { to: at(10, 64, 0) })
+        assert "$door: ${trip.said}" == "$door: test: done"
+        assert trip.ticks < 110
+    }
+}
+
+test "an iron door is a wall" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(4, 64, -2), at(8, 66, 2))
+    stage.build("air", at(5, 64, -1), at(7, 66, 1))
+    stage.put("iron_door[facing=west,half=lower,open=false]", at(4, 64, 0))
+    stage.put("iron_door[facing=west,half=upper,open=false]", at(4, 65, 0))
+    assert travel(mut stage, .On { to: at(6, 64, 0) }).said == "test: gave up, nothing leads to 6 64 0, it is closed off"
+}

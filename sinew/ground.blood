@@ -107,6 +107,9 @@ fn Shapes.learn(mut k: Shapes, state: u32) needs { Body } {
 priv fn code_of(k: Shape, name: str, raw: str) -> u8 {
     let high = (std.f32.round(k.top * 16.0).to_u32() << 3).to_u8()
     if name == "farmland" { return high | FIELD }
+    if name.ends_with("_door") && name != "iron_door" || name.ends_with("_fence_gate") && k.boxes > 0 {
+        return GATE | (if raw.contains("facing=north") || raw.contains("facing=south") { ALONG_Z } else { 0 }) | (if raw.contains("open=false") { SHUT } else { 0 })
+    }
     match k.room {
         .Open => FREE,
         .Water => if raw.starts_with("minecraft:water[") && !raw.contains("level=0]") { STREAM } else { POOL },

@@ -42,6 +42,9 @@ struct Legs {
     ran: u64 = 0
     /// It found no way once and looked again.
     doubt: bool = false
+    /// The tick in which it used a door the last time, and how often it did without an answer.
+    knocked: u64 = 0
+    knocks: u32 = 0
     /// The last place of the route the body can walk to: its end, or the brink of the next gap.
     end: u64 = 1
     /// Where the last leap landed.
@@ -275,7 +278,7 @@ priv fn straight(g: Ground, from: marrow.Vec3d, to: Pos, wet: bool, field: bool)
         for (ox, oz) in [(0.3f64, 0.3f64), (0.3, -0.3), (-0.3, 0.3), (-0.3, -0.3)] {
             let c = cell(x + ox, (high.to_f64() + 1.0) / 16.0, z + oz)
             let foot = level_near(g, c, high)
-            if foot.how is .No || foot.how is .Wet && !wet || !field && g.atlas.kind(c.down()) == FIELD { return false }
+            if foot.how is .No || foot.gate != 0 || foot.how is .Wet && !wet || !field && g.atlas.kind(c.down()) == FIELD { return false }
             swims = swims || foot.how is .Wet
             most = std.num.max(most, foot.high)
         }
@@ -449,6 +452,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
         bot.kit.legs.careful = until
         return .More { why: "tries another way" }
     }
+    if opens_door(mut bot, next, last) { return .More { why: "opening a door" } }
     let near = bot.kit.legs.onward(bot.kit.ground, bot.kit.legs.aim, bot.kit.body)
     let spot = bot.kit.legs.route[near].middle()
     if is_beside(bot, last) {

@@ -1,0 +1,31 @@
+namespace sinew
+
+/// How near the body goes to a shut door before it opens it.
+const KNOCKS: f64 = 2.2
+/// Ticks until it tries the same door again, and how often it does.
+const ANSWER: u64 = 12
+const PATIENT: u32 = 4
+
+/// Opens the next door or fence gate on the way. True while that needs the body. One that stays shut is blamed, then the way leads around it.
+priv fn opens_door(mut bot: Bot, next: u64, last: u64) -> bool needs { Body } {
+    let feet = bot.tick.now.feet
+    for i in next..std.num.min(next + 3, last + 1) {
+        let c = bot.kit.legs.route[i]
+        if bot.kit.ground.atlas.foot(c).gate & SHUT == 0 { continue }
+        if flat(feet, c.middle()) > KNOCKS || !bot.tick.now.on_ground { return false }
+        if bot.kit.legs.knocks >= PATIENT { return false }
+        let eye = eye_of(feet)
+        let handle = if bot.kit.ground.atlas.code(c.up()) & GATE == GATE { c.up() } else { c }
+        let aim = aim_at(mut bot, eye, handle, 0) ?? return false
+        bot.tick.look(aim.point)
+        bot.kit.legs.since = bot.run.ticks
+        bot.kit.legs.still = 0
+        if bot.tick.now.target != .Some(aim.to) || !calm(bot) || bot.run.ticks < bot.kit.legs.knocked + ANSWER { return true }
+        bot.tick.tap(marrow.ACTION_USE)
+        bot.kit.legs.knocked = bot.run.ticks
+        bot.kit.legs.knocks += 1
+        return true
+    }
+    bot.kit.legs.knocks = 0
+    false
+}

@@ -71,6 +71,8 @@ const DIVE: f64 = 6.0
 const LATE: f64 = 6.0
 const LEAPING: u32 = 0x8000_0000
 const LEAVE: f64 = 5.0
+/// Ticks to stop at a door, open it and walk on.
+const KNOCK: f64 = 14.0
 /// Nobody walks over a field when a way around it is shorter than this for each cell.
 const TRAMPLE: f64 = 20.0
 
@@ -165,6 +167,7 @@ priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(P
     let beside = !slant || passes(g, from.plus(dx, 0, 0)) && passes(g, from.plus(0, 0, dz))
     if !beside && !wet && around_corner(g, from, foot, dx, dz) is .Some(way) { return .Some(way) }
     let level = g.atlas.foot(to)
+    if foot.gate | level.gate != 0 && (slant || !foot.lets(dx, dz) || !level.lets(dx, dz)) { return .None }
     if !(level.how is .No) {
         if !beside { return .None }
         let rise = level.low - foot.high
@@ -173,6 +176,7 @@ priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(P
         return .None
     }
     let above = g.atlas.foot(to.up())
+    if above.gate != 0 { return .None }
     if !(above.how is .No) {
         let rise = above.low - foot.high
         if rise > (if wet { 4 } else { 20 }) || g.atlas.kind(from.up(2)) != FREE { return .None }
@@ -210,7 +214,7 @@ priv fn cost_of(g: Ground, foot: Foot, to: Pos, next: Foot, far: f64) -> f64 {
         return (if deep { SWIM } else { WADE }) * far + stream + (if foot.how is .Wet || !deep { 0.0 } else { DIVE })
     }
     let field = if g.atlas.kind(to.down()) == FIELD { TRAMPLE } else { 0.0 }
-    SPRINT * far + field + (if foot.how is .Wet { LEAVE } else { 0.0 })
+    SPRINT * far + field + (if next.gate & SHUT != 0 { KNOCK } else if next.gate != 0 { 1.0 } else { 0.0 }) + (if foot.how is .Wet { LEAVE } else { 0.0 })
 }
 
 priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32, grudges: [Grudge]) {
