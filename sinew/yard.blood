@@ -71,7 +71,7 @@ fn Stage.use_at(mut g: Stage, on: Pos, face: u8, feet: marrow.Vec3d, sneaks: boo
     let state = marrow.WorldRead.get_block(0, on.x, on.y, on.z)
     let name = g.names[state.to_u64() - 1].clone()
     if !sneaks {
-        for i in 0..g.crates.len() { if g.crates[i].at == on { if !g.solid(on.up()) { g.open = .Some(i); open_box(g.sim, i.to_i32() + 1) }; return } }
+        for i in 0..g.crates.len() { if g.crates[i].at == on { if !g.solid(on.up()) || g.block(on.up()).ends_with("_leaves") { g.open = .Some(i); open_box(g.sim, i.to_i32() + 1) }; return } }
         let turned = if name.contains("open=false") { name.replace("open=false", "open=true") } else { name.replace("open=true", "open=false") }
         if turned != name && !name.starts_with("iron") { marrow.WorldWrite.set_block(0, on.x, on.y, on.z, g.state(turned)); return }
     }

@@ -131,7 +131,7 @@ pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
 
 priv fn why_shut(mut bot: Bot, to: Pos, name: str) -> str needs { Body } {
     if name.ends_with("chest") {
-        for half in [to, other_half(bot, to) ?? to] { if bot.kit.ground.room(half.up()) is .Floor { return "$name at ${to.text()} does not open, ${block_name(bot, half.up())} is on top" } }
+        for half in [to, other_half(bot, to) ?? to] { if bot.kit.ground.room(half.up()) is .Floor && !(stuff_at(mut bot, half.up()) is .Leaves) { return "$name at ${to.text()} does not open, ${block_name(bot, half.up())} is on top" } }
     }
     "$name at ${to.text()} does not open"
 }

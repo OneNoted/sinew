@@ -110,8 +110,7 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
         if bot.kit.hands.before != std.u32.MAX { write_down(mut bot, to, hash_of(item), false) }
         return .Done { value: true }
     }
-    if bot.kit.hands.gone > 0 && came_back(mut bot, to) { return .Failed { kind: .Refused, why: "the server took $item at ${to.text()} away again" } }
-    if bot.run.ticks < bot.kit.hands.hold { return .More { why: "waiting for the server" } }
+    if bot.kit.hands.gone > 0 { return .Failed { kind: .Refused, why: "the server took $item at ${to.text()} away again" } }
     if not_yet(mut bot) is .Some(why) { return .More { why } }
     if !is_empty(mut bot, state) && facts_of(state).flags & marrow.BLOCK_REPLACEABLE == 0 { return .Failed { kind: .Blocked, why: "$name is in the way at ${to.text()}" } }
     let .Some(slot) = slot_with(hash_of(item)) else { return .Failed { kind: .Missing, why: "no $item in the bag" } }
@@ -120,6 +119,8 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
     if touches_me(bot, to) { return step_away(mut bot, to) }
     if in_hand(mut bot, slot) is .Some(why) { return .More { why } }
     let eye = eye_of(bot.tick.now.feet)
+    if bot.kit.hands.avoid.len() > 5 { return .Failed { kind: .Blocked, why: "something is in front of ${to.text()}" } }
+    if bot.kit.hands.avoid.contains(stands(bot)) { return go_beside(mut bot, to) }
     let .Some(face) = face_for(mut bot, eye, to) else { return go_beside(mut bot, to) }
     bot.kit.hands.before = state
     bot.tick.look(marrow.Vec3d { y: face.point.y + (if face.sneak { EYE - 1.27 } else { 0.0 }), ..face.point })
