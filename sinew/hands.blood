@@ -225,10 +225,13 @@ fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
             let up = d.pos.y - c.y.to_f64()
             if flat(c.middle(), d.pos) < 1.2 && up > -0.6 && up < 2.0 { bot.kit.hands.path = .Some(c); far = ticks; break }
         }
-        for (x, y, z) in [(0.0f64, 0.0f64, 0.0f64), (0.0, -0.1, 0.0), (0.13, -0.1, 0.13), (0.13, -0.1, -0.13), (-0.13, -0.1, 0.13), (-0.13, -0.1, -0.13)] {
+        let rests = false
+        for (x, y, z) in [(0.0f64, 0.0f64, 0.0f64), (0.0, -0.3, 0.0), (0.13, -0.3, 0.13), (0.13, -0.3, -0.13), (-0.13, -0.3, 0.13), (-0.13, -0.3, -0.13)] {
             let c = pos_of(marrow.Vec3d { x: d.pos.x + x, y: d.pos.y + y, z: d.pos.z + z })
+            rests = rests || !(stuff_at(mut bot, c) is .Free)
             if far > 30 && stuff_at(mut bot, c) is .Leaves { bot.kit.hands.under = .Some(c); bot.kit.hands.stand = .None; bot.kit.hands.path = .None; return .More { why: "an item lies on leaves" } }
         }
+        if bot.kit.hands.path is .None && !rests && bot.kit.hands.spent < 40 { return .More { why: "waiting for the item to fall" } }
         if bot.kit.hands.path is .None { return bot.lose(d, "there is no way to it") }
     }
     let .Some(to) = bot.kit.hands.path else { return .More { why: "landing" } }
