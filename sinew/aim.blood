@@ -1,0 +1,163 @@
+namespace sinew
+
+/// How far the hand reaches, a little less than the game allows.
+const ARM: f64 = 4.4
+/// Ticks to cut one soft block and turn to the next.
+const SOFT_TICKS: u32 = 11
+
+/// A point on a block that the crosshair can meet.
+@derive(Copy)
+struct Aim {
+    to: Pos
+    point: marrow.Vec3d
+    /// Plants and leaves in front of it, and the first of them.
+    soft: u32 = 0
+    first: Pos
+}
+
+priv fn eye_of(feet: marrow.Vec3d) -> marrow.Vec3d { marrow.Vec3d { y: feet.y + EYE, ..feet } }
+
+/// Follows a line from the eye to a point of `to`. Answers the soft blocks in front of it, or nothing when something hard is there.
+/// With `wood` logs count as free, because whoever cuts a tree takes them on the way.
+fn line(mut bot: Bot, eye: marrow.Vec3d, end: marrow.Vec3d, to: Pos, wood: bool) -> Option<(u32, Pos)> needs { Body } {
+    let from = [eye.x, eye.y, eye.z]
+    let way = [end.x - eye.x, end.y - eye.y, end.z - eye.z]
+    let (c, step): ([i32; 3], [i32; 3]) = ([0; 3], [0; 3])
+    let (next, gap): ([f64; 3], [f64; 3]) = ([9.0e9; 3], [9.0e9; 3])
+    for k in 0..3u64 {
+        c[k] = std.f64.floor(from[k]).to_i32()
+        if std.f64.abs(way[k]) < 1.0e-9 { continue }
+        let ahead = way[k] > 0.0
+        step[k] = if ahead { 1 } else { -1 }
+        gap[k] = 1.0 / std.f64.abs(way[k])
+        next[k] = ((if ahead { c[k] + 1 } else { c[k] }).to_f64() - from[k]) / way[k]
+    }
+    let (soft, first): (u32, Pos) = (0, to)
+    for _ in 0..20 {
+        let k: u64 = if next[0] < next[1] && next[0] < next[2] { 0 } else if next[1] < next[2] { 1 } else { 2 }
+        if next[k] > 1.001 { return .None }
+        c[k] += step[k]
+        next[k] += gap[k]
+        let cell = at(c[0], c[1], c[2])
+        if cell == to { return .Some((soft, first)) }
+        match stuff_at(mut bot, cell) {
+            .Free => {},
+            .Plant | .Leaves => { if soft == 0 { first = cell }; soft += 1 },
+            .Wood => if !wood { return .None },
+            _ => return .None,
+        }
+    }
+    .None
+}
+
+/// The first solid part of a block, as two corners from 0 to 1. A chest is a bit smaller than its cell, a door is thin.
+/// Torches and plants have no solid part, the crosshair meets them around their middle.
+priv fn body_of(mut bot: Bot, to: Pos) -> ([f64; 3], [f64; 3]) needs { Body } {
+    let (lo, hi): ([f64; 3], [f64; 3]) = ([0.0; 3], [1.0; 3])
+    let s = bot.kit.ground.state(to) ?? 0
+    let shape = bot.kit.ground.shapes.of(s)
+    if s == 0 { return (lo, hi) }
+    if shape.boxes == 0 {
+        let name = state_name(s)
+        let lean: f64 = if name.contains("wall") { 0.3 } else { 0.0 }
+        let (x, z): (f64, f64) = (if name.contains("facing=west") { lean } else if name.contains("facing=east") { - lean } else { 0.0 }, if name.contains("facing=north") { lean } else if name.contains("facing=south") { - lean } else { 0.0 })
+        return ([0.44 + x, 0.05 + lean, 0.44 + z], [0.56 + x, 0.3 + lean, 0.56 + z])
+    }
+    let at = shape.first_box.to_u64() * 6
+    for k in 0..3u64 { lo[k] = bot.kit.ground.shapes.boxes[at + k].to_f64(); hi[k] = std.num.min(bot.kit.ground.shapes.boxes[at + 3 + k].to_f64(), 1.0) }
+    (lo, hi)
+}
+
+const SPREAD: [(f64, f64); 9] = [(0.5, 0.5), (0.2, 0.5), (0.8, 0.5), (0.5, 0.2), (0.5, 0.8), (0.2, 0.2), (0.8, 0.8), (0.2, 0.8), (0.8, 0.2)]
+
+/// The point of a block that costs the least turning and cutting from here, or nothing when the hand cannot get at it.
+fn aim_at(mut bot: Bot, eye: marrow.Vec3d, to: Pos, most: u32) -> Option<Aim> needs { Body } {
+    if apart(eye, to.middle()) > ARM + 0.9 { return .None }
+    let (lo, hi) = body_of(mut bot, to)
+    let base = [to.x.to_f64(), to.y.to_f64(), to.z.to_f64()]
+    let from = [eye.x - base[0], eye.y - base[1], eye.z - base[2]]
+    let (best, least): (Option<Aim>, f32) = (.None, 1.0e9)
+    for k in 0..3u64 {
+        if from[k] >= lo[k] && from[k] <= hi[k] { continue }
+        let (u, v) = ((k + 1) % 3, (k + 2) % 3)
+        for (a, b) in SPREAD {
+            let p: [f64; 3] = [0.0; 3]
+            p[k] = if from[k] < lo[k] { lo[k] + 0.001 } else { hi[k] - 0.001 }
+            p[u] = lo[u] + (hi[u] - lo[u]) * a
+            p[v] = lo[v] + (hi[v] - lo[v]) * b
+            let point = marrow.Vec3d { x: base[0] + p[0], y: base[1] + p[1], z: base[2] + p[2] }
+            if apart(eye, point) > ARM { continue }
+            let (turn, tilt) = turn_to(bot, point)
+            let cost = std.f32.abs(turn) + std.f32.abs(tilt)
+            if cost >= least { continue }
+            let .Some(way) = line(mut bot, eye, point, to, false) else { continue }
+            if way.0 > most { continue }
+            cost += way.0.to_f32() * 60.0
+            if cost < least { least = cost; best = .Some(Aim { to, point, soft: way.0, first: way.1 }) }
+        }
+    }
+    best
+}
+
+/// How many soft blocks are in front of a block for an eye somewhere, or nothing when the hand cannot get at it from there.
+fn soft_before(mut bot: Bot, eye: marrow.Vec3d, to: Pos, wood: bool) -> Option<u32> needs { Body } {
+    let (lo, hi) = body_of(mut bot, to)
+    let (base, from) = ([to.x.to_f64(), to.y.to_f64(), to.z.to_f64()], [eye.x, eye.y, eye.z])
+    let best: Option<u32> = .None
+    for k in 0..3u64 {
+        let near = from[k] - base[k] < lo[k]
+        if !near && from[k] - base[k] <= hi[k] { continue }
+        let p: [f64; 3] = [0.0; 3]
+        for i in 0..3u64 { p[i] = base[i] + (lo[i] + hi[i]) / 2.0 }
+        p[k] = base[k] + (if near { lo[k] + 0.001 } else { hi[k] - 0.001 })
+        let point = marrow.Vec3d { x: p[0], y: p[1], z: p[2] }
+        if apart(eye, point) > ARM { continue }
+        if line(mut bot, eye, point, to, wood) is .Some(way) && (best is .None || best is .Some(b) && way.0 < b) { best = .Some(way.0) }
+    }
+    best
+}
+
+/// Where to stand to get at some blocks, seen from everything the body can walk to.
+@derive(Copy)
+struct Stand { at: Pos, to: Pos, ticks: u32 }
+
+/// Cells the body can walk to from here, nearest first, with the ticks it takes. All steps are the ones of the planner.
+fn Ground.walks(g: Ground, from: Pos, most: u64) -> Vec<(Pos, u32)> {
+    let out: Vec<(Pos, u32)> = [(from, 0)]
+    let met: Set<Pos> = Set.new<Pos>()
+    let _ = met.insert(from)
+    let i: u64 = 0
+    while i < out.len() && out.len() < most {
+        let (c, ticks) = out[i]
+        i += 1
+        let foot = g.atlas.foot(c)
+        if foot.how is .No { if c != from { continue }; foot = Foot { how: .Dry, high: c.y * 16, low: c.y * 16 } }
+        for (dx, dz) in SIDES[0..4] {
+            if step_to(g, c, foot, dx, dz) is .Some(way) && met.insert(way.0) { out.push((way.0, ticks + std.f64.ceil(way.1).to_u32())) }
+        }
+    }
+    out
+}
+
+/// The place from which the hand gets at the most of some blocks for the least walking and cutting.
+fn best_stand(mut bot: Bot, blocks: [Pos], wood: bool, avoid: Vec<Pos>) -> Option<Stand> needs { Body } {
+    let (best, least): (Option<Stand>, u32) = (.None, std.u32.MAX)
+    let here = stands(bot)
+    for (c, ticks) in bot.kit.ground.walks(here, 600) {
+        if ticks >= least { continue }
+        if avoid.contains(c) { continue }
+        let eye = eye_of(marrow.Vec3d { y: c.y.to_f64(), ..c.middle() })
+        let (seen, near): (u32, Option<(u32, Pos)>) = (0, .None)
+        for to in blocks {
+            if apart(eye, to.middle()) > ARM + 0.6 || to == c || to == c.up() { continue }
+            let .Some(soft) = soft_before(mut bot, eye, to, wood) else { continue }
+            if soft > 4 { continue }
+            seen += 1
+            if near is .None || near is .Some(n) && soft < n.0 { near = .Some((soft, to)) }
+        }
+        let .Some(n) = near else { continue }
+        let cost = ticks + n.0 * SOFT_TICKS + (blocks.len().to_u32() - seen) * 6
+        if cost < least { least = cost; best = .Some(Stand { at: c, to: n.1, ticks }) }
+    }
+    best
+}

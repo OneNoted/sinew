@@ -109,9 +109,9 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
     if bot.tick.now.dead { bot.stop("you died"); return false }
     bot.kit.ground.follow(bot.kit.dim, here_of(bot), bot.kit.plan.state is .Busy)
     if bot.run.mode == .Paused { return false }
+    if typing() { bot.rest(); return false }
     if bot.touched() { bot.pause("you have control"); return false }
     if bot.tick.now.health <= o.rules.stop_at_health { bot.pause("health is low"); return false }
-    if typing() { bot.rest(); return false }
     bot.run.ticks += 1
     rewind(mut bot)
     true
@@ -243,14 +243,14 @@ priv fn turn_to(bot: Bot, to: marrow.Vec3d) -> (f32, f32) {
 fn Bot.note(mut bot: Bot, line: str) { bot.notes.push(line.clone()) }
 
 @derive(std.Json)
-priv struct Saved { name: str, key: u32, mode: Mode, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos> }
+priv struct Saved { name: str, key: u32, mode: Mode, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos>, placed: Vec<Placed> }
 
 /// Call it from `on_state_save`. A script then goes on after a hot reload, also when it was edited.
 pub fn save() -> Vec<u8> needs { marrow.Core } {
     let .Some(lease) = marrow.state_claim<Bot>({ => Bot {} }) else { return [] }
     defer marrow.state_release(move lease)
     if lease.value.run.mode == .Off || lease.value.lanes.is_empty() { return [] }
-    let saved = Saved { name: lease.value.run.name.clone(), key: lease.value.run.key, mode: lease.value.run.mode, heard: lease.value.run.heard, ticks: lease.value.run.ticks, job: lease.value.lanes[0].clone(), shunned: lease.value.kit.shunned.clone() }
+    let saved = Saved { name: lease.value.run.name.clone(), key: lease.value.run.key, mode: lease.value.run.mode, heard: lease.value.run.heard, ticks: lease.value.run.ticks, job: lease.value.lanes[0].clone(), shunned: lease.value.kit.shunned.clone(), placed: lease.value.kit.hands.placed.clone() }
     let text = std.json.encode(saved)
     if text.len() > 65_000 { marrow.Core.log(.Warn, "the job is too long to carry over, it starts from the top"); return [] }
     std.bytes.of_str(text)
@@ -260,7 +260,7 @@ pub fn save() -> Vec<u8> needs { marrow.Core } {
 pub fn load(raw: [u8]) needs { marrow.Core } {
     let s = try { std.json.decode<Saved>(std.text.from_utf8_slice(raw)?)? } catch { std.Malformed { .. } => return, std.json.Bad { .. } => return }
     marrow.Core.log(.Info, "${s.name} goes on after ${s.job.marks.len()} steps")
-    let bot = Bot { lanes: [s.job.clone()], edited: true, run: Run { name: s.name.clone(), key: s.key, mode: s.mode, heard: s.heard, ticks: s.ticks }, kit: Kit { shunned: s.shunned.clone() } }
+    let bot = Bot { lanes: [s.job.clone()], edited: true, run: Run { name: s.name.clone(), key: s.key, mode: s.mode, heard: s.heard, ticks: s.ticks }, kit: Kit { shunned: s.shunned.clone(), hands: Hands { placed: s.placed.clone() } } }
     if marrow.state_init(move bot) is .Some(lease) { marrow.state_release(move lease) }
 }
 

@@ -1,0 +1,34 @@
+namespace live
+
+/// Cuts sixteen logs of the wood that is closest and puts them into the nearest chest.
+pub fn wood(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let kind = bot.find("*_log")?.name
+    bot.collect(kind, 16)?
+    bot.store(kind)?
+    bot.say("the $kind is in the chest")?
+}
+
+/// Does one small job. The wool beside the player says which one, so one packed file is enough for all of them.
+pub fn chore(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let flag = bot.find("*_wool", radius: 2, height: 2)?
+    let home = bot.here()?
+    if flag.name == "white_wool" { bot.dig(bot.find("bedrock")?)? }
+    if flag.name == "orange_wool" { bot.dig(bot.find("dirt", height: 4)?)? }
+    if flag.name == "magenta_wool" { bot.store("dirt", keep: 3)? }
+    if flag.name == "light_blue_wool" { bot.collect("oak_log", 4)? }
+    if flag.name == "yellow_wool" { bot.collect("raw_iron", 1, from: "iron_ore")? }
+    if flag.name == "lime_wool" { bot.take("bread", 5)? }
+    if flag.name == "pink_wool" { bot.equip("iron_axe")? }
+    if flag.name == "gray_wool" {
+        for i in 0..3i32 { bot.place("dirt", home.plus(3, i, 0))? }
+        bot.place("torch", home.plus(2, 0, 0))?
+        for i in 0..3i32 { bot.place("dirt", home.up(i))? }
+        bot.log("built")?
+        bot.wait(20)?
+        bot.clean_up()?
+    }
+    if flag.name == "light_gray_wool" { bot.place("dirt", home.plus(3, 0, 0))? }
+    if flag.name == "cyan_wool" { bot.use_on(bot.find("*_door", radius: 8)?)? }
+    if flag.name == "blue_wool" { bot.use_on(bot.find("lever", radius: 8)?)? }
+    if flag.name == "purple_wool" { bot.use_on(bot.find("*_bed", radius: 8)?)? }
+}

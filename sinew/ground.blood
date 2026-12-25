@@ -306,14 +306,6 @@ fn Ground.knows(g: Ground, at: Pos, reach: i32) -> bool {
 @derive(Copy, Eq, Show)
 enum Footing { No, Dry, Wet }
 
-fn Ground.footing(g: Ground, c: Pos) -> Footing {
-    let (feet, head) = (g.room(c), g.room(c.up(1)))
-    if feet is .Water { return if head is .Open { .Wet } else { .No } }
-    if !(head is .Open) { return .No }
-    if feet is .Low { return if g.room(c.up(2)) is .Open { .Dry } else { .No } }
-    if feet is .Open && g.room(c.up(-1)) is .Floor { .Dry } else { .No }
-}
-
 /// The rooms around a cell as text, for the log.
 fn Ground.draw(g: Ground, c: Pos) -> str {
     let out = "around ${c.text()}:"

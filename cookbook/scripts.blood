@@ -35,6 +35,21 @@ pub fn woodcutter(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } 
     }?
 }
 
+/// Goes five blocks up on own blocks, looks around and leaves nothing behind.
+pub fn look_out(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    for i in 0..5i32 { bot.place("dirt", home.up(i))? }
+    bot.say("I can see far from here")?
+    bot.wait(60)?
+    bot.clean_up()?
+}
+
+/// Lies down in the nearest bed and goes on in the morning.
+pub fn go_to_bed(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.use_on(bot.find("*_bed")?)?
+    bot.say("good morning")?
+}
+
 /// A step of your own: hops on the spot until three hops are done.
 pub fn hop(mut bot: sinew.Bot) fails { sinew.Stop } {
     let hops = bot.step<i64>("hop", 200) { t =>

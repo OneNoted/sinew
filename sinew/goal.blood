@@ -56,18 +56,3 @@ fn Goal.left(g: Goal, c: Pos) -> f64 {
 }
 
 const REACH: f64 = 4.3
-
-/// True when a straight line from the eye to the middle of a block meets nothing solid within reach.
-fn Ground.sees(g: Ground, eye: marrow.Vec3d, to: Pos) -> bool {
-    let end = to.middle()
-    let far = apart(eye, end)
-    if far > REACH { return false }
-    let steps = (far * 10.0).to_u64() + 1
-    for i in 0..steps {
-        let t = i.to_f64() / steps.to_f64()
-        let c = at(std.f64.floor(eye.x + (end.x - eye.x) * t).to_i32(), std.f64.floor(eye.y + (end.y - eye.y) * t).to_i32(), std.f64.floor(eye.z + (end.z - eye.z) * t).to_i32())
-        if c == to { return true }
-        if !(g.room(c) is .Open | .Water) { return false }
-    }
-    true
-}

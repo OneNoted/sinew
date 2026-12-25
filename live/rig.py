@@ -15,7 +15,7 @@ import common
 from world import World, count
 
 CASES = {}
-Case = namedtuple("Case", "name play about script places friend seconds single server")
+Case = namedtuple("Case", "name play about script places friend seconds single server more blurs")
 Tick = namedtuple("Tick", "n x y z yaw pitch held own flags health food loaded frames jump")
 ALL_CHUNKS = 81
 GROUND, WATER = 1, 4
@@ -60,12 +60,14 @@ class Broken(Exception):
     """The run itself failed, so it says nothing about Sinew."""
 
 
-def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True):
-    """Registers a live case. The function plays it, its doc line says what it proves."""
+def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True, more="", blurs=False):
+    """Registers a live case. The function plays it, its doc line says what it proves.
+
+    `more` are lines for server.properties. With `blurs` the game can lose the mouse, as it does when the window is in the background."""
 
     def add(play):
         name = play.__name__.replace("_", "-")
-        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server)
+        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server, more, blurs)
         return play
 
     return add
@@ -99,14 +101,14 @@ def end_of(process, seconds):
 class Server:
     """An untouched Minecraft server on this machine."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, more=""):
         self.folder, self.log = folder, folder / "log.txt"
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             self.port = probe.getsockname()[1]
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "eula.txt").write_text("eula=true\n")
-        (folder / "server.properties").write_text(PROPERTIES.format(port=self.port, seed=common.PINS["WORLD_SEED"]))
+        (folder / "server.properties").write_text(PROPERTIES.format(port=self.port, seed=common.PINS["WORLD_SEED"]) + more + "\n")
         jar = common.need("SINEW_SERVER", "the server.jar of Minecraft " + common.PINS["MINECRAFT"])
         libraries = common.WORK / "server"
         libraries.mkdir(parents=True, exist_ok=True)
@@ -132,7 +134,7 @@ class Server:
 class Client:
     """A real game without a window. Keys and mouse go through the handlers of the game."""
 
-    def __init__(self, folder, name, clot, server=None, world=None):
+    def __init__(self, folder, name, clot, server=None, world=None, blurs=False):
         self.folder, self.name, self.game, self.log = folder, name, folder / "game", folder / "log.txt"
         self.entries, self.lost, self.next, self.quits = [], 0, 1, False
         (self.game / "saves").mkdir(parents=True)
@@ -148,7 +150,7 @@ class Client:
         assets = json.loads((home / f"versions/{version}/{version}.json").read_text())["assetIndex"]["id"]
         join = ["--quickPlayMultiplayer", f"127.0.0.1:{server.port}"] if server else ["--quickPlaySingleplayer", "lab"]
         command = [
-            common.setting("SINEW_JAVA", "java"), "-Xms512M", "-Xmx2500M" if server else "-Xmx4G", "-Xss8m", "-XX:+UseCompactObjectHeaders", "-XX:StackShadowPages=32",
+            common.setting("SINEW_JAVA", "java"), "-Xms512M", "-Xmx2500M" if server else "-Xmx4G", "-Xss8m", "-XX:+UseCompactObjectHeaders", "-XX:StackShadowPages=32", *([f"-javaagent:{blur()}={folder / 'blur'}"] if blurs else []),
             f"-javaagent:{host}/marrow-agent-core.jar", f"-Xbootclasspath/a:{host}/marrow-bridge-core.jar",
             "--enable-native-access=ALL-UNNAMED", "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED",
             f"-Djava.library.path={natives}/java", f"-Djna.tmpdir={natives}/jna", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={natives}/lwjgl", f"-Dio.netty.native.workdir={natives}/netty",
@@ -160,7 +162,11 @@ class Client:
         ]
         self.process = start(command, self.game, self.log)
         joined = f"{name} joined the game"
-        until(lambda: joined in (server or self).text() or self.process.poll() is not None, 240, f"{name} joining")
+        try:
+            until(lambda: joined in (server or self).text() or self.process.poll() is not None, 240, f"{name} joining")
+        except Broken:
+            end_of(self.process, 0)
+            raise
         if self.process.poll() is not None:
             raise Broken(f"the game of {name} ended while it started, see {self.log}")
         self.reader = threading.Thread(target=self.follow, daemon=True)
@@ -204,6 +210,11 @@ class Client:
     def say(self, text):
         self.drive("chat", text)
 
+    def blur(self):
+        """Lets the game lose the mouse without a screen, the way it does when somebody clicks into another window."""
+        (self.folder / "blur").touch()
+        until(lambda: "the game lost the mouse" in self.text(), 10, "losing the mouse")
+
     def quit(self):
         if self.process.poll() is None:
             self.quits = True
@@ -232,8 +243,8 @@ class Game:
         """Starts the server and the games of a copy of the world."""
         if not self.single:
             shutil.copytree(the_world(), self.folder / "server/world")
-            self.server = Server(self.folder / "server")
-        self.me = Client(self.folder / "Dev", "Dev", clot, self.server, the_world() if self.single else None)
+            self.server = Server(self.folder / "server", self.case.more)
+        self.me = Client(self.folder / "Dev", "Dev", clot, self.server, the_world() if self.single else None, self.case.blurs)
         if self.case.friend:
             self.friend = Client(self.folder / self.case.friend, self.case.friend, clot, self.server)
 
@@ -271,14 +282,15 @@ class Game:
         return re.findall(rf"\[Server thread/INFO\]: (?:\[Not Secure\] )?<{who}> (.*)", (self.server or self.me).text())
 
     def stand(self, x=None, z=None, who=None):
-        """Puts a player on the ground of a place, beside a tree and not on it, and waits until everything around it is loaded."""
+        """Puts a player on the ground of a place, beside a tree and not on or in it, and waits until everything around it is loaded."""
         x, z = self.place if x is None else (x, z)
         one = who or self.me
         self.calm()
         self.hover(one, x + 0.5, 200, z + 0.5)
         for x in range(x, x + 24, 3):
             top = f"execute in overworld positioned {x}.5 0 {z}.5 positioned over motion_blocking_no_leaves"
-            if self.ask(f"{top} if block ~ ~-1 ~ #minecraft:logs", r"Test (passed|failed)").group(1) == "failed":
+            on_a_log, free = (self.ask(f"{top} if block {test}", r"Test (passed|failed)").group(1) == "passed" for test in ("~ ~-1 ~ #minecraft:logs", "~ ~1 ~ air"))
+            if free and not on_a_log:
                 break
         self.land(one, f"{top} run tp {one.name} ~ ~ ~")
 
@@ -410,6 +422,18 @@ def named(key):
 def held(tick):
     """The keys that the script holds in this tick, without those of the player."""
     return [name for i, name in enumerate(NAMES) if (tick.held & ~tick.own) >> i & 1]
+
+
+def blur():
+    """The small program that takes the mouse from the game, because no command of Marrow can."""
+    jar, home = common.WORK / "blur.jar", Path(common.setting("SINEW_JAVA", "java")).parent
+    if not jar.exists():
+        made = common.WORK / "blur"
+        made.mkdir(parents=True, exist_ok=True)
+        (made / "manifest").write_text("Premain-Class: Blur\n")
+        for command in ([home / "javac", "-d", made, common.ROOT / "live/Blur.java"], [home / "jar", "cfm", jar, made / "manifest", "-C", made, "."]):
+            subprocess.run([str(part) for part in command], check=True)
+    return jar
 
 
 def the_world():

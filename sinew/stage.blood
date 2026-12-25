@@ -12,9 +12,20 @@ pub struct Stage {
     priv near: Vec<Cube> = []
     priv slot: u32 = 0
     priv dug: u32 = 0
+    priv digs: Option<Pos> = .None
     priv chewed: u32 = 0
     priv drops: Vec<Drop> = []
     priv names: Vec<str> = []
+    priv crates: Vec<Crate> = []
+    /// The box whose screen is open.
+    priv open: Option<u64> = .None
+    priv repairs: Vec<Repair> = []
+    /// Blocks the server puts back when they are broken, and cells where it lets nobody build.
+    pub guarded: Vec<Pos> = []
+    /// True for a server that lags. It takes every broken block back once and breaks it itself a moment later.
+    pub late: bool = false
+    /// False while the game window is in the background. The attack key then does nothing.
+    pub grabbed: bool = true
     /// Ticks until any block breaks.
     pub dig_ticks: u32 = 20
     /// Where the chest is.
@@ -43,13 +54,14 @@ pub fn Stage.flat() -> Stage {
 
 /// Puts a block into the world.
 pub fn Stage.put(mut g: Stage, name: str, at: Pos) {
-    let state = g.state(name)
+    let state = if name == "air" { 0u32 } else { g.state(name) }
     if name == "chest" { g.chest = at }
+    if short(name).ends_with("chest") || name == "barrel" { g.crates.push(Crate { at, slots: Vec.filled<marrow.StackHandle>(27, marrow.stack_handle_empty()) }) }
     provide { marrow.SimHost(g.sim) } { marrow.WorldWrite.set_block(0, at.x, at.y, at.z, state) }
 }
 
 /// Fills a box with a block. Both corners belong to it. "air" makes it empty.
-fn Stage.fill(mut g: Stage, name: str, low: Pos, high: Pos) {
+fn Stage.build(mut g: Stage, name: str, low: Pos, high: Pos) {
     let state = if name == "air" { 0 } else { g.state(name) }
     provide { marrow.SimHost(g.sim) } {
         for x in low.x >> 4..=high.x >> 4 { for z in low.z >> 4..=high.z >> 4 { let _ = marrow.WorldWrite.chunk_force(0, x, z, true) } }
@@ -57,8 +69,9 @@ fn Stage.fill(mut g: Stage, name: str, low: Pos, high: Pos) {
     }
 }
 
-/// Puts items into a hotbar slot, counted from 0.
+/// Puts items into a slot of the bag. 0 to 8 are the hotbar.
 pub fn Stage.give(mut g: Stage, slot: u32, item: str, count: u32) {
+    let _ = g.state(item)
     let key = resource.ResourceKey { bits: hash_of(item) }
     g.sim.with_mutex { st => st.players[0].inv[slot.to_u64()] = marrow.StackHandle { key, amount: count.to_i64(), aux_val: 0 } }
 }
@@ -99,27 +112,40 @@ pub fn Stage.log(g: Stage) -> Vec<str> { g.sim.with_mutex { st => [line.1.clone(
 /// Ends the test world.
 pub fn Stage.close(move g: Stage) { let Stage { sim, .. } = move g; marrow.sim_close(move sim) }
 
-priv fn Stage.state(mut g: Stage, name: str) -> u32 {
+fn Stage.state(mut g: Stage, name: str) -> u32 {
     for i in 0..g.names.len() { if g.names[i] == name { return i.to_u32() + 1 } }
     g.names.push(name.clone())
     let id = g.names.len().to_u32()
+    let plain = short(name)
     for (fluid, flag) in [("water", marrow.BLOCK_FLUID_WATER), ("lava", marrow.BLOCK_FLUID_LAVA)] {
-        if name == fluid { marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, flag, 100.0, []); return id }
+        if plain == fluid { marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, flag, 100.0, []); return id }
     }
+    let bare = planted(plain) && !name.contains("layers=") || plain.contains("torch") || plain.contains("door") && name.contains("open=true")
     let top: f32 = if name.ends_with("_slab") { 0.5 } else if name == "soul_sand" { 0.875 } else if name == "snow[layers=4]" { 0.375 } else { 1.0 }
-    marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, 0, 2.0, [0.0, 0.0, 0.0, 1.0, top, 1.0])
+    let flags: u32 = (if plain.contains("obsidian") || plain.ends_with("_ore") { marrow.BLOCK_NEEDS_TOOL } else { 0 }) | (if plain == "short_grass" { marrow.BLOCK_REPLACEABLE } else { 0 })
+    let boxes: Vec<f32> = if bare { [] } else { [0.0, 0.0, 0.0, 1.0, top, 1.0] }
+    marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, flags, if plain == "bedrock" { -1.0 } else { 2.0 }, boxes)
     id
 }
 
-priv fn Stage.drop(mut g: Stage, item: u64, at: marrow.Vec3d) needs { marrow.WorldWrite } {
-    let id = marrow.WorldWrite.spawn_entity(1, 0, at, 0.125, 0.25, 0.0)
+/// Lets an item fall from a place until something stops it. One that falls out of the world is gone.
+fn Stage.drop(mut g: Stage, item: u64, at: marrow.Vec3d) needs { marrow.WorldWrite } {
+    let spot = at
+    for _ in 0..40 {
+        let below = pos_of(spot).down()
+        if g.solid(below) { break }
+        spot.y -= 1.0
+    }
+    if !g.solid(pos_of(spot).down()) { return }
+    let id = marrow.WorldWrite.spawn_entity(1, 0, spot, 0.125, 0.25, 0.0)
     marrow.sim_set_entity_item(g.sim, id, marrow.ENTITY_HAND_MAIN, marrow.StackHandle { key: resource.ResourceKey { bits: item }, amount: 1, aux_val: 0 })
-    g.drops.push(Drop { id, item, at, from: g.ticks + 10 })
+    g.drops.push(Drop { id, item, at: spot, from: g.ticks + 10 })
 }
 
 priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.WorldWrite } {
     let (yaw, pitch, keys, clicks) = g.sim.with_mutex { st => (st.yaw.to_f64(), st.pitch.to_f64() * std.f64.PI / 180.0, st.raw_actions | st.mod_held_actions, st.action_clicks) }
     g.ticks += 1
+    if menu_open(g.sim) { keys = 0; clicks = 0 }
     for i in 0..9u32 { if held(clicks, marrow.ACTION_HOTBAR_1 + i) { g.slot = i } }
     g.ground.follow(0, pos_of(g.body.pos))
     g.body.step(keys, yaw, mut g.ground, mut g.near, pitch * 180.0 / std.f64.PI)
@@ -128,23 +154,25 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     let (drop, level) = std.f64.sin_cos(pitch)
     let eye = marrow.Vec3d { y: here.y + EYE, ..here }
     let aim = marrow.WorldRead.raycast(0, eye, marrow.Vec3d { x: - sin * level, y: - drop, z: cos * level }, 4.5)
-    g.dug = if held(keys, marrow.ACTION_ATTACK) && aim.is_some() { g.dug + 1 } else { 0 }
-    if g.dug >= g.dig_ticks && aim is .Some(b) {
-        let item = hash_of(short(state_name(marrow.WorldRead.get_block(0, b.x, b.y, b.z))))
-        let place = marrow.Vec3d { x: b.x.to_f64() + 0.5, y: b.y.to_f64() + 0.1, z: b.z.to_f64() + 0.5 }
-        g.drop(item, place)
-        marrow.WorldWrite.set_block(0, b.x, b.y, b.z, 0)
-        g.dug = 0
-    }
+    let spot: Option<Pos> = if aim is .Some(b) { .Some(at(b.x, b.y, b.z)) } else { .None }
+    g.dug = if held(keys, marrow.ACTION_ATTACK) && spot.is_some() && g.grabbed && (g.digs == spot || g.dug == 0) { g.dug + 1 } else { 0 }
+    g.digs = spot
+    if g.dug >= g.dig_ticks && spot is .Some(b) { g.break_at(b); g.dug = 0 }
+    g.mend()
     let now = g.ticks
-    let got: Vec<u64> = [d.item for d in g.drops if now >= d.from && flat(d.at, here) <= 1.3]
-    for d in g.drops { if now >= d.from && flat(d.at, here) <= 1.3 { let _ = marrow.WorldWrite.entity_despawn(d.id) } }
-    g.drops.retain { d => now < d.from || flat(d.at, here) > 1.3 }
+    let i: u64 = 0
+    while i < g.drops.len() {
+        let d = g.drops[i]
+        if now < d.from || !near_enough(d.at, here) || !take_in(g.sim, d.item) { i += 1; continue }
+        let _ = marrow.WorldWrite.entity_despawn(d.id)
+        let _ = try g.drops.remove(i)
+    }
     g.chewed = if held(keys, marrow.ACTION_USE) { g.chewed + 1 } else { 0 }
     let ate = g.chewed == 32
     if ate { g.chewed = 0 }
-    let opens = held(clicks, marrow.ACTION_USE) && aim is .Some(b) && at(b.x, b.y, b.z) == g.chest
-    let (slot, stored): (u32, i64) = (g.slot, 0)
+    if held(clicks, marrow.ACTION_USE) && aim is .Some(b) { g.use_at(at(b.x, b.y, b.z), b.face, here, held(keys, marrow.ACTION_SNEAK)) }
+    if held(clicks, marrow.ACTION_INVENTORY) { g.open = .None; open_bag(g.sim) }
+    let slot = g.slot
     let said: Vec<str> = []
     g.sim.with_mutex { st =>
         st.pos = eye
@@ -152,11 +180,6 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
         st.players[0].selected_slot = slot
         st.players[0].yaw = st.yaw
         st.players[0].pitch = st.pitch
-        for key in got {
-            let put: u64 = 0
-            while st.players[0].inv[put].amount > 0 && st.players[0].inv[put].key.bits != key { put += 1 }
-            st.players[0].inv[put] = marrow.StackHandle { key: resource.ResourceKey { bits: key }, amount: st.players[0].inv[put].amount + 1, aux_val: 0 }
-        }
         let v = st.local_player_vitals ?? marrow.player_vitals_empty()
         if ate { v.food = std.num.min(v.food + 5, 20) }
         v.flags = (if body.grounded { marrow.PLAYER_FLAG_ON_GROUND } else { 0u32 }) | (if body.sprints { marrow.PLAYER_FLAG_SPRINTING } else { 0 }) | (if wet { marrow.PLAYER_FLAG_IN_WATER } else { 0 }) | (if body.swims { marrow.PLAYER_FLAG_SWIMMING } else { 0 }) | (if body.bumped { marrow.PLAYER_FLAG_HORIZONTAL_COLLISION } else { 0 })
@@ -164,24 +187,12 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
         v.vy = body.vel.y
         v.vz = body.vel.z
         v.target_kind = if aim.is_some() { marrow.TARGET_BLOCK } else { marrow.TARGET_NONE }
-        if aim is .Some(b) { v.target_bx = b.x; v.target_by = b.y; v.target_bz = b.z }
+        if aim is .Some(b) { v.target_bx = b.x; v.target_by = b.y; v.target_bz = b.z; v.target_face = b.face }
         st.local_player_vitals = .Some(v)
-        for a in st.menu_actions {
-            if a.kind != marrow.MENU_CLICK_QUICK_MOVE || a.slot < 54 { continue }
-            let from = a.slot.to_u64() - 54
-            stored += st.players[0].inv[from].amount
-            st.players[0].inv[from] = marrow.stack_handle_empty()
-        }
-        st.menu_actions.clear()
-        if opens { st.menu_info = .Some(marrow.MenuInfo { container_id: 1, slot_count: 63, player_slot_count: 36, ..marrow.menu_info_empty() }) }
-        if st.menu_info.is_some() {
-            st.menu_slots.clear()
-            for i in 0..63u64 { st.menu_slots.push(if i >= 54 { st.players[0].inv[i - 54] } else { marrow.stack_handle_empty() }) }
-        }
         for line in st.pending_chats { said.push(line.clone()) }
         st.pending_chats.clear()
     }
     for line in said { g.said.push(line.clone()) }
-    g.stored += stored.to_u32()
+    g.menu()
     marrow.sim_advance_frame(g.sim)
 }
