@@ -1,0 +1,98 @@
+namespace sinew
+
+/// Most leaves that are cut on the way to one place.
+const THICKET: u32 = 40
+/// So many cells to walk on mean that the body is not shut in.
+const AIRY: u64 = 60
+/// How far a way through leaves is looked for.
+const REACHES: i32 = 10
+
+/// Goes as close to a place as the free cells allow and cuts a way through the leaves from there. A body that is shut in cuts its way
+/// to the nearest place from which it goes on. Answers false when there is no such way.
+fn through_leaves(mut bot: Bot, to: Pos) -> bool needs { Body } {
+    if bot.kit.hands.thicket > THICKET { return false }
+    let here = stands(bot)
+    if bot.kit.hands.leads != to { bot.kit.hands.leads = to; bot.kit.hands.lane.clear() }
+    if bot.kit.hands.lane.is_empty() {
+        let around = bot.kit.ground.walks(here, 600)
+        if around.len() >= AIRY {
+            let next = here
+            for (c, _) in around { if c.distance(to) < next.distance(to) - 0.1 { next = c } }
+            if next != here && go(mut bot, .On { to: next }) is .More { .. } { return true }
+        }
+        bot.kit.hands.lane = lane_out(mut bot, here, around, to)
+        if bot.kit.hands.lane.is_empty() { return false }
+    }
+    let next = bot.kit.hands.lane[0]
+    let first = if next.y > here.y { here.up(2) } else { Pos { y: here.y + 1, ..next } }
+    for c in [first, next.up(), Pos { y: std.num.max(here.y, next.y), ..next }, next] {
+        if !(stuff_at(mut bot, c) is .Leaves) { continue }
+        if bot.kit.hands.leaf != .Some(c) { bot.kit.hands.leaf = .Some(c); bot.kit.hands.thicket += 1 }
+        if cut_leaves(mut bot, c) { bot.kit.hands.lane_ticks = 0; return true }
+        break
+    }
+    bot.kit.hands.lane_ticks += 1
+    if go(mut bot, .On { to: next }) is .More { .. } && bot.kit.hands.lane_ticks < 40 { return true }
+    bot.kit.hands.lane_ticks = 0
+    if stands(bot) == next { let _ = try bot.kit.hands.lane.remove(0) } else { bot.kit.hands.lane.clear(); bot.kit.hands.thicket += 1 }
+    true
+}
+
+/// One cell of the search for a way through leaves.
+@derive(Copy)
+priv struct Gap { at: Pos, from: u64, cost: u64 }
+
+/// How many leaves have to go so that the body fits in a cell, or nothing when something else is there.
+priv fn soft(mut bot: Bot, c: Pos) -> Option<u64> needs { Body } {
+    match stuff_at(mut bot, c) {
+        .Leaves => .Some(1),
+        .Free | .Plant => if bot.kit.ground.room(c) is .Harm | .Unknown { .None } else { .Some(0) },
+        _ => .None,
+    }
+}
+
+priv fn carries(bot: Bot, c: Pos) -> bool { bot.kit.ground.room(c.down()) is .Floor }
+
+/// The cells of the way through the fewest leaves: close to a place, or out of a thicket. Empty when no way is near.
+priv fn lane_out(mut bot: Bot, here: Pos, around: Vec<(Pos, u32)>, to: Pos) -> Vec<Pos> needs { Body } {
+    let (all, queue): (Vec<Gap>, Vec<Vec<u64>>) = ([Gap { at: here, from: 0, cost: 0 }], [[0]])
+    let (inside, met): (Set<Pos>, Set<Pos>) = (Set.new<Pos>(), Set.new<Pos>())
+    for (c, _) in around { let _ = inside.insert(c) }
+    let cost: u64 = 0
+    while cost < queue.len() {
+        let k: u64 = 0
+        while k < queue[cost].len() {
+            let i = queue[cost][k]
+            k += 1
+            let c = all[i].at
+            if !met.insert(c) { continue }
+            let airy = around.len() < AIRY && !(bot.kit.ground.atlas.foot(c).how is .No) && bot.kit.ground.walks(c, AIRY).len() >= AIRY
+            if !inside.contains(c) && (airy || c.distance(to) < 2.2) { return lane_to(all, i) }
+            for (dx, dz) in SIDES[0..4] {
+                let next = c.plus(dx, 0, dz)
+                if std.i32.abs(next.x - here.x) > REACHES || std.i32.abs(next.z - here.z) > REACHES { continue }
+                for y in [0i32, 1, -1, -2, -3] {
+                    let there = next.up(y)
+                    if !carries(bot, there) || met.contains(there) { continue }
+                    let (sum, fits): (u64, bool) = (0, true)
+                    for h in y..std.num.max(y, 0) + 2 { if soft(mut bot, next.up(h)) is .Some(n) { sum += n } else { fits = false; break } }
+                    if y > 0 { if soft(mut bot, c.up(2)) is .Some(n) { sum += n } else { fits = false } }
+                    if !fits { continue }
+                    let total = cost + 1 + sum * 4
+                    while queue.len() <= total { queue.push([]) }
+                    queue[total].push(all.len())
+                    all.push(Gap { at: there, from: i, cost: total })
+                }
+            }
+        }
+        cost += 1
+    }
+    []
+}
+
+priv fn lane_to(all: [Gap], last: u64) -> Vec<Pos> {
+    let (out, i): (Vec<Pos>, u64) = ([], last)
+    while i > 0 { out.push(all[i].at); i = all[i].from }
+    out.reverse()
+    out
+}

@@ -23,7 +23,10 @@ struct Hands {
     path: Option<Pos> = .None
     /// Leaves that carry an item. Without them it falls down.
     under: Option<Pos> = .None
-    /// The leaves that are cut to get through, how many there were, and whether that is the way to go now.
+    /// The way through the leaves that is being cut, how many leaves there were, and whether that is the way to go now.
+    lane: Vec<Pos> = []
+    leads: Pos = Pos { x: 0, y: -999, z: 0 }
+    lane_ticks: u32 = 0
     leaf: Option<Pos> = .None
     thicket: u32 = 0
     hacks: bool = false

@@ -126,6 +126,16 @@ test "he gets out of the crown of the tree he just felled" {
     }
 }
 
+test "he finds the way out of the leaves also when it leads away from the goal" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-1, 64, -2), at(3, 67, 3))
+    stage.build(LEAF, at(-3, 64, -2), at(-1, 66, 2))
+    stage.build("air", at(0, 64, 0), at(1, 66, 0))
+    stage.put("stone", at(-1, 64, 0))
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 900) { bot => try bot.goto(near(at(14, 64, 8))) } == "test: done" }
+}
+
 test "an item in a bush is picked up" {
     let stage = Stage.flat()
     defer stage.close()
