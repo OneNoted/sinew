@@ -25,6 +25,8 @@ priv struct Node { cost: u32 = 0, from: u32 = NONE, mark: u32 = 0 }
 
 /// Looks for the cheapest way, a little in each tick. All costs are game ticks.
 struct Planner {
+    /// Too hungry to sprint, so it cannot leap far.
+    tired: bool = false
     state: Hunt = .Idle
     goal: Goal = .Column { x: 0, z: 0 }
     /// Where the atlas was when the search began.
@@ -188,7 +190,7 @@ priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(P
         let low = g.atlas.foot(down)
         if low.how is .No { if g.atlas.kind(down) != FREE { return .None }; continue }
         if foot.high - low.high > 50 && !(low.how is .Wet && g.atlas.kind(down.down()) == POOL) { return .None }
-        return .Some((down, cost_of(g, foot, down, low, far) + (if low.how is .Wet { 0.0 } else { FALL * d.to_f64() })))
+        return .Some((down, cost_of(g, foot, down, low, far)))
     }
     .None
 }
@@ -234,7 +236,7 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
             }
             return
         } else {
-            for d in 1..4i32 { if !(g.atlas.foot(at.down(d)).how is .No) { p.offer(slot, at.down(d), base, 6.0 + FALL * d.to_f64()); return } }
+            for d in 1..4i32 { if !(g.atlas.foot(at.down(d)).how is .No) { p.offer(slot, at.down(d), base, 6.0); return } }
         }
     }
     let extra = grudge_of(grudges, at)
@@ -271,7 +273,7 @@ priv fn Planner.leap_off(mut p: Planner, g: Ground, slot: u32, grudges: [Grudge]
     for side in SIDES[0..4] {
         if !is_brink(g, at, side) { continue }
         for leap in LEAPS { for aside in [1i32, -1] {
-            if leap.1 == 0 && aside < 0 { continue }
+            if leap.1 == 0 && aside < 0 || p.tired && leap.0 > 3 { continue }
             if leap_to(g, at, foot, side, leap, aside) is .Some(way) && p.cost_of(way.0) > base + (way.1 * FINE).to_u32() && room_between(g, at, way.0) { p.offer(slot, way.0, base, way.1 + extra + grudge_of(grudges, way.0)) }
         } }
     }

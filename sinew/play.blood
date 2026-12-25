@@ -72,6 +72,7 @@ struct Kit {
     ground: Ground = Ground {}
     plan: Planner = Planner {}
     legs: Legs = Legs {}
+    racer: Racer = Racer {}
     hands: Hands = Hands {}
     scan: Scan = Scan {}
     grudges: Vec<Grudge> = []

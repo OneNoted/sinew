@@ -1,0 +1,33 @@
+namespace sinew
+
+/// The course of `tools/live parkour`: single blocks in the air, each `(ahead, up, aside)` from the one before.
+const LIVE_RUN: [(i32, i32, i32); 25] = [(3, 0, 0), (3, 0, 1), (4, 0, 0), (2, 1, 1), (3, -1, -2), (1, 0, 4), (0, 1, 3), (-2, 0, 3), (-3, 1, 0), (-4, 0, 0), (-3, 0, -1), (-4, -1, 2), (0, -2, 5), (0, 0, 4), (3, 1, 1), (2, 1, 2), (4, -1, 0), (4, 0, -1), (5, -2, 0), (3, 0, 2), (0, 1, 4), (0, 1, 4), (2, 0, 3), (4, 1, 0), (3, 0, 2)]
+
+/// A kind of ground that he crosses, and the ticks he may take. The motion of the game allows hardly less.
+priv enum Course { Flat, Hills, Islands, StairsDown, StairsUp, Tunnel, Trenches, Wood }
+
+priv fn Course.build(c: Course, mut stage: Stage) {
+    if c is .Islands | .StairsDown | .Hills { stage.build("air", at(-24, 63, -24), at(24, 63, 24)) } else { stage.build("stone", at(-4, 60, -24), at(80, 63, 24)) }
+    match c {
+        .Flat => (),
+        .Hills => { hills(mut stage, 4); stage.body.pos = marrow.Vec3d { x: 0.5, y: 74.0, z: 0.5 } },
+        .Islands => for i in 0..11i32 { let z = i * 7 % 5 - (if i == 0 { 0 } else { 1 }); stage.build("stone", at(i * 7 - 1, 63, z - 1), at(i * 7 + 2, 63, z + 1)) },
+        .StairsDown => for i in -4..76i32 { stage.build("stone", at(i, 20, -4), at(i, 63 - std.num.max(i, 0) / 2, 4)) },
+        .StairsUp => for i in 0..76i32 { stage.build("stone", at(i, 62, -4), at(i, 63 + i / 2, 4)) },
+        .Tunnel => stage.build("stone", at(3, 66, -24), at(64, 66, 24)),
+        .Trenches => for i in 1..12i32 { stage.build("air", at(i * 6, 60, -24), at(i * 6 + i % 3, 63, 24)) },
+        .Wood => for x in 2..66i32 { for z in -20..24i32 { if (x * 31 + z * 17 + x * z * 7) % 11 == 0 { stage.build("oak_log", at(x, 64, z), at(x, 68, z)) } } },
+    }
+}
+
+test "he is about as fast as the game allows on every ground" {
+    let slow = ""
+    for (name, course, most) in [("flat", Course.Flat, 215u32), ("hills", .Hills, 250), ("islands", .Islands, 235), ("stairs down", .StairsDown, 255), ("stairs up", .StairsUp, 335), ("tunnel", .Tunnel, 170), ("trenches", .Trenches, 225), ("wood", .Wood, 255)] {
+        let stage = Stage.flat()
+        defer stage.close()
+        course.build(mut stage)
+        let trip = travel(mut stage, .Column { x: 70, z: 0 })
+        if trip.said != "test: done" || trip.ticks > most { slow.push("$name took ${trip.ticks}, ${trip.said}; ") }
+    }
+    assert slow == ""
+}

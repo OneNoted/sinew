@@ -1,11 +1,10 @@
 namespace sinew
 
 const ROOT2: f64 = 1.4142135623730951
-/// Ticks to sprint one block on flat ground, from the steady speed of 0.2806 blocks a tick.
-const SPRINT: f64 = 3.56
-/// Extra ticks for a step up, and for each block of a fall.
+/// Ticks for one block of a way over land, jump after jump. A sprint alone takes 3.56.
+const SPRINT: f64 = 3.0
+/// Extra ticks for a step up. A step down costs nothing, because a jump over it goes that much further.
 const JUMP: f64 = 2.6
-const FALL: f64 = 0.8
 
 fn Goal.text(g: Goal) -> str {
     match g {

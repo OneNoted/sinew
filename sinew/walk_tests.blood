@@ -1,12 +1,12 @@
 namespace sinew
 
-/// What a walk on the stage was like. `swung` are the degrees that the view turned back again within half a second.
-priv struct Trip { ticks: u32 = 0, blocks: f64 = 0.0, turned: f64 = 0.0, swung: f64 = 0.0, fell: f64 = 0.0, still: u32 = 0, burnt: bool = false, end: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }, said: str = "", spots: Vec<Pos> = [] }
+/// What a walk on the stage was like. `trod` are the ticks on a field, `swung` are the degrees that the view turned back again within half a second.
+priv struct Trip { ticks: u32 = 0, blocks: f64 = 0.0, turned: f64 = 0.0, swung: f64 = 0.0, fell: f64 = 0.0, still: u32 = 0, trod: u32 = 0, burnt: bool = false, end: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }, said: str = "", spots: Vec<Pos> = [] }
 
 fn goes(mut bot: Bot, to: Goal) needs { Body } fails { Stop } { bot.goto(to)? }
 
-/// Sends the player to a goal and measures the way until the script ends.
-fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200, rules: Rules = Rules {}) -> Trip {
+/// Sends the player to a goal and measures the way until the script ends. With `wobble` the body never moves quite the way the look-ahead says.
+fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200, rules: Rules = Rules {}, wobble: f64 = 0.0) -> Trip {
     let trip = Trip {}
     provide { marrow.SimHost(stage.sim), Body.Live } {
         stage.tap('T')
@@ -15,7 +15,9 @@ fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200, rules: Rules = Rules {}
         while trip.ticks < limit {
             stage.run(1) { => play("test", key: 'T', rules: rules) { bot => try goes(mut bot, to) } }
             trip.ticks += 1
+            stage.body.vel.x += if trip.ticks % 3 == 0 { wobble * 2.0 } else { - wobble }
             trip.burnt = trip.burnt || stage.ground.hurts(stage.body)
+            if stage.body.grounded && stage.ground.atlas.kind(pos_of(stage.body.pos).down()) == FIELD { trip.trod += 1 }
             let (here, view) = (stage.body.pos, stage.sim.with_mutex { st => st.yaw })
             let far = flat(from, here)
             trip.blocks += far
@@ -59,7 +61,7 @@ test "on a way over hills the view does not swing back and forth" {
         stage.body.pos = marrow.Vec3d { x: -8.5, y: 80.0, z: 0.5 }
         let trip = travel(mut stage, .Column { x: 60, z: seed * 5 - 18 })
         assert trip.said == "test: done"
-        assert trip.ticks < 290
+        assert trip.ticks < 275
         turned += trip.turned
         swung += trip.swung
         blocks += trip.blocks
@@ -173,15 +175,15 @@ test "a long straight is faster than a sprint" {
     let trip = travel(mut stage, at(0, 64, 80).goal())
     assert trip.said == "test: done"
     assert pos_of(trip.end) == at(0, 64, 80)
-    assert trip.ticks.to_f64() < 80.0 * SPRINT * 0.95
+    assert trip.ticks < 240
     assert trip.turned < 30.0
 }
 
 test "it swims through a lake with a calm view" {
     let stage = Stage.flat()
     defer stage.close()
-    stage.build("stone", at(-12, 58, -4), at(12, 63, 60))
-    stage.build("water", at(-12, 60, 5), at(12, 63, 44))
+    stage.build("stone", at(-24, 58, -4), at(24, 63, 60))
+    stage.build("water", at(-24, 60, 5), at(24, 63, 44))
     let trip = travel(mut stage, at(3, 64, 52).goal())
     assert trip.said == "test: done"
     assert trip.ticks < 330
@@ -272,9 +274,7 @@ test "it does not walk over a field" {
     stage.build("farmland", at(-7, 63, 5), at(7, 63, 9))
     let trip = travel(mut stage, at(0, 64, 14).goal())
     assert trip.said == "test: done"
-    let trod: u32 = 0
-    for spot in trip.spots { if spot.x >= -7 && spot.x <= 7 && spot.z >= 5 && spot.z <= 9 { trod += 1 } }
-    assert trod < 6
+    assert trip.trod < 6
 }
 
 test "it finds the way out from under a roof in the water" {
@@ -409,13 +409,23 @@ test "an iron door is a wall" {
 }
 
 test "he leaps along the course of the live runs" {
-    let steps: [(i32, i32, i32)] = [(3, 0, 0), (3, 0, 1), (4, 0, 0), (2, 1, 1), (3, -1, -2), (1, 0, 4), (0, 1, 3), (-2, 0, 3), (-3, 1, 0), (-4, 0, 0), (-3, 0, -1), (-4, -1, 2), (0, -2, 5), (0, 0, 4), (3, 1, 1), (2, 1, 2), (4, -1, 0), (4, 0, -1), (5, -2, 0), (3, 0, 2), (0, 1, 4), (0, 1, 4), (2, 0, 3), (4, 1, 0), (3, 0, 2)]
     let stage = Stage.flat()
     defer stage.close()
-    let end = parkour(mut stage, steps)
+    let end = parkour(mut stage, LIVE_RUN)
     let trip = travel(mut stage, .On { to: end }, 600)
     assert trip.said == "test: done"
-    assert trip.ticks < 365
+    assert trip.ticks < 310
+}
+
+test "he does not fall when the game moves him a little differently" {
+    for wobble in [0.0005f64, 0.002, -0.002] {
+        let stage = Stage.flat()
+        defer stage.close()
+        let end = parkour(mut stage, LIVE_RUN)
+        let trip = travel(mut stage, .On { to: end }, 600, Rules {}, wobble)
+        assert "$wobble ${trip.said} ${trip.end.y.to_i64()}" == "$wobble test: done 65"
+        assert trip.ticks < 330
+    }
 }
 
 test "he leaps from every corner of a block" {
@@ -478,17 +488,34 @@ test "he lands beside lava and not with a shoulder in it" {
     assert !trip.burnt
 }
 
+/// A leap of four blocks to a place that is `low` blocks lower, and a bridge around it that is much longer.
+priv fn bridge(mut stage: Stage, low: i32) -> Pos {
+    let end = parkour(mut stage, [(4, - low, 0)])
+    stage.build("stone", at(-2, 63, 0), at(0, 63, 0))
+    stage.build("stone", at(-2, 63, 0), at(-2, 63, 7))
+    stage.build("stone", at(-2, 63, 7), at(6, 63, 7))
+    stage.build("stone", at(6, 63 - low, 0), at(6, 63 - low, 6))
+    stage.build("stone", at(4, 63 - low, 0), at(6, 63 - low, 0))
+    end
+}
+
 test "when a leap fails he takes the bridge" {
     let stage = Stage.flat()
     defer stage.close()
-    let end = parkour(mut stage, [(4, 0, 0)])
-    stage.build("stone", at(0, 63, 0), at(0, 63, 7))
-    stage.build("stone", at(0, 63, 7), at(4, 63, 7))
-    stage.build("stone", at(4, 63, 0), at(4, 63, 7))
-    stage.set_food(6)
-    let trip = travel(mut stage, .On { to: end }, 600)
+    let end = bridge(mut stage, 1)
+    let trip = travel(mut stage, .On { to: end }, 600, Rules { most_fall: 1 })
     assert trip.said == "test: done"
-    assert trip.ticks < 300
+    assert trip.ticks < 400
+}
+
+test "somebody hungry does not try a long leap" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = bridge(mut stage, 0)
+    stage.set_food(6)
+    let trip = travel(mut stage, .On { to: end })
+    assert trip.said == "test: done"
+    assert trip.ticks < 120
 }
 
 test "a landing with magma in front of it is not closed off" {
