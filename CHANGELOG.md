@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0, not released yet
+## 0.0.1
 
 The first version. It runs in Minecraft 26.4.1 on the newest Marrow.
 

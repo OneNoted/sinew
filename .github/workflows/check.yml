@@ -1,0 +1,35 @@
+name: Check with the newest Marrow
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the newest Marrow
+        run: tools/sdk
+      - name: Fetch the Blood it wants
+        run: |
+          version=$(jq -r .blood .marrow/release.json)
+          file=blood-$version-linux-x86_64.tar.gz
+          home=https://github.com/anomalyco/blood/releases/download/v$version
+          mkdir -p "$RUNNER_TEMP/blood" && cd "$RUNNER_TEMP"
+          curl -fsSLO "$home/$file" && curl -fsSLO "$home/SHA256SUMS.txt"
+          grep " [ *]*$file\$" SHA256SUMS.txt | sha256sum -c -
+          tar -xzf "$file" -C blood
+          blood/blood --version
+          echo "SINEW_BLOOD_HOME=$RUNNER_TEMP/blood" >> "$GITHUB_ENV"
+      - name: Check the code and run all tests
+        run: tools/check
+      - name: Pack the lumberjack
+        run: tools/pack lumberjack

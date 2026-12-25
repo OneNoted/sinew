@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import re
+import shutil
+import sys
+
+sys.dont_write_bytecode = True
+from common import ROOT, WORK, change, marrow, packages, run, stage, stop
+
+HOME = "https://github.com/OneNoted/sinew/releases/download"
+OUT = WORK / "release"
+
+
+def alone(name):
+    """The registry builds a mod only when it needs no other one, so the mod brings the library along as a folder of its own."""
+    folder = stage([name] if name != "sinew" else [], OUT / "stage")
+    if name != "sinew":
+        (folder / "sinew/marrow.blood").unlink()
+        shutil.move(folder / "sinew", folder / name / "sinew")
+        change(folder / name / "sinew/package.blood", '    unloaded: ["sinew/marrow.blood"]\n', "")
+        change(folder / name / "package.blood", '"../sinew"', '"sinew"')
+        text = (folder / name / "marrow.blood").read_text()
+        (folder / name / "marrow.blood").write_text(re.sub(r"deps: \[Dep \{ id: \"sinew\".*?\}\]", "deps: []", text))
+    change(folder / name / "package.blood", f'"{name}/marrow.blood"', '"marrow.blood"')
+    shutil.copy(ROOT / "LICENSE", folder / name)
+    return folder / name
+
+
+ask = argparse.ArgumentParser(description="Makes the files of a release and prints the layer that the Marrow registry wants for each.")
+ask.add_argument("mod", nargs="*", default=["sinew", "lumberjack"])
+for name in ask.parse_args().mod:
+    if name not in packages():
+        stop(f"there is no mod called {name}")
+    done = run(marrow("pack", alone(name), "-o", OUT, "--json"), capture_output=True)
+    if done.returncode:
+        stop(f"marrow pack failed\n{done.stdout}{done.stderr}")
+    layer = json.loads(done.stdout.strip().splitlines()[-1])["layers"][0]
+    version = layer["file"].removeprefix(f"{name}-").removesuffix(".marrow")
+    print(OUT / layer["file"])
+    print(json.dumps({"kind": layer["kind"], "blake3": layer["blake3"], "size": layer["size"], "urls": [f"{HOME}/v{version}/{layer['file']}"]}, indent=2))
