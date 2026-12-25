@@ -138,6 +138,21 @@ test "a view that was still turning when a chest opened is no hand of the player
     assert last(stage) == "peeks: done"
 }
 
+fn dozes(mut bot: Bot) needs { Body } fails { Stop } { bot.wait(60)? }
+
+test "a view that the game itself turned with a jump to another place is no hand of the player" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(20) { => play("dozes", key: 'T') { bot => try dozes(mut bot) } }
+        stage.body.pos.x += 4.0
+        stage.sim.with_mutex { st => st.yaw += 25.0; st.players[0].pos.x += 4.0; st.pos.x += 4.0 }
+        stage.run(80) { => play("dozes", key: 'T') { bot => try dozes(mut bot) } }
+    }
+    assert last(stage) == "dozes: done"
+}
+
 test "the mouse wheel takes over" {
     let stage = home_with_chores()
     defer stage.close()
