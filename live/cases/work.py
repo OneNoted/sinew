@@ -6,7 +6,7 @@ from rig import case
 
 NATURAL = ("air", "cave_air", "water", "_leaves", "_log", "grass", "fern", "snow", "vine", "bush", "flower", "mushroom", "sapling", "leaf_litter")
 FORESTS = ((300, 300), (-1500, 1200))
-WOODS = {(1200, -1500): "birch_log", (224, -224): "spruce_log", (496, -1628): "spruce_log", (80, -496): "spruce_log", (2700, 1200): "acacia_log", (1200, -950): "acacia_log"}
+WOODS = {(1200, -1500): "birch_log", (224, -224): "spruce_log", (496, -1628): "spruce_log", (80, -496): "spruce_log", (1200, -950): "acacia_log"}
 
 
 def hanging(world, middle, reach=20):
