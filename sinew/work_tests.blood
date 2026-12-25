@@ -216,6 +216,24 @@ test "store fills the nearest box first and then the next one" {
     }
 }
 
+test "a chest that somebody closes in between is opened again" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.put("chest", at(3, 64, 0))
+        for i in 0..9u32 { stage.give(i, "dirt", 64) }
+        stage.tap('T')
+        for _ in 0..80 {
+            stage.run(1) { => play("test", key: 'T') { bot => try bot.store("dirt") } }
+            if stage.stored == 128 { marrow.sim_close_menu(stage.sim); break }
+        }
+        assert stage.stored == 128
+        stage.run(200) { => play("test", key: 'T') { bot => try bot.store("dirt") } }
+        assert stage.holds(at(3, 64, 0), "dirt") == 576
+        assert stage.log().get_cloned(stage.log().len() - 1) == .Some("test: done")
+    }
+}
+
 test "store without a chest and with a covered one" {
     let stage = Stage.flat()
     defer stage.close()

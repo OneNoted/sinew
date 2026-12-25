@@ -41,7 +41,7 @@ pub fn Bot.bag(mut bot: Bot) -> Vec<Stack> needs { Body } fails { Stop } {
 pub fn Bot.store(mut bot: Bot, item: str, o: Store = Store {}) needs { Body } fails { Stop } {
     let _ = bot.part<bool>("store $item") { bot =>
         if bot.count(item)? <= o.keep { return true }
-        let left = bot.at_boxes("put $item", o.at) { bot => shift(mut bot, item, o.keep, true) }?
+        let left = bot.at_boxes("put $item", o.at) { bot, box => shift(mut bot, box, item, o.keep, true) }?
         if left > 0 { fail .Trouble { kind: .Full, why: "no room for $left $item in any chest around" } }
         true
     }?
@@ -51,7 +51,7 @@ pub fn Bot.store(mut bot: Bot, item: str, o: Store = Store {}) needs { Body } fa
 pub fn Bot.take(mut bot: Bot, item: str, count: u32, o: From = From {}) needs { Body } fails { Stop } {
     let _ = bot.part<bool>("take $count $item") { bot =>
         if bot.count(item)? >= count { return true }
-        let left = bot.at_boxes("take $item", o.at) { bot => shift(mut bot, item, count, false) }?
+        let left = bot.at_boxes("take $item", o.at) { bot, box => shift(mut bot, box, item, count, false) }?
         if left > 0 { fail .Trouble { kind: .Missing, why: "$left $item are missing, there are no more in the chests around" } }
         true
     }?
@@ -59,7 +59,7 @@ pub fn Bot.take(mut bot: Bot, item: str, count: u32, o: From = From {}) needs { 
 
 /// Goes from container to container until `work` has nothing left to do. Answers how much is left.
 @inline
-priv fn Bot.at_boxes(mut bot: Bot, name: str, only: Option<Pos>, work: (mut Bot) -> Step<u32>) -> u32 needs { Body } fails { Stop } {
+priv fn Bot.at_boxes(mut bot: Bot, name: str, only: Option<Pos>, work: (mut Bot, Pos) -> Step<u32>) -> u32 needs { Body } fails { Stop } {
     let boxes: Vec<Pos> = if only is .Some(p) { [p] } else { bot.boxes()? }
     let (left, seen, trouble): (u32, u32, Option<Stop>) = (0, 0, .None)
     for box in boxes {
@@ -67,7 +67,7 @@ priv fn Bot.at_boxes(mut bot: Bot, name: str, only: Option<Pos>, work: (mut Bot)
             Stop.Trouble { kind, why } => { trouble = .Some(.Trouble { kind, why }); continue },
             _ => ?,
         }
-        left = bot.drive<u32>(name, 1200) { bot => work(mut bot) } catch {
+        left = bot.drive<u32>(name, 1200) { bot => work(mut bot, box) } catch {
             Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
             _ => ?,
         }
@@ -116,17 +116,25 @@ pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
     let to = block.spot()
     let _ = bot.drive<bool>("open ${to.text()}", 6000) { bot =>
         if bot.fresh { bot.kit.hands.start() }
-        if Body.menu_info() is .Some(m) { return if m.state_id > 0 || bot.kit.hands.gone > 10 { .Done { value: true } } else { bot.kit.hands.gone += 1; .More { why: "looking into it" } } }
-        let name = block_name(bot, to)
-        if is_empty(mut bot, bot.kit.ground.state(to) ?? 1) { return .Failed { kind: .Missing, why: "there is nothing to open at ${to.text()}" } }
-        if come_close(mut bot, to) is .Some(step) { return step }
-        if safe_hand(mut bot) is .Some(why) { return .More { why } }
-        if !at_crosshair(mut bot) { return seen_or_failed(mut bot, name) }
-        bot.kit.hands.busy += 1
-        if bot.kit.hands.busy > 40 { return .Failed { kind: .Refused, why: why_shut(mut bot, to, name) } }
-        if bot.kit.hands.busy % 10 == 1 { bot.tick.tap(marrow.ACTION_USE) }
-        .More { why: "opening" }
+        open_at(mut bot, to)
     }?
+}
+
+/// One tick towards the open screen of a container.
+priv fn open_at(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
+    if Body.menu_info() is .Some(m) {
+        bot.kit.hands.gone += 1
+        return if m.state_id > 0 || bot.kit.hands.gone > 10 { .Done { value: true } } else { .More { why: "looking into it" } }
+    }
+    let name = block_name(bot, to)
+    if is_empty(mut bot, state_at(bot, to)) { return .Failed { kind: .Missing, why: "there is nothing to open at ${to.text()}" } }
+    if come_close(mut bot, to) is .Some(step) { return step }
+    if safe_hand(mut bot) is .Some(why) { return .More { why } }
+    if !at_crosshair(mut bot) { return seen_or_failed(mut bot, name) }
+    bot.kit.hands.busy += 1
+    if bot.kit.hands.busy > 40 { return .Failed { kind: .Refused, why: why_shut(mut bot, to, name) } }
+    if bot.kit.hands.busy % 10 == 1 { bot.tick.tap(marrow.ACTION_USE) }
+    .More { why: "opening $name" }
 }
 
 priv fn why_shut(mut bot: Bot, to: Pos, name: str) -> str needs { Body } {
@@ -242,9 +250,12 @@ priv fn free_slot(slots: [marrow.StackHandle], from: u64, to: u64, want: u64) ->
 
 /// One click towards the wanted number of an item in the bag: `goal` stay when it is put in, `goal` are there when it is taken out.
 /// Whole stacks move with one click, a part of a stack is counted out on the cursor. Answers how many could not be moved.
-priv fn shift(mut bot: Bot, item: str, goal: u32, into: bool) -> Step<u32> needs { Body } {
+/// When somebody closed the screen in between, it is opened again.
+priv fn shift(mut bot: Bot, box_at: Pos, item: str, goal: u32, into: bool) -> Step<u32> needs { Body } {
     if bot.fresh { bot.kit.hands.start(); bot.tick.count = -1 }
-    let .Some(m) = Body.menu_info() else { return .Failed { kind: .Refused, why: "the chest was closed" } }
+    let .Some(m) = Body.menu_info() else {
+        return match open_at(mut bot, box_at) { .Failed { kind, why } => .Failed { kind, why }, .More { why } => .More { why }, .Done { .. } => .More { why: "opening it again" } }
+    }
     let slots: Vec<marrow.StackHandle> = Vec.filled<marrow.StackHandle>(m.slot_count.to_u64(), marrow.stack_handle_empty())
     let _ = Body.menu_slots(mut slots)
     let (want, end, box) = (hash_of(item), slots.len(), (m.slot_count - m.player_slot_count).to_u64())
