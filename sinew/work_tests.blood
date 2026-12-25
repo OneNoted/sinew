@@ -370,6 +370,14 @@ test "a step in which nothing happens ends after a while" {
     assert stage.log().get_cloned(stage.log().len() - 1) == .Some("test: gave up, nothing happens any more, it was thinking")
 }
 
+fn naps(mut bot: Bot) needs { Body } fails { Stop } { bot.wait(500)?; bot.goto(at(4, 64, 4))? }
+
+test "a long wait does not count for the step after it" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 600) { bot => try naps(mut bot) } == "test: done" }
+}
+
 fn dawdles(mut bot: Bot) needs { Body } fails { Stop } { let _ = bot.work<bool>("dawdle", 6000) { _ => .More { why: "thinking" } }? }
 
 test "every way to fail at placing says what is true" {

@@ -187,8 +187,8 @@ const LISTLESS: u32 = 440
 @inline
 fn Bot.work<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -> Step<T>) -> T fails { Stop } {
     bot.drive<T>(name, limit) { bot =>
+        if bot.fresh { bot.kit.idle = 0 }
         if bot.kit.idle > LISTLESS {
-            bot.kit.idle = 0
             return .Failed { kind: .Stuck, why: "nothing happens any more, it was ${bot.status}" }
         }
         body(mut bot)
