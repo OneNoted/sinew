@@ -37,6 +37,8 @@ struct Planner {
     start: u32 = 0
     edge: u32 = NONE
     edge_rank: f64 = 0.0
+    /// Sections that were not read yet when the search began.
+    missing: u32 = 0
 }
 
 const NONE: u32 = 0xFFFF_FFFF
@@ -58,6 +60,7 @@ fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
     p.round += 1
     p.goal = goal
     p.lo = g.lo
+    p.missing = g.missing
     p.seen = 0
     p.route.clear()
     p.open.clear()
@@ -131,11 +134,17 @@ fn Planner.spread(mut p: Planner, g: Ground, slot: u32, grudges: [Grudge]) {
     }
 }
 
+/// Nanoseconds a search may take in one tick.
+const HASTE: u64 = 800_000
+
 /// Looks at up to `budget` more places. Call it once a tick until the state is no longer `.Busy`.
-fn Planner.work(mut p: Planner, g: Ground, grudges: [Grudge], budget: u32) -> Hunt {
+fn Planner.work(mut p: Planner, g: Ground, grudges: [Grudge], budget: u32) -> Hunt needs { Body } {
     if !(p.state is .Busy) { return p.state }
-    for _ in 0..budget {
+    let from = Body.now_ns()
+    for i in 0..budget {
+        if i & 31 == 31 && Body.now_ns() - from > HASTE { return .Busy }
         let .Some(next) = p.open.pop() else {
+            if p.edge != NONE && g.missing < p.missing { let (start, goal) = (g.cell_of(p.start.to_u64()), p.goal); p.begin(g, start, goal); return .Busy }
             let known = p.goal.spot() is .Some(c) && !(g.room(c) is .Unknown)
             p.state = if known || p.edge == NONE { .Hopeless } else if p.edge == p.start { .Unseen } else { .Partly }
             if p.state is .Partly { p.finish(g, p.edge) }

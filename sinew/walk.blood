@@ -53,7 +53,7 @@ priv fn walk(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
     follow_route(mut bot, here, goal)
 }
 
-priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> {
+priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } {
     if !bot.kit.ground.knows(here_of(bot), 8) && bot.run.ticks - bot.kit.legs.since < 60 { return .More { why: "waiting for the world around" } }
     if !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != goal || bot.kit.plan.lo != bot.kit.ground.lo { bot.kit.plan.begin(bot.kit.ground, here, goal) }
     let found = bot.kit.plan.work(bot.kit.ground, bot.kit.grudges, BUDGET)

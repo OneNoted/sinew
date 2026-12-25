@@ -84,6 +84,8 @@ fn Shapes.learn(mut k: Shapes, state: u32) needs { Body } {
     k.all[i] = kind
 }
 
+fn Shapes.is_new(k: Shapes, state: u32) -> bool { state > 0 && state < 1_000_000 && (state.to_u64() >= k.all.len() || !k.all[state.to_u64()].known) }
+
 fn Shapes.of(mut k: Shapes, state: u32) -> Shape needs { Body } {
     if state == marrow.BLOCK_UNLOADED { return Shape {} }
     if state == 0 { return Shape { room: .Open, known: true } }
@@ -118,8 +120,11 @@ const WIDE: i32 = 96
 const TALL: i32 = 64
 const SIDE: i32 = 16
 const CUBE: u64 = 4096
-/// Sections read in one tick.
+/// Sections read in one tick, when they do not take longer than `READING` nanoseconds.
 const READS: u32 = 4
+const READING: u64 = 700_000
+const NO_ROOMS: [Room; 16] = [.Unknown; 16]
+const NO_STATES: [u32; 16] = [marrow.BLOCK_UNLOADED; 16]
 
 priv fn wrap(v: i32, n: i32) -> i32 { let r = v % n; if r < 0 { r + n } else { r } }
 
@@ -147,24 +152,33 @@ fn Ground.room(g: Ground, c: Pos) -> Room { if g.slot(c) is .Some(i) { g.rooms[i
 fn Ground.forget(mut g: Ground, low: Pos) {
     for y in 0..SIDE { for z in 0..SIDE {
         let row = place(low.plus(0, y, z))
-        for x in 0..SIDE.to_u64() { g.rooms[row + x] = .Unknown; g.states[row + x] = marrow.BLOCK_UNLOADED }
+        std.buf.copy_from_slice(mut g.rooms.items, row, NO_ROOMS, 0, 16)
+        std.buf.copy_from_slice(mut g.states.items, row, NO_STATES, 0, 16)
     } }
 }
 
-fn Ground.read(mut g: Ground, low: Pos) needs { Body } {
+/// Reads one section. Answers false when it has too many new blocks for this tick, then the next tick goes on with it.
+fn Ground.read(mut g: Ground, low: Pos, from_ns: u64) -> bool needs { Body } {
     let raw: [u32; 4096] = [0; 4096]
     let _ = Body.get_blocks(g.dim, low.x, low.y, low.z, 16, 16, 16, mut raw)
-    let (last, room, from): (u32, Room, u64) = (0, .Open, 0)
+    let (last, room, from, new): (u32, Room, u64, u32) = (0, .Open, 0, 0)
+    let rooms: [Room; 16] = NO_ROOMS
     for y in 0..SIDE { for z in 0..SIDE {
         let row = place(low.plus(0, y, z))
         for x in 0..SIDE.to_u64() {
             let s = raw[from + x]
-            if s != last { last = s; room = g.shapes.of(s).room }
-            g.states[row + x] = s
-            g.rooms[row + x] = room
+            if s != last {
+                if g.shapes.is_new(s) { new += 1; if new > 8 && Body.now_ns() - from_ns > READING { return false } }
+                last = s
+                room = g.shapes.of(s).room
+            }
+            rooms[x] = room
         }
+        std.buf.copy_from_slice(mut g.states.items, row, raw, from, 16)
+        std.buf.copy_from_slice(mut g.rooms.items, row, rooms, 0, 16)
         from += 16
     } }
+    true
 }
 
 /// Moves the piece along, takes over what changed and reads a few missing sections, the nearest first.
@@ -200,12 +214,14 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos) needs { Body } {
             break
         }
     } } }
+    let from = Body.now_ns()
     for one in best {
         let .Some(low) = one else { break }
+        if g.busy && Body.now_ns() - from > READING { break }
         let i = section(low)
         if !Body.is_loaded(dim, low.x >> 4, low.z >> 4) { g.again[i] = g.tick + 20; continue }
-        g.read(low)
         g.busy = true
+        if !g.read(low, from) { break }
         g.held[i] = .Some(low)
         g.missing -= 1
         g.edition += 1

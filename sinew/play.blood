@@ -73,6 +73,7 @@ struct Kit {
     plan: Planner = Planner {}
     legs: Legs = Legs {}
     hands: Hands = Hands {}
+    scan: Scan = Scan {}
     grudges: Vec<Grudge> = []
     shunned: Vec<Pos> = []
     body: Moving = Moving {}
@@ -164,6 +165,7 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
         if mine { bot.run.mode = .Running; bot.run.note = ""; bot.kit.hand.open = std.num.min(bot.kit.hand.open, 1) }
     }
     if bot.run.mode == .Off {
+        bot.warm()
         if bot.run.name == name { bot.kit.sign.age += 1 }
     }
     if !mine { return false }
@@ -210,6 +212,27 @@ priv fn Bot.clear(mut bot: Bot, move run: Run) {
     bot = Bot { run, agreed, kit: Kit { ground, plan } }
     for h in mut bot.kit.ground.held { h = .None }
     bot.kit.plan.state = .Idle
+}
+
+/// Room for the block states of the game. A mod may add more, then the list grows.
+const STATES: u64 = 32_768
+
+/// Makes the big arrays while nothing runs, one in a tick, so the start does not stutter.
+priv fn Bot.warm(mut bot: Bot) {
+    let cells = CUBE * 144
+    if bot.kit.ground.rooms.is_empty() {
+        if bot.kit.ground.states.is_empty() { bot.kit.ground.states = Vec.filled(cells, marrow.BLOCK_UNLOADED); return }
+        if bot.kit.ground.shapes.all.is_empty() { bot.kit.ground.shapes.all = Vec.filled(STATES, Shape {}); return }
+        bot.kit.ground.held = Vec.filled(144, .None)
+        bot.kit.ground.again = Vec.filled(144, 0)
+        bot.kit.ground.rooms = Vec.filled(cells, .Unknown)
+        return
+    }
+    if !bot.kit.plan.stamp.is_empty() { return }
+    if bot.kit.plan.cost_to.is_empty() { bot.kit.plan.cost_to = Vec.filled(cells, 0); return }
+    if bot.kit.plan.from.is_empty() { bot.kit.plan.from = Vec.filled(cells, NONE); return }
+    if bot.kit.plan.shut.is_empty() { bot.kit.plan.shut = Vec.filled(cells, 0); return }
+    bot.kit.plan.stamp = Vec.filled(cells, 0)
 }
 
 /// The address of the server when it is somebody else's, and nothing in single player or on this machine.
