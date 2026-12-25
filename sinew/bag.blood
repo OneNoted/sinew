@@ -36,7 +36,7 @@ pub fn Bot.store(mut bot: Bot, item: str, o: Store = Store {}) needs { Body } fa
         if bot.count(item)? <= o.keep { return true }
         let chest = if o.at is .Some(p) { p } else { bot.find("chest")?.at }
         bot.open(chest)?
-        let _ = bot.drive<bool>("put $item", 400) { bot => put(mut bot, hash_of(item), item, o.keep) }?
+        let _ = bot.drive<bool>("put $item", 400) { bot => put(mut bot, chest, hash_of(item), item, o.keep) }?
         bot.close_screen()?
         true
     }?
@@ -45,22 +45,27 @@ pub fn Bot.store(mut bot: Bot, item: str, o: Store = Store {}) needs { Body } fa
 /// Walks to a container, opens it and waits for its screen.
 pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
     let to = block.spot()
-    let _ = bot.drive<bool>("open ${to.text()}", 6000) { bot =>
-        if bot.fresh { bot.kit.hands = Hands {} }
-        if Body.menu_info().is_some() { return .Done { value: true } }
-        if come_close(mut bot, to) is .Some(step) { return step }
-        bot.tick.look(to.middle())
-        bot.kit.hands.busy += 1
-        if bot.kit.hands.busy > 60 { return .Failed { kind: .Refused, why: "${block_name(bot, to)} at ${to.text()} does not open" } }
-        if bot.tick.now.target == .Some(to) && bot.kit.hands.busy % 10 == 5 { bot.tick.tap(marrow.ACTION_USE) }
-        .More { why: "opening" }
-    }?
+    let _ = bot.drive<bool>("open ${to.text()}", 6000) { bot => open_at(mut bot, to) }?
+}
+
+priv fn open_at(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
+    if bot.fresh { bot.kit.hands = Hands {} }
+    if Body.menu_info().is_some() { return .Done { value: true } }
+    if come_close(mut bot, to) is .Some(step) { return step }
+    bot.tick.look(to.middle())
+    let clutter = if bot.tick.now.target is .Some(c) { c != to && covers(block_name(bot, c)) } else { false }
+    if clutter { bot.tick.press(marrow.ACTION_ATTACK); return .More { why: "clearing the view" } }
+    bot.kit.hands.busy += 1
+    if bot.kit.hands.busy > 60 { return .Failed { kind: .Refused, why: "${block_name(bot, to)} at ${to.text()} does not open" } }
+    if bot.tick.now.target == .Some(to) && bot.kit.hands.busy % 10 == 5 { bot.tick.tap(marrow.ACTION_USE) }
+    .More { why: "opening ${block_name(bot, to)}" }
 }
 
 /// Closes the open container.
 pub fn Bot.close_screen(mut bot: Bot) needs { Body } fails { Stop } {
-    let _ = bot.drive<bool>("close", 40) { _ =>
+    let _ = bot.drive<bool>("close", 40) { bot =>
         if Body.menu_info().is_none() { return .Done { value: true } }
+        bot.kit.hand.closes = true
         let _ = Body.close_local_screen()
         .More { why: "closing" }
     }?
@@ -75,9 +80,9 @@ priv fn bag_count(want: u64) -> u32 needs { Body } {
     sum.to_u32()
 }
 
-priv fn put(mut bot: Bot, want: u64, item: str, keep: u32) -> Step<bool> needs { Body } {
-    if bot.fresh { bot.kit.hands = Hands {}; bot.tick.count = 0 }
-    let .Some(m) = Body.menu_info() else { return .Failed { kind: .Refused, why: "the chest was closed" } }
+priv fn put(mut bot: Bot, chest: Pos, want: u64, item: str, keep: u32) -> Step<bool> needs { Body } {
+    let .Some(m) = Body.menu_info() else { return open_at(mut bot, chest) }
+    if bot.tick.phase == 0 { bot.tick.phase = 1; bot.kit.hands = Hands {}; bot.tick.count = 0 }
     let slots: Vec<marrow.StackHandle> = Vec.filled<marrow.StackHandle>(m.slot_count.to_u64(), marrow.stack_handle_empty())
     let _ = Body.menu_slots(mut slots)
     let (left, from): (i64, Option<u64>) = (0, .None)

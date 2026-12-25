@@ -27,6 +27,10 @@ pub service Body {
     priv fn menu_info() -> Option<marrow.MenuInfo>
     priv fn menu_slots(mut out: [marrow.StackHandle]) -> u32
     priv fn mods_mask() -> u8
+    priv fn mouse_buttons() -> u32
+    priv fn mouse_pos() -> (f32, f32)
+    /// Nanoseconds of a clock that never goes back, for the time a tick may take.
+    priv fn now_ns() -> u64
     priv fn player_dim(player_id: u32) -> i32
     priv fn player_list(mut out: [u32]) -> u32
     priv fn player_name(player_id: u32) -> str
@@ -37,6 +41,7 @@ pub service Body {
     priv fn player_uuid(player_id: u32) -> Option<(u64, u64)>
     priv fn player_vitals(player_id: u32) -> Option<marrow.PlayerVitals>
     priv fn send_chat(text: str) -> bool
+    priv fn server_address(mut out: [u8]) -> u32
     priv fn turn_view(delta_yaw: f32, delta_pitch: f32)
     priv fn view_angles() -> (f32, f32)
 }
@@ -67,6 +72,9 @@ pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, 
     fn menu_info() -> Option<marrow.MenuInfo> { marrow.Ui.menu_info() }
     fn menu_slots(mut out: [marrow.StackHandle]) -> u32 { marrow.Ui.menu_slots(mut out) }
     fn mods_mask() -> u8 { marrow.Input.mods_mask() }
+    fn mouse_buttons() -> u32 { marrow.Input.mouse_buttons() }
+    fn mouse_pos() -> (f32, f32) { marrow.Input.mouse_pos() }
+    fn now_ns() -> u64 { marrow.Core.monotonic_ns() }
     fn player_dim(player_id: u32) -> i32 { marrow.WorldRead.player_dim(player_id) }
     fn player_list(mut out: [u32]) -> u32 { marrow.WorldRead.player_list(mut out) }
     fn player_name(player_id: u32) -> str { marrow.WorldRead.player_name(player_id) }
@@ -77,6 +85,7 @@ pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, 
     fn player_uuid(player_id: u32) -> Option<(u64, u64)> { marrow.WorldRead.player_uuid(player_id) }
     fn player_vitals(player_id: u32) -> Option<marrow.PlayerVitals> { marrow.WorldRead.player_vitals(player_id) }
     fn send_chat(text: str) -> bool { marrow.Ui.send_chat(text) }
+    fn server_address(mut out: [u8]) -> u32 { marrow.Ui.server_address(mut out) }
     fn turn_view(delta_yaw: f32, delta_pitch: f32) { marrow.InputWrite.turn_view(delta_yaw, delta_pitch) }
     fn view_angles() -> (f32, f32) { marrow.Input.view_angles() }
 }
