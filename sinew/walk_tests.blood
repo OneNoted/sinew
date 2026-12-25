@@ -1,7 +1,7 @@
 namespace sinew
 
-/// What a walk on the stage was like.
-priv struct Trip { ticks: u32 = 0, blocks: f64 = 0.0, turned: f64 = 0.0, fell: f64 = 0.0, still: u32 = 0, end: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }, said: str = "", spots: Vec<Pos> = [] }
+/// What a walk on the stage was like. `swung` are the degrees that the view turned back again within half a second.
+priv struct Trip { ticks: u32 = 0, blocks: f64 = 0.0, turned: f64 = 0.0, swung: f64 = 0.0, fell: f64 = 0.0, still: u32 = 0, end: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }, said: str = "", spots: Vec<Pos> = [] }
 
 fn goes(mut bot: Bot, to: Goal) needs { Body } fails { Stop } { bot.goto(to)? }
 
@@ -11,13 +11,19 @@ fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200) -> Trip {
     provide { marrow.SimHost(stage.sim), Body.Live } {
         stage.tap('T')
         let (from, yaw) = (stage.body.pos, stage.sim.with_mutex { st => st.yaw })
+        let (swing, was, rests): (f32, f32, u32) = (0.0, 0.0, 0)
         while trip.ticks < limit {
             stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, to) } }
             trip.ticks += 1
             let (here, view) = (stage.body.pos, stage.sim.with_mutex { st => st.yaw })
             let far = flat(from, here)
             trip.blocks += far
-            trip.turned += std.f32.abs(turn_between(yaw, view)).to_f64()
+            let turn = turn_between(yaw, view)
+            trip.turned += std.f32.abs(turn).to_f64()
+            rests = if std.f32.abs(turn) < 0.3 { rests + 1 } else { 0 }
+            if turn * swing < 0.0 { was = swing; swing = 0.0 } else if rests > 9 { was = 0.0; swing = 0.0 }
+            swing += turn
+            if was != 0.0 { trip.swung += (std.num.min(std.f32.abs(swing), std.f32.abs(was)) - std.num.min(std.f32.abs(swing - turn), std.f32.abs(was))).to_f64() }
             trip.fell = std.num.max(trip.fell, stage.body.fell)
             if far < 0.02 { trip.still += 1 }
             trip.spots.push(pos_of(here))
@@ -30,6 +36,35 @@ fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200) -> Trip {
     }
     trip.end = stage.body.pos
     trip
+}
+
+/// The ground of a small country of hills, with a trunk here and there.
+priv fn hills(mut stage: Stage, seed: i32) {
+    for x in -24..80i32 { for z in -24..24i32 {
+        let (a, b) = ((x + seed * 37).to_f64(), (z + seed * 11).to_f64())
+        let high = 68 + (std.f64.sin(a / 7.0) * 2.4 + std.f64.cos(b / 5.0) * 2.0 + std.f64.sin((a + b) / 13.0) * 2.5).to_i32()
+        stage.build("stone", at(x, 60, z), at(x, high - 1, z))
+        if (x * 7 + z * 13 + seed * 5) % 19 == 0 { stage.build("stone", at(x, high, z), at(x, high + 4, z)) }
+    } }
+}
+
+test "on a way over hills the view does not swing back and forth" {
+    let (turned, swung, blocks): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for seed in [0i32, 1, 4, 7] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build("air", at(-24, 63, -24), at(24, 63, 24))
+        hills(mut stage, seed)
+        stage.body.pos = marrow.Vec3d { x: -8.5, y: 80.0, z: 0.5 }
+        let trip = travel(mut stage, .Column { x: 60, z: seed * 5 - 18 })
+        assert trip.said == "test: done"
+        assert trip.ticks < 290
+        turned += trip.turned
+        swung += trip.swung
+        blocks += trip.blocks
+    }
+    assert turned < blocks * 4.0
+    assert swung < blocks * 1.1
 }
 
 test "he walks off at once while the view still turns" {

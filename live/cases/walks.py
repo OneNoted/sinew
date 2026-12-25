@@ -167,3 +167,33 @@ def parkour(g):
     off, late = misses(g)
     g.note("turns that came a tick late", late)
     g.check("the look-ahead fits the game", not off, off[:5])
+
+
+def door(kind, x, z, *states):
+    """Both halves of a door that somebody who walks along the lane goes through."""
+    said = ",".join(("facing=south", *states))
+    return ((f"{kind}[half=lower,{said}]", x, 0, z, x, 0, z), (f"{kind}[half=upper,{said}]", x, 1, z, x, 1, z))
+
+
+@case("live.doors")
+def doors(g):
+    """Through a shut door, a gate in a fence, past an iron door, through an open door and a pair of doors, and back again."""
+    walls = [("stone", -6, 0, z, 6, 2, z) for z in (10, 30, 40, 50)]
+    lane(
+        g, *walls, ("oak_fence", -6, 0, 20, 6, 0, 20), ("oak_fence_gate[facing=south]", 3, 0, 20, 3, 0, 20), *door("oak_door", 0, 10), *door("iron_door", 0, 30),
+        *door("birch_door", -4, 30), *door("spruce_door", 2, 40, "open=true"), *door("oak_door", 0, 50, "hinge=left"), *door("oak_door", -1, 50, "hinge=right"),
+    )
+    g.tell("clear Dev")
+    g.play()
+    time.sleep(2)
+    g.picture("at the first door")
+    said = g.finish(90)
+    way = [t for t in g.me.ticks() if t.n >= g.first]
+    g.note("ticks", way[-1].n - way[0].n)
+    g.check("the script says it is done", said == "Doors: done", said)
+    g.check("it went to the other end", max(t.z for t in way) > 59.5, max(t.z for t in way))
+    g.check("it came back", math.dist(way[-1][1:4], (0.5, LANE, 0.5)) < 0.7, way[-1][1:4])
+    g.check("the iron door is still shut", g.ask(f"execute if block 0 {LANE} 30 iron_door[open=false]", r"Test (passed|failed)").group(1) == "passed")
+    off, late = misses(g)
+    g.note("turns that came a tick late", late)
+    g.check("the look-ahead fits the game", not off, off[:5])

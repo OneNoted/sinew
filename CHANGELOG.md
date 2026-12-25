@@ -15,6 +15,8 @@ The first version. It runs in Minecraft 26.4.1 on the newest Marrow.
 
 - `goto` and `follow` over hills, through forests, snow, jungle and water. He sprints, jumps on long straights, climbs one block, drops up to three and swims with sprint.
 - He plans over everything the game has loaded, plans the next stretch while he walks and does not go back and forth.
+- He leaps over gaps of three blocks, and of four when he lands lower. He plays each leap through before he runs up to it, and the next one while he is still in the air.
+- He opens wooden doors and fence gates on his way.
 - He looks ahead before each step with the same motion as the game, walks around fields and does not walk off a cliff. He comes up for air, and he cuts through leaves when nothing else leads out of them.
 - He steps to the side or backwards while the view still turns, and the view speeds up and slows down like a head does.
 
