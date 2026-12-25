@@ -43,7 +43,7 @@ def compiler():
     own = sorted({"sinew", "cookbook", "live", "bench", *packages()})
     tested = sorted({path.parent.name for path in ROOT.glob("*/*tests.blood")})
     good = True
-    for words in (["check"], ["lint", *own], ["test", *tested]):
+    for words in (["check"], ["lint", *own], ["test", *tested, "--timeout", "240"]):
         done = run(blood(*words), capture_output=True)
         lines = (done.stdout + done.stderr).splitlines()
         bad = [line for line in lines if " warning lint[" in line and not line.startswith("sdk/")] if words[0] == "lint" else []
