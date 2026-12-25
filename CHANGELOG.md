@@ -19,7 +19,7 @@ The first version. It runs in Minecraft 26.4.1 on Marrow at the commit in [`pins
 
 ### Working
 
-- `collect` picks the tree that gives the most logs for the time and cuts it to the last log. For a tall one he goes up on his own blocks and takes them back. Logs in a wall stay where they are.
+- `collect` picks the tree that gives the most logs for the time and cuts every log of it he can get at. For a tall one he goes up on his own blocks and takes them back. Logs in a wall stay where they are.
 - `dig` takes the quickest tool in the bag and refuses a block that would give nothing. `pick_up`, `eat`, `equip`, and `use_on` for doors, levers and beds.
 - `place` puts a block on the ground, on another block or under his feet, and `clean_up` takes back everything he placed, also after a reload or a stopped script.
 - `store` and `take` count exactly, know chests, double chests and barrels, and go on to the next one when one is full or empty.
