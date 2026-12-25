@@ -313,7 +313,7 @@ priv fn Bot.send(mut bot: Bot) needs { Body } {
     if frames < 2 { if dy != 0.0 || dp != 0.0 { Body.turn_view(dy, dp) } } else { bot.kit.turn = Turn { yaw: dy, pitch: dp, frames } }
     bot.kit.frames_before = bot.kit.frames
     bot.kit.frames = 0
-    bot.run.view = .Some((bot.tick.now.yaw + dy, bot.tick.now.pitch + dp))
+    bot.run.view = if bot.tick.now.screen_open { .None } else { .Some((bot.tick.now.yaw + dy, bot.tick.now.pitch + dp)) }
     let still = hold == 0 && click == 0 && dy == 0.0 && dp == 0.0 && std.f64.hypot(bot.tick.now.vel.x, bot.tick.now.vel.z) < 0.02
     bot.kit.idle = if still && !bot.tick.now.screen_open { bot.kit.idle + 1 } else { 0 }
     if bot.kit.idle == 40 { bot.note("stands still: ${bot.status}") }

@@ -30,7 +30,9 @@ priv fn glide(yaw: f32, pitch: f32, was: Gaze, most: f32, ease: f32 = EASE) -> (
 
 /// Turns the wish to look at a point into a calm turn, and the wish to walk to that point into the keys that fit the view.
 /// So the body can walk to one side while the view still turns, and a step or two needs no turn at all.
+/// The game does not turn the view while a screen is open.
 priv fn turn_head(mut bot: Bot) -> (f32, f32) {
+    if bot.tick.now.screen_open { bot.kit.gaze = Gaze {}; return (0.0, 0.0) }
     let was = bot.kit.gaze
     if bot.tick.steady && bot.tick.look is .Some(point) {
         let (yaw, pitch) = turn_to(bot, point)

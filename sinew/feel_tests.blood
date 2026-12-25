@@ -120,6 +120,24 @@ test "the key with shift ends it in a dig and in an open chest" {
     }
 }
 
+fn peeks(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.act("peek", 40) { t => t.look(at(9, 65, 1).middle()); if t.ticks == 2 { t.tap(marrow.ACTION_USE) }; t.now.screen_open }?
+    bot.wait(0)?
+    bot.close_screen()?
+    bot.wait(30)?
+}
+
+test "a view that was still turning when a chest opened is no hand of the player" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.put("chest", at(0, 65, 2))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(120) { => play("peeks", key: 'T') { bot => try peeks(mut bot) } }
+    }
+    assert last(stage) == "peeks: done"
+}
+
 test "the mouse wheel takes over" {
     let stage = home_with_chores()
     defer stage.close()

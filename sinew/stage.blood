@@ -11,6 +11,9 @@ pub struct Stage {
     priv ground: Ground = Ground {}
     priv near: Vec<Cube> = []
     priv slot: u32 = 0
+    /// Where the player looked in the last tick, and whether a screen was open then. The game does not turn the view until it is closed.
+    priv view: [f32; 2] = [0.0; 2]
+    priv shown: bool = false
     priv dug: u32 = 0
     priv digs: Option<Pos> = .None
     priv chewed: u32 = 0
@@ -143,6 +146,8 @@ fn Stage.drop(mut g: Stage, item: u64, at: marrow.Vec3d) needs { marrow.WorldWri
 }
 
 priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.WorldWrite } {
+    if g.shown { let was = g.view; g.sim.with_mutex { st => st.yaw = was[0]; st.pitch = was[1] } }
+    g.view = g.sim.with_mutex { st => [st.yaw, st.pitch] }
     let (yaw, pitch, keys, clicks) = g.sim.with_mutex { st => (st.yaw.to_f64(), st.pitch.to_f64() * std.f64.PI / 180.0, st.raw_actions | st.mod_held_actions, st.action_clicks) }
     g.ticks += 1
     if menu_open(g.sim) { keys = 0; clicks = 0 }
@@ -194,5 +199,6 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     }
     for line in said { g.said.push(line.clone()) }
     g.menu()
+    g.shown = menu_open(g.sim)
     marrow.sim_advance_frame(g.sim)
 }
