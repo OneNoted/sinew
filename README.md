@@ -101,18 +101,16 @@ You can change the script while it runs. `tools/dev wood_run --game-dir <folder 
 
 ## Start
 
-You need Linux or macOS, Python 3, Clang 16 or newer, Java 25, Blood and Marrow. [`pins.env`](pins.env) names the versions that fit. Sinew uses calls of Marrow that are newer than its release 0.3.6, so build Marrow from the commit in that file, as its readme says.
+You need Linux or macOS, Python 3, Clang 16 or newer, Java 25 and Blood. Sinew follows the newest release of Marrow. `tools/sdk` fetches it with everything that belongs to it, and says when it wants another Blood.
 
 ```sh
-tools/sdk                 # fetches the pinned Marrow and installs its SDK into sdk/
+tools/sdk                 # fetches the newest Marrow, run it again whenever you want the next one
 tools/check               # checks the code and runs all tests
 tools/new wood_run        # makes your own script, you only edit wood_run/lib.blood
 tools/pack wood_run       # writes one file for the game and prints where it is
-marrow install --prism <instance> --mc 26.4.1 --pack <file>
+.marrow/bin/marrow install --prism <instance> --mc 26.4.1 --pack <file>
 tools/dev wood_run --game-dir <folder of the game>   # loads each change while you play
 ```
-
-A Marrow you built yourself also wants to know its parts: `--agent-jar`, `--bridge-jar` and `--dll`.
 
 If a program is not on your `PATH`, copy `local.env.example` to `local.env` and write its place there.
 
@@ -169,9 +167,8 @@ def roam(g):
 | Name | What |
 |---|---|
 | `SINEW_BLOOD_HOME` | Folder of the Blood toolchain, when the `blood` on your `PATH` is another version |
-| `SINEW_BLOOD`, `SINEW_MARROW` | How to start the two programs, when they are not on your `PATH` |
-| `SINEW_MARROW_SOURCE` | A checkout of Marrow at the pinned commit. Without it `tools/sdk` fetches one |
-| `SINEW_MARROW_LIB`, `SINEW_MARROW_HOST` | The native library you built, and the folder with the two jars |
+| `SINEW_BLOOD` | How to start Blood, when it is not on your `PATH` |
+| `SINEW_MARROW`, `SINEW_MARROW_LIB`, `SINEW_MARROW_HOST` | The program, the library and the folder with the two jars, when you want to try a Marrow you built yourself |
 | `SINEW_MINECRAFT` | Folder with `assets/` and `versions/26.4.1/`. Next to the version file it needs a `classpath.txt` with all libraries and the game |
 | `SINEW_SERVER` | `server.jar` of Minecraft 26.4.1 |
 | `SINEW_JAVA` | Java 25 |

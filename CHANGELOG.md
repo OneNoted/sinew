@@ -2,7 +2,7 @@
 
 ## 0.1.0, not released yet
 
-The first version. It runs in Minecraft 26.4.1 on Marrow at the commit in [`pins.env`](pins.env).
+The first version. It runs in Minecraft 26.4.1 on the newest Marrow.
 
 ### Scripts
 

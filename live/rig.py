@@ -19,6 +19,7 @@ CASES = {}
 Case = namedtuple("Case", "name play about script places friend seconds single server more blurs address wide named")
 Tick = namedtuple("Tick", "n x y z yaw pitch held own flags health food loaded frames jump screen same")
 ALL_CHUNKS = 81
+SEED = 4242
 GROUND, WATER = 1, 4
 NAMES = ["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"]
 OPTIONS = """version:5141
@@ -119,8 +120,8 @@ class Server:
             self.port = probe.getsockname()[1]
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "eula.txt").write_text("eula=true\n")
-        (folder / "server.properties").write_text(PROPERTIES.format(port=self.port, seed=common.PINS["WORLD_SEED"]) + more + "\n")
-        jar = common.need("SINEW_SERVER", "the server.jar of Minecraft " + common.PINS["MINECRAFT"])
+        (folder / "server.properties").write_text(PROPERTIES.format(port=self.port, seed=SEED) + more + "\n")
+        jar = common.need("SINEW_SERVER", "the server.jar of Minecraft " + common.release()["mc"])
         libraries = common.WORK / "server"
         libraries.mkdir(parents=True, exist_ok=True)
         self.process = start([common.setting("SINEW_JAVA", "java"), "-Xmx2G", f"-DbundlerRepoDir={libraries}", "-jar", jar, "nogui"], folder, self.log, stdin=subprocess.PIPE)
@@ -205,8 +206,8 @@ class Client:
         if world:
             shutil.copytree(world, self.game / "saves/lab")
         home = common.need("SINEW_MINECRAFT", "a folder with versions/ and assets/ of Minecraft")
-        host = common.need("SINEW_MARROW_HOST", "the folder with the two jars of Marrow")
-        version = common.PINS["MINECRAFT"]
+        host = common.need("SINEW_MARROW_HOST", "the folder with the two jars of Marrow", common.MARROW / "host")
+        version = common.release()["mc"]
         natives = folder / "natives"
         for part in ("java", "jna", "lwjgl", "netty"):
             (natives / part).mkdir(parents=True)
@@ -218,7 +219,7 @@ class Client:
             "--enable-native-access=ALL-UNNAMED", "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED",
             f"-Djava.library.path={natives}/java", f"-Djna.tmpdir={natives}/jna", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={natives}/lwjgl", f"-Dio.netty.native.workdir={natives}/netty",
             f"-Dmarrow.gamedir={self.game}", "-Dmarrow.agent=true", "-Dmarrow.headless=true", f"-Dmarrow.mc={version}",
-            f"-Dmarrow.dll={common.need('SINEW_MARROW_LIB', 'the native library of Marrow')}", f"-Dmarrow.clot={clot}",
+            f"-Dmarrow.dll={common.need('SINEW_MARROW_LIB', 'the native library of Marrow', next(common.MARROW.glob('lib/libmarrow.*'), ''))}", f"-Dmarrow.clot={clot}",
             "-cp", (home / f"versions/{version}/classpath.txt").read_text().strip(), "net.minecraft.client.main.Main",
             "--username", name, "--version", version, "--gameDir", self.game, "--assetsDir", home / "assets", "--assetIndex", assets,
             "--uuid", "0" * 32, "--accessToken", "0", "--versionType", "release", "--width", "1920" if wide else "1280", "--height", "1080" if wide else "720", *join,
@@ -509,7 +510,7 @@ def blur():
 
 
 def the_world():
-    """The world every run starts from. It is made once from the seed in pins.env."""
+    """The world every run starts from. It is made once from one seed."""
     folder = common.WORK / "world"
     if not (folder / "level.dat").exists():
         made = common.WORK / "making"

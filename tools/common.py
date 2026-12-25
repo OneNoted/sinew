@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -9,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SDK = ROOT / "sdk"
+MARROW = ROOT / ".marrow"
 
 
 def read_env(path):
@@ -16,7 +18,6 @@ def read_env(path):
     return dict(line.split("=", 1) for line in lines if "=" in line)
 
 
-PINS = read_env(ROOT / "pins.env")
 LOCAL = read_env(ROOT / "local.env")
 
 
@@ -24,8 +25,8 @@ def setting(name, default=""):
     return os.path.expandvars(os.path.expanduser(os.environ.get(name) or LOCAL.get(name) or default))
 
 
-def need(name, what):
-    value = setting(name)
+def need(name, what, default=""):
+    value = setting(name, str(default))
     if not value or not Path(value).exists():
         stop(f"{name} must name {what}. Set it in the environment or in local.env, see local.env.example.")
     return Path(value)
@@ -57,7 +58,15 @@ def blood(*args):
 
 
 def marrow(*args):
-    return [*shlex.split(setting("SINEW_MARROW", "marrow")), *map(str, args)]
+    return [*shlex.split(setting("SINEW_MARROW", shlex.quote(str(MARROW / "bin/marrow")))), *map(str, args)]
+
+
+def release():
+    """What `tools/sdk` fetched: the version of Marrow and the Minecraft and Blood it belongs to."""
+    file = MARROW / "release.json"
+    if not file.exists() or not (SDK / "from.txt").exists():
+        stop("Marrow is missing. Run tools/sdk.")
+    return json.loads(file.read_text())
 
 
 def run(command, gigabytes=0, **more):
@@ -76,12 +85,6 @@ def run(command, gigabytes=0, **more):
 def packages():
     found = [path.parent for path in ROOT.glob("*/marrow.blood")] + [path.parent for path in ROOT.glob("live/mods/*/marrow.blood")]
     return {path.name: path for path in found}
-
-
-def check_sdk():
-    mark = SDK / "from.txt"
-    if not mark.exists() or mark.read_text().strip() != PINS["MARROW"]:
-        stop("sdk/ is missing or belongs to another Marrow. Run tools/sdk.")
 
 
 def stage(names, folder, edits=()):
@@ -138,21 +141,20 @@ def change(path, old, new):
 
 
 def fingerprint(folder):
-    digest = hashlib.sha256(PINS["MARROW"].encode())
+    digest = hashlib.sha256(release()["version"].encode())
     for path in sorted(folder.rglob("*.blood")):
         digest.update(str(path.relative_to(folder)).encode() + b"\0" + path.read_bytes())
     return digest.hexdigest()
 
 
 def fuse(folder, out):
-    check_sdk()
     out = Path(out).absolute()
     out.parent.mkdir(parents=True, exist_ok=True)
     mark = out.with_suffix(".inputs")
     print_of = fingerprint(folder)
     if out.exists() and mark.exists() and mark.read_text() == print_of:
         return out
-    command = marrow("fuse", "--compile", folder, "-o", out, "--mc", PINS["MINECRAFT"], "--sdk", SDK, "--db", WORK / "fuse")
+    command = marrow("fuse", "--compile", folder, "-o", out, "--mc", release()["mc"], "--sdk", SDK, "--db", WORK / "fuse")
     done = run(command, 4, capture_output=True)
     if done.returncode or not out.exists():
         stop(f"marrow fuse failed\n{(done.stdout + done.stderr)[-6000:]}")

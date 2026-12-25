@@ -6,7 +6,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.stdout.reconfigure(line_buffering=True)
-from common import PINS, ROOT, blood, check_sdk, packages, run, surface
+from common import ROOT, blood, packages, release, run, surface
 
 KEPT = ROOT / "docs/surface.txt"
 PICTURES = (".png", ".jpg", ".webp")
@@ -32,13 +32,14 @@ def house_rules():
     return found
 
 
-def pins():
-    found = []
-    if f'toolchain: "{PINS["BLOOD"]}"' not in (ROOT / "workspace.blood").read_text():
-        found.append("workspace.blood pins another Blood than pins.env")
+def versions():
+    """Marrow moves on every day. When it wants another Blood or Minecraft, this names the files to change."""
+    marrow, found = release(), []
+    if f'toolchain: "{marrow["blood"]}"' not in (ROOT / "workspace.blood").read_text():
+        found.append(f"Marrow {marrow['version']} wants Blood {marrow['blood']}, workspace.blood names another one")
     for name, folder in packages().items():
-        if f'mc: ["{PINS["MINECRAFT"]}"]' not in (folder / "marrow.blood").read_text():
-            found.append(f"{name}/marrow.blood names another Minecraft than pins.env")
+        if f'mc: ["{marrow["mc"]}"]' not in (folder / "marrow.blood").read_text():
+            found.append(f"Marrow {marrow['version']} is for Minecraft {marrow['mc']}, {name}/marrow.blood names another one")
     return found
 
 
@@ -74,11 +75,10 @@ if said.inside:
 if said.surface:
     KEPT.write_text(surface())
 good = True
-for name, found in (("pins", pins()), ("house rules", house_rules()), ("public surface", public_names())):
+for name, found in ((f"versions, with Marrow {release()['version']}", versions()), ("house rules", house_rules()), ("public surface", public_names())):
     print(f"{'BAD ' if found else 'good'} {name}")
     for line in found:
         print("     " + line)
     good = good and not found
-check_sdk()
 inner = run([sys.executable, ROOT / "tools/check", "--inside"], 4)
 sys.exit(0 if good and inner.returncode == 0 else 1)

@@ -1,49 +1,63 @@
 #!/usr/bin/env python3
+import argparse
+import hashlib
+import io
+import platform
 import shutil
 import sys
+import tarfile
+import urllib.request
 
 sys.dont_write_bytecode = True
-from common import PINS, ROOT, SDK, WORK, marrow, run, setting, stop
+from common import MARROW, SDK, stop
 
-GAP = "packages/sdk/vtable_proxy.blood"
-OLD = """        if player_id == 0u64 {
-            return 0u32
-        }
-        std.sync.Shared.with_mutex<SimState, u32>(s, |mut st: SimState| -> u32 {
-            let .Some(idx) = find_player_idx_u64(st, player_id) else {
-"""
-NEW = """        std.sync.Shared.with_mutex<SimState, u32>(s, |mut st: SimState| -> u32 {
-            let .Some(idx) = find_player_idx(st, player_id.to_u32()) else {
-"""
+HOME = "https://github.com/MarrowMC/marrow/releases"
+SYSTEMS = {("Linux", "x86_64"): "linux-x86_64", ("Darwin", "arm64"): "macos-arm64"}
+
+ask = argparse.ArgumentParser(description="Fetches the newest release of Marrow: its program, its library and its SDK.")
+ask.add_argument("version", nargs="?", help="another release, such as v0.3.9")
+said = ask.parse_args()
 
 
-def git(*args, folder):
-    done = run(["git", "-C", folder, *args], capture_output=True)
-    if done.returncode:
-        stop(f"git {args[0]} failed: {done.stderr.strip()}")
-    return done.stdout.strip()
+def fetch(address):
+    try:
+        with urllib.request.urlopen(address, timeout=60) as page:
+            return page.geturl(), page.read()
+    except OSError as why:
+        stop(f"cannot load {address}: {why}")
 
 
-source = setting("SINEW_MARROW_SOURCE")
-if not source:
-    source = WORK / "marrow"
-    if not source.exists():
-        source.mkdir(parents=True)
-        git("init", "-q", folder=source)
-        git("remote", "add", "origin", PINS["MARROW_REPOSITORY"], folder=source)
-    git("fetch", "-q", "--depth", "1", "origin", PINS["MARROW"], folder=source)
-    git("checkout", "-q", "FETCH_HEAD", folder=source)
-at = git("rev-parse", "HEAD", folder=source)
-if at != PINS["MARROW"]:
-    stop(f"SINEW_MARROW_SOURCE is at {at}, pins.env wants {PINS['MARROW']}")
-shutil.rmtree(SDK, ignore_errors=True)
-done = run(marrow("sdk", "install", "--from", source, "--dest", SDK))
-if done.returncode:
-    stop("marrow sdk install failed")
-file = SDK / GAP
-text = file.read_text()
-if text.count(OLD) != 1:
-    stop("the hotbar slot of the simulator changed in Marrow, look at tools/sdk again")
-file.write_text(text.replace(OLD, NEW))
-(SDK / "from.txt").write_text(PINS["MARROW"] + "\n")
-print(f"sdk/ is Marrow {PINS['MARROW'][:8]}, with one line changed so that the simulator knows the hotbar slot in the hand")
+def unpack(raw, folder):
+    with tarfile.open(fileobj=io.BytesIO(raw)) as inside:
+        inside.extractall(folder, filter="data")
+
+
+system = SYSTEMS.get((platform.system(), platform.machine()))
+if not system:
+    stop(f"Marrow has no release for {platform.system()} on {platform.machine()}")
+version = said.version or fetch(f"{HOME}/latest")[0].rsplit("/", 1)[-1]
+mark = SDK / "from.txt"
+if mark.exists() and (MARROW / "release.json").exists() and mark.read_text().strip() == version:
+    sys.exit(print(f"Marrow {version} is here already"))
+sums = dict(reversed(line.split()) for line in fetch(f"{HOME}/download/{version}/SHA256SUMS")[1].decode().splitlines())
+
+
+def part(name):
+    raw = fetch(f"{HOME}/download/{version}/{name}")[1]
+    if hashlib.sha256(raw).hexdigest() != sums.get(name, sums.get("*" + name)):
+        stop(f"{name} of {version} is damaged, its checksum is wrong")
+    return raw
+
+
+parts = {name: part(name) for name in (f"marrow-{version}-{system}.tar.gz", f"marrow-sdk-{version}.tar.gz", "marrow-agent-core.jar", "marrow-bridge-core.jar", "release.json")}
+for folder in (SDK, MARROW):
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+(MARROW / "host").mkdir()
+for name, raw in parts.items():
+    if name.endswith(".tar.gz"):
+        unpack(raw, SDK if "-sdk-" in name else MARROW)
+    else:
+        (MARROW / "host" / name if name.endswith(".jar") else MARROW / name).write_bytes(raw)
+mark.write_text(version + "\n")
+print(f"Marrow {version} is ready")

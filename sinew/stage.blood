@@ -132,6 +132,7 @@ fn Stage.state(mut g: Stage, name: str) -> u32 {
     let flags: u32 = (if drops_down(plain) { marrow.BLOCK_FALLS } else { 0 }) | (if plain.contains("obsidian") || plain.ends_with("_ore") { marrow.BLOCK_NEEDS_TOOL } else { 0 }) | (if plain == "short_grass" { marrow.BLOCK_REPLACEABLE } else { 0 })
     let boxes: Vec<f32> = if bare { [] } else { [0.0, 0.0, 0.0, 1.0, top, 1.0] }
     marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, flags, if plain == "bedrock" { -1.0 } else { 2.0 }, boxes)
+    if bare { marrow.sim_set_block_outline_boxes(g.sim, id, if plain.contains("torch") { [0.4, 0.0, 0.4, 0.6, 0.6, 0.6] } else if plain.contains("door") { [0.0, 0.0, 0.0, 0.1875, 1.0, 1.0] } else { [0.1, 0.0, 0.1, 0.9, 0.8, 0.9] }) }
     id
 }
 
@@ -162,7 +163,7 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)
     let (drop, level) = std.f64.sin_cos(pitch)
     let eye = marrow.Vec3d { y: here.y + EYE, ..here }
-    let aim = marrow.WorldRead.raycast(0, eye, marrow.Vec3d { x: - sin * level, y: - drop, z: cos * level }, 4.5)
+    let aim = marrow.WorldRead.raycast_shapes(0, marrow.Vec3d { y: body.eye(), ..here }, marrow.Vec3d { x: - sin * level, y: - drop, z: cos * level }, 4.5, marrow.RAYCAST_OUTLINE)
     let spot: Option<Pos> = if aim is .Some(b) { .Some(at(b.x, b.y, b.z)) } else { .None }
     g.dug = if held(keys, marrow.ACTION_ATTACK) && spot.is_some() && g.grabbed && (g.digs == spot || g.dug == 0) { g.dug + 1 } else { 0 }
     g.digs = spot
