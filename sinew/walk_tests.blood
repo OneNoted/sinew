@@ -56,6 +56,21 @@ test "the view does not swing around at each corner of a way around a wall" {
     assert trip.ticks < 100
 }
 
+test "he does not hang at a corner while the view is already on the way behind it" {
+    for (side, end) in [(0.62f64, 4i32), (0.8, 4), (0.95, 4), (0.7, 5), (0.8, 6), (0.9, 7), (0.8, 8), (0.7, 3), (0.8, 3)] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build("stone", at(0, 64, 1), at(0, 66, 3))
+        stage.build("stone", at(-6, 64, -2), at(12, 66, -2))
+        stage.body.pos = marrow.Vec3d { x: 5.5, y: 64.0, z: side }
+        let trip = travel(mut stage, .On { to: at(-7, 64, end) })
+        assert trip.said == "test: done"
+        for line in stage.log() { assert !line.contains("no progress") }
+        assert trip.still < 6
+        assert trip.ticks < 80
+    }
+}
+
 test "a long straight is faster than a sprint" {
     let stage = Stage.flat()
     defer stage.close()
