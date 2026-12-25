@@ -25,7 +25,7 @@ priv struct Node { cost: u32 = 0, from: u32 = NONE, mark: u32 = 0 }
 
 /// Looks for the cheapest way, a little in each tick. All costs are game ticks.
 struct Planner {
-    /// Too hungry to sprint, so it cannot leap far.
+    /// Too hungry to sprint. Then it leaps over four blocks only when it lands two lower.
     tired: bool = false
     state: Hunt = .Idle
     goal: Goal = .Column { x: 0, z: 0 }
@@ -273,8 +273,8 @@ priv fn Planner.leap_off(mut p: Planner, g: Ground, slot: u32, grudges: [Grudge]
     for side in SIDES[0..4] {
         if !is_brink(g, at, side) { continue }
         for leap in LEAPS { for aside in [1i32, -1] {
-            if leap.1 == 0 && aside < 0 || p.tired && leap.0 > 3 { continue }
-            if leap_to(g, at, foot, side, leap, aside) is .Some(way) && p.cost_of(way.0) > base + (way.1 * FINE).to_u32() && room_between(g, at, way.0) { p.offer(slot, way.0, base, way.1 + extra + grudge_of(grudges, way.0)) }
+            if leap.1 == 0 && aside < 0 { continue }
+            if leap_to(g, at, foot, side, leap, aside) is .Some(way) && !(p.tired && leap.0 * 2 > 6 + at.y - way.0.y) && p.cost_of(way.0) > base + (way.1 * FINE).to_u32() && room_between(g, at, way.0) { p.offer(slot, way.0, base, way.1 + extra + grudge_of(grudges, way.0)) }
         } }
     }
 }

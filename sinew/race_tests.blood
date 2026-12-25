@@ -93,3 +93,105 @@ test "he never falls on the way from block to block" {
     }
     assert bad == ""
 }
+
+/// Sends him to a goal and calls `change` once, in the first tick in which `now` is true.
+@inline
+priv fn travel_until(mut stage: Stage, to: Goal, ticks: u32, now: (Stage) -> bool, change: (mut Stage) -> ()) -> bool {
+    let done = false
+    stage.tap('T')
+    for _ in 0..ticks {
+        provide { marrow.SimHost(stage.sim), Body.Live } { stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, to) } } }
+        if !done && now(stage) { change(mut stage); done = true }
+    }
+    done
+}
+
+/// True in the way down of a jump.
+priv fn falls_now(stage: Stage) -> bool { stage.body.pos.y > 64.5 && stage.body.vel.y < 0.0 }
+
+test "he does the moves he began when there are no better ones at the landing" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(3, 0, 0), (2, 0, 1)])
+    stage.build("stone", at(-8, 55, -8), at(16, 55, 8))
+    let trip = travel(mut stage, .On { to: end }, 60, Rules { turn: 10.0 })
+    assert trip.said == "test: done"
+    assert trip.fell < 3.4
+}
+
+test "a small push in the air does not throw him off" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(3, 0, 1), (2, 0, 1)])
+    assert travel_until(mut stage, .On { to: end }, 50, falls_now) { stage => stage.body.vel.x += 0.02 }
+    assert stage.body.pos.y >= 64.0
+}
+
+test "he still lands when the block after the landing is gone" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(3, 0, 1), (4, 0, 1)])
+    assert travel_until(mut stage, .On { to: end }, 50, falls_now) { stage => stage.put("air", end.down()) }
+    assert stage.body.pos.y >= 64.0
+}
+
+test "he goes on when somebody carries him over the gap" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let _ = parkour(mut stage, [(4, -1, 0)])
+    stage.build("stone", at(4, 62, 0), at(16, 62, 0))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        for i in 0..90 {
+            stage.run(1) { => play("test", key: 'T', rules: Rules { most_fall: 1 }) { bot => try goes(mut bot, .On { to: at(16, 63, 0) }) } }
+            if i == 5 { stage.body.pos = at(5, 63, 0).middle(); stage.run(1) { => () } }
+        }
+    }
+    assert pos_of(stage.body.pos) == at(16, 63, 0)
+}
+
+test "he stops at the end of a sheet of ice" {
+    for long in [9i32, 11, 14, 17] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build("air", at(-24, 63, -24), at(24, 63, 24))
+        stage.build("ice", at(0, 63, -1), at(long, 63, 1))
+        let trip = travel(mut stage, .On { to: at(long, 64, 0) }, 175)
+        provide { marrow.SimHost(stage.sim), Body.Live } { stage.run(80) { => () } }
+        assert "$long ${trip.said}" == "$long test: done"
+        assert stage.body.pos.y > 63.9 && flat(stage.body.pos, at(long, 64, 0).middle()) < 1.0
+    }
+}
+
+test "he does not land on a field that was not there before" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let hard = false
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        for i in 0..90 {
+            stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, .On { to: at(20, 64, 0) }) } }
+            if i == 8 { stage.put("farmland", at(5, 63, 0)) }
+            hard = hard || i > 8 && pos_of(stage.body.pos) == at(5, 64, 0) && stage.body.fell > 0.5
+        }
+    }
+    assert !hard
+    assert pos_of(stage.body.pos) == at(20, 64, 0)
+}
+
+test "he says so when the only landing is gone" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(3, 0, 0)])
+    assert travel_until(mut stage, .On { to: end }, 120, { stage => std.f64.abs(stage.body.vel.x) > 0.05 }) { stage => stage.put("air", end.down()) }
+    let log = stage.log()
+    assert log[log.len() - 1].starts_with("test: gave up, I am shut in")
+}
+
+test "somebody hungry still leaps down over four blocks" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let end = parkour(mut stage, [(4, -2, 0)])
+    stage.set_food(6)
+    assert travel(mut stage, .On { to: end }, 180).said == "test: done"
+}
