@@ -97,6 +97,15 @@ def end_of(process, seconds):
         return False
 
 
+def started(process, ready, what):
+    """Waits for the start of a program and ends one that hangs, because nobody else knows it yet."""
+    try:
+        until(lambda: ready() or process.poll() is not None, 240, what)
+    except Broken:
+        end_of(process, 0)
+        raise
+
+
 class Server:
     """An untouched Minecraft server on this machine."""
 
@@ -112,7 +121,7 @@ class Server:
         libraries = common.WORK / "server"
         libraries.mkdir(parents=True, exist_ok=True)
         self.process = start([common.setting("SINEW_JAVA", "java"), "-Xmx2G", f"-DbundlerRepoDir={libraries}", "-jar", jar, "nogui"], folder, self.log, stdin=subprocess.PIPE)
-        until(lambda: "Done (" in self.text() or self.process.poll() is not None, 240, "the start of the server")
+        started(self.process, lambda: "Done (" in self.text(), "the start of the server")
         if self.process.poll() is not None:
             raise Broken("the server ended while it started, see " + str(self.log))
 
@@ -208,7 +217,7 @@ class Client:
         ]
         self.process = start(command, self.game, self.log)
         joined = f"{name} joined the game"
-        until(lambda: joined in (server or self).text() or self.process.poll() is not None, 240, f"{name} joining")
+        started(self.process, lambda: joined in (server or self).text(), f"{name} joining")
         if self.process.poll() is not None:
             raise Broken(f"the game of {name} ended while it started, see {self.log}")
         self.reader = threading.Thread(target=self.follow, daemon=True)
