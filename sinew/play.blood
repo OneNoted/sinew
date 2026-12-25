@@ -3,7 +3,7 @@ namespace sinew
 /// What the body may do on its own. A script cannot change it. The defaults hurt nobody.
 @derive(Copy)
 pub struct Rules {
-    /// Eat when the food bar falls to this. 0 turns it off.
+    /// Eat when the food bar falls to this, or earlier when half of the health is gone, because only a full belly heals. 0 turns it off.
     pub eat_at: u32 = 14
     /// Stop and tell the player when health falls to this.
     pub stop_at_health: f32 = 6.0
@@ -100,6 +100,11 @@ priv struct Hand {
     seen: bool = false
     /// Ticks since a container opened, 0 when none is open.
     open: u32 = 0
+    /// The block whose screen the bot opened.
+    box: Option<Pos> = .None
+    /// True while any screen is open, and whether the bot was the one who opened it.
+    shown: bool = false
+    own: bool = false
     cursor: [f32; 2] = [0.0; 2]
     slot: Option<u32> = .None
     /// Ticks since the bot pressed a key that opens something and since it changed the slot.
@@ -159,7 +164,8 @@ priv fn Bot.speak(mut bot: Bot) needs { Body } {
 
 priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
     let mine = bot.run.name == name && bot.run.mode != .Off
-    if Body.key_just_pressed(o.key) && !typing() {
+    let opened = mine && bot.opened()
+    if Body.key_just_pressed(o.key) && bot.listens(name, o.key, mine) {
         let shift = Body.mods_mask() & marrow.MOD_SHIFT != 0
         if !shift && (!mine || bot.run.mode == .Asking) { bot.begin(name, o); return false }
         if mine && shift { bot.stop("stopped"); return false }
@@ -181,13 +187,29 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
     if !sense(mut bot) { bot.stop("you left the world"); return false }
     if bot.tick.now.dead { bot.stop_for("you died", true); return false }
     bot.kit.ground.follow(bot.kit.dim, here_of(bot), bot.kit.plan.state is .Busy)
-    let touch = bot.touched()
+    watch_placed(mut bot)
+    let touch = bot.touched() || opened
     if bot.run.mode == .Paused { return false }
-    if touch is .Some(why) { bot.pause(why); return false }
+    if touch { bot.pause("you have control"); return false }
     if bot.tick.now.health <= o.rules.stop_at_health { bot.pause("health is low"); return false }
     if typing() { bot.rest(); bot.status = "waiting, a screen is open"; return false }
     bot.run.ticks += 1
     rewind(mut bot)
+    true
+}
+
+/// True when the key is meant for this script. While the player has a screen open his keys belong to that, so a K in a name starts nothing.
+/// Of two scripts with the same key only the first one gets it.
+priv fn Bot.listens(mut bot: Bot, name: str, key: u32, mine: bool) -> bool needs { Body } {
+    let his = bot.kit.hand.own || bot.kit.hand.box.is_some()
+    if Body.gui_screen_open() && !(mine && his && Body.menu_info().is_some()) { return false }
+    for k in bot.keys {
+        if k.0 != key { continue }
+        if k.1 == name { return true }
+        Body.log(.Warn, "$name and ${k.1} listen to the same key, so only ${k.1} starts. Give one of them another key in hooks.blood")
+        return false
+    }
+    bot.keys.push((key, name.clone()))
     true
 }
 
@@ -210,11 +232,11 @@ priv fn Bot.begin(mut bot: Bot, name: str, o: Play) needs { Body } {
 
 /// Forgets the job. What stays are the big arrays, the servers the player agreed to and the blocks `clean_up` has to take back.
 priv fn Bot.clear(mut bot: Bot, move run: Run) {
-    let Bot { agreed, kit, .. } = std.mem.replace(mut bot, Bot {})
+    let Bot { agreed, keys, kit, .. } = std.mem.replace(mut bot, Bot {})
     let Kit { ground, plan, hands, .. } = move kit
     let Hands { kinds, placed, .. } = move hands
     for p in mut placed { p.tower = false }
-    bot = Bot { run, agreed, kit: Kit { ground, plan, hands: Hands { kinds, placed } } }
+    bot = Bot { run, agreed, keys, kit: Kit { ground, plan, hands: Hands { kinds, placed } } }
     bot.kit.ground.reread()
     bot.kit.ground.seq = 0
     bot.kit.plan.forget()
@@ -255,6 +277,7 @@ priv fn at_home(address: str) -> bool {
 
 priv fn Bot.pause(mut bot: Bot, why: str) needs { Body } {
     bot.rest()
+    bot.kit.hand.used = std.num.max(bot.kit.hand.used, 60)
     bot.run.mode = .Paused
     bot.run.note = why.clone()
     Body.log(.Info, "${bot.run.name} paused: $why")
@@ -285,7 +308,9 @@ priv fn Bot.rest(mut bot: Bot) needs { Body } {
 
 priv fn Bot.habits(mut bot: Bot) needs { Body } fails { Stop } {
     let eat_at = bot.rules.eat_at
-    bot.whenever("a meal", { now => now.food <= eat_at && !now.screen_open && food_slot().is_some() }) { bot => bot.eat()? }?
+    bot.whenever("a meal", { now => eat_at > 0 && (now.food <= eat_at || now.food < 18 && now.health <= 10.0) && !now.screen_open && food_slot().is_some() }) { bot =>
+        bot.eat() catch { Stop.Trouble { why, .. } => bot.log("ends the meal, $why")?, _ => ? }
+    }?
 }
 
 priv fn Bot.settle(mut bot: Bot, end: Result<(), Stop>) needs { Body } {
@@ -314,7 +339,7 @@ priv fn Bot.send(mut bot: Bot) needs { Body } {
     bot.kit.frames_before = bot.kit.frames
     bot.kit.frames = 0
     bot.run.view = if bot.tick.now.screen_open { .None } else { .Some((bot.tick.now.yaw + dy, bot.tick.now.pitch + dp)) }
-    let still = hold == 0 && click == 0 && dy == 0.0 && dp == 0.0 && std.f64.hypot(bot.tick.now.vel.x, bot.tick.now.vel.z) < 0.02
+    let still = hold & ~(1u32 << marrow.ACTION_SNEAK) == 0 && click == 0 && dy == 0.0 && dp == 0.0 && std.f64.hypot(bot.tick.now.vel.x, bot.tick.now.vel.z) < 0.02
     bot.kit.idle = if still && !bot.tick.now.screen_open { bot.kit.idle + 1 } else { 0 }
     if bot.kit.idle == 40 { bot.note("stands still: ${bot.status}") }
     pose(mut bot)
@@ -322,6 +347,7 @@ priv fn Bot.send(mut bot: Bot) needs { Body } {
 
 /// Reads the player into `bot.tick.now` and clears the wishes. Answers false when there is no player.
 /// Whoever is moved by the game, into a bed or by a command, may look elsewhere then. That is no hand of the player.
+/// On some servers the dead come back at once. Then he is elsewhere in good health and has lost what he had.
 priv fn sense(mut bot: Bot) -> bool needs { Body } {
     let .Some(v) = Body.player_vitals(ME) else { return false }
     let feet = if Body.player_pose(ME) is .Some(p) { p.0 } else { Body.player_pos(ME) }
@@ -338,6 +364,9 @@ priv fn sense(mut bot: Bot) -> bool needs { Body } {
     bot.tick.click = 0
     bot.tick.look = .None
     bot.tick.steady = false
+    let carries = carries_something()
+    let moved = if bot.kit.expect is .Some(e) { apart(e.pos, feet) > 1.0 } else { apart(was.feet, feet) > 8.0 }
+    let reborn = moved && v.health >= 20.0 && v.food >= 20 && (was.health < 19.0 || was.food < 19 || was.carries && !carries)
     bot.tick.now = Now {
         feet, yaw, pitch, health: v.health, food: v.food, air: v.air
         on_ground: v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0
@@ -346,7 +375,8 @@ priv fn sense(mut bot: Bot) -> bool needs { Body } {
         swimming: v.flags & marrow.PLAYER_FLAG_SWIMMING != 0
         bumps: v.flags & marrow.PLAYER_FLAG_HORIZONTAL_COLLISION != 0
         vel: marrow.Vec3d { x: v.vx, y: v.vy, z: v.vz }
-        dead: v.flags & marrow.PLAYER_FLAG_DEAD != 0
+        dead: reborn || v.flags & marrow.PLAYER_FLAG_DEAD != 0
+        carries
         screen_open: Body.gui_screen_open()
         target: if v.target_kind == marrow.TARGET_BLOCK { .Some(at(v.target_bx, v.target_by, v.target_bz)) } else { .None }
     }
@@ -354,35 +384,46 @@ priv fn sense(mut bot: Bot) -> bool needs { Body } {
     true
 }
 
-/// Why the player has control again, when he touched something. A held key of the bot does not count.
-priv fn Bot.touched(mut bot: Bot) -> Option<str> needs { Body } {
-    bot.kit.hand.used += 1
-    bot.kit.hand.slotted += 1
-    let seen = std.mem.replace(mut bot.kit.hand.seen, true)
-    if Body.menu_info().is_some() { return bot.touched_screen(seen) }
-    let was = std.mem.replace(mut bot.kit.hand.open, 0)
-    if was > 0 && !std.mem.replace(mut bot.kit.hand.closes, false) && any_key(bot.run.key) { return .Some(YOURS) }
-    if bot.tick.now.screen_open { return .None }
-    for action in 0..marrow.ACTION_COUNT { if Body.action_raw_down(action) { return .Some(YOURS) } }
-    let slot = Body.player_selected_slot(0)
-    let before = std.mem.replace(mut bot.kit.hand.slot, .Some(slot))
-    if before.is_some() && before != .Some(slot) && bot.kit.hand.slotted > 20 { return .Some(YOURS) }
-    let .Some(view) = bot.run.view else { return .None }
-    bot.run.pull = bot.run.pull * 0.9 + std.f32.abs(turn_between(view.0, bot.tick.now.yaw)) + std.f32.abs(bot.tick.now.pitch - view.1)
-    if bot.run.pull > 4.0 { .Some(YOURS) } else { .None }
+priv fn carries_something() -> bool needs { Body } {
+    for slot in 0..36u16 { if Body.player_slot_get(ME, slot).amount > 0 { return true } }
+    false
 }
 
-const YOURS: str = "you have control"
+/// True in the tick in which the player opened a screen. One that comes up within five seconds after the bot used something is the bot's.
+priv fn Bot.opened(mut bot: Bot) -> bool needs { Body } {
+    let open = Body.gui_screen_open()
+    if std.mem.replace(mut bot.kit.hand.shown, open) || !open { return false }
+    bot.kit.hand.own = !bot.kit.hand.seen || bot.kit.hand.used <= 100 && !any_key(bot.run.key)
+    !bot.kit.hand.own
+}
+
+/// True when the player touched something and has control again. A held key of the bot does not count.
+priv fn Bot.touched(mut bot: Bot) -> bool needs { Body } {
+    bot.kit.hand.used += 1
+    bot.kit.hand.slotted += 1
+    bot.kit.hand.seen = true
+    if Body.menu_info().is_some() { return bot.touched_screen() }
+    let was = std.mem.replace(mut bot.kit.hand.open, 0)
+    if was > 0 || bot.kit.hand.used > 100 { bot.kit.hand.box = .None }
+    if was > 0 && !std.mem.replace(mut bot.kit.hand.closes, false) && any_key(bot.run.key) { return true }
+    if bot.tick.now.screen_open { return false }
+    for action in 0..marrow.ACTION_COUNT { if Body.action_raw_down(action) { return true } }
+    let slot = Body.player_selected_slot(0)
+    let before = std.mem.replace(mut bot.kit.hand.slot, .Some(slot))
+    if before.is_some() && before != .Some(slot) && bot.kit.hand.slotted > 20 { return true }
+    let .Some(view) = bot.run.view else { return false }
+    bot.run.pull = bot.run.pull * 0.9 + std.f32.abs(turn_between(view.0, bot.tick.now.yaw)) + std.f32.abs(bot.tick.now.pitch - view.1)
+    bot.run.pull > 4.0
+}
 
 /// In front of an open container every key, every click and every move of the mouse is the player.
-priv fn Bot.touched_screen(mut bot: Bot, seen: bool) -> Option<str> needs { Body } {
+priv fn Bot.touched_screen(mut bot: Bot) -> bool needs { Body } {
     let (x, y) = Body.mouse_pos()
     let was = std.mem.replace(mut bot.kit.hand.cursor, [x, y])
     bot.kit.hand.open += 1
-    if seen && bot.kit.hand.open == 1 && bot.kit.hand.used > 100 { return .Some(YOURS) }
-    if Body.mouse_buttons() != 0 { return .Some(YOURS) }
-    if bot.kit.hand.open > 3 && std.f32.abs(x - was[0]) + std.f32.abs(y - was[1]) > 2.0 { return .Some(YOURS) }
-    if any_key(bot.run.key) { .Some(YOURS) } else { .None }
+    if Body.mouse_buttons() != 0 { return true }
+    if bot.kit.hand.open > 3 && std.f32.abs(x - was[0]) + std.f32.abs(y - was[1]) > 2.0 { return true }
+    any_key(bot.run.key)
 }
 
 /// True when the player just pressed a key of the keyboard, other than the one of the script and shift.
@@ -410,7 +451,10 @@ priv fn turn_to(bot: Bot, to: marrow.Vec3d) -> (f32, f32) {
 fn Bot.note(mut bot: Bot, line: str) { bot.notes.push(line.clone()) }
 
 @derive(std.Json)
-priv struct Saved { name: str, key: u32, mode: Mode, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos>, placed: Vec<Placed>, agreed: Vec<str> }
+priv struct Saved { name: str, key: u32, mode: Mode, note: str, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos>, box: Option<Pos>, placed: Vec<Placed>, agreed: Vec<str> }
+
+/// Most bytes that Marrow carries over a reload, with a little room.
+const LUGGAGE: u64 = 65_000
 
 /// Call it from `on_state_save`. A script then goes on after a hot reload, also when it was edited.
 pub fn save() -> Vec<u8> needs { marrow.Core } {
@@ -419,16 +463,28 @@ pub fn save() -> Vec<u8> needs { marrow.Core } {
     let idle = lease.value.run.mode is .Off | .Asking || lease.value.lanes.is_empty()
     if idle && lease.value.agreed.is_empty() && lease.value.kit.hands.placed.is_empty() { return [] }
     let job = if idle { Lane {} } else { lease.value.lanes[0].clone() }
-    let saved = Saved { name: lease.value.run.name.clone(), key: lease.value.run.key, mode: if idle { .Off } else { lease.value.run.mode }, heard: lease.value.run.heard, ticks: lease.value.run.ticks, job, shunned: lease.value.kit.shunned.clone(), placed: lease.value.kit.hands.placed.clone(), agreed: lease.value.agreed.clone() }
+    let saved = Saved { name: lease.value.run.name.clone(), key: lease.value.run.key, mode: if idle { .Off } else { lease.value.run.mode }, note: "", heard: lease.value.run.heard, ticks: lease.value.run.ticks, job, shunned: lease.value.kit.shunned.clone(), box: lease.value.kit.hand.box, placed: lease.value.kit.hands.placed.clone(), agreed: lease.value.agreed.clone() }
     let text = std.json.encode(saved)
-    if text.len() > 65_000 { marrow.Core.log(.Warn, "the job is too long to carry over, it starts from the top"); return [] }
+    while text.len() > LUGGAGE {
+        if std.json.encode(saved.job).len() > LUGGAGE / 2 {
+            saved.note = "${saved.job.marks.len()} steps are too many for a reload, put the body of the loop into bot.part"
+            marrow.Core.log(.Warn, "${saved.name}: ${saved.note}")
+            saved.mode = .Off
+            saved.job = Lane {}
+        } else {
+            saved.placed = saved.placed.slice(saved.placed.len() / 2 + 1, saved.placed.len())
+            marrow.Core.log(.Warn, "after the reload clean_up knows only the last ${saved.placed.len()} blocks")
+        }
+        text = std.json.encode(saved)
+    }
     std.bytes.of_str(text)
 }
 
 /// Call it from `on_state_load`.
 pub fn load(raw: [u8]) needs { marrow.Core } {
     let s = try { std.json.decode<Saved>(std.text.from_utf8_slice(raw)?)? } catch { std.Malformed { .. } => return, std.json.Bad { .. } => return }
-    let bot = Bot { agreed: s.agreed.clone(), kit: Kit { shunned: s.shunned.clone(), hands: Hands { placed: s.placed.clone() } } }
+    let bot = Bot { agreed: s.agreed.clone(), kit: Kit { shunned: s.shunned.clone(), hand: Hand { box: s.box }, hands: Hands { placed: s.placed.clone() } } }
+    if s.note != "" { bot.run = Run { name: s.name.clone(), key: s.key, note: s.note.clone(), failed: true } }
     if s.mode != .Off {
         marrow.Core.log(.Info, "${s.name} goes on after ${s.job.marks.len()} steps")
         bot.lanes.push(s.job.clone())

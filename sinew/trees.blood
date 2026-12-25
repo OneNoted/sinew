@@ -52,16 +52,32 @@ priv fn trunk_of(mut bot: Bot, from: Pos) -> Vec<Pos> needs { Body } {
     out
 }
 
-/// True when logs grew there: nothing built touches them, and tall ones have leaves around.
+/// What a tree stands on. Under a trunk that grew there is always one of these, and never bare rock.
+const EARTH: [str; 13] = ["dirt", "grass_block", "podzol", "mycelium", "mud", "moss_block", "roots", "sand", "gravel", "clay", "snow_block", "_nylium", "netherrack"]
+
+priv fn is_earth(name: str) -> bool {
+    for end in EARTH { if name.ends_with(end) { return true } }
+    false
+}
+
+/// True when logs grew there: nothing built touches them, and they do not stand on rock. Without leaves they are a stump or a fallen
+/// trunk, which is low and touches no rock at all.
 priv fn is_tree(mut bot: Bot, logs: [Pos]) -> bool needs { Body } {
     let (leaves, low, high): (u32, i32, i32) = (0, std.i32.MAX, std.i32.MIN)
+    let (foot, rock) = (false, false)
+    for c in logs { low = std.num.min(low, c.y); high = std.num.max(high, c.y) }
     for c in logs {
-        low = std.num.min(low, c.y)
-        high = std.num.max(high, c.y)
-        for side in sides(c) { if !is_mine(bot, side) && stuff_at(mut bot, side) is .Made { return false } }
+        for side in sides(c) {
+            if is_mine(bot, side) || bot.kit.ground.state(side) is .None { continue }
+            let stuff = stuff_at(mut bot, side)
+            if stuff is .Made { return false }
+            if !(stuff is .Solid) || is_earth(block_name(bot, side)) { continue }
+            rock = true
+            foot = foot || c.y == low && side.y < low
+        }
         for k in 0..27i32 { if stuff_at(mut bot, around_of(c, k)) is .Leaves { leaves += 1 } }
     }
-    high - low < 2 || leaves > 3
+    if leaves > 3 { !foot } else { high - low < 2 && !rock }
 }
 
 const ACROSS: i32 = 17
@@ -196,7 +212,7 @@ priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str) -> Step<u32> needs {
         bot.kit.hands.tree.swept = true
     }
     let todo = bot.kit.hands.tree.logs.clone()
-    if todo.is_empty() { for p in bot.kit.hands.placed { if p.tower { todo.push(p.at) } } }
+    if todo.is_empty() { for p in bot.kit.hands.placed { if p.tower { if p.block == 0 { return .More { why: "looking for the block I just placed" } }; todo.push(p.at) } } }
     if todo.is_empty() {
         let left = bot.kit.hands.tree.left.len()
         if left > 0 && bot.kit.hands.tree.cut.is_empty() { return .Failed { kind: .NoPath, why: bot.kit.hands.tree.why.clone() } }

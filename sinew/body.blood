@@ -26,6 +26,7 @@ pub service Body {
     priv fn menu_carried() -> marrow.StackHandle
     priv fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool
     priv fn menu_info() -> Option<marrow.MenuInfo>
+    priv fn menu_item_details(slot: u32) -> Option<marrow.ItemDetails>
     priv fn menu_slots(mut out: [marrow.StackHandle]) -> u32
     priv fn mods_mask() -> u8
     priv fn mouse_buttons() -> u32
@@ -73,6 +74,7 @@ pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, 
     fn menu_carried() -> marrow.StackHandle { marrow.Ui.menu_carried() }
     fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool { marrow.MenuWrite.menu_click(container_id, slot, button, kind) }
     fn menu_info() -> Option<marrow.MenuInfo> { marrow.Ui.menu_info() }
+    fn menu_item_details(slot: u32) -> Option<marrow.ItemDetails> { marrow.Ui.menu_item_details(slot) }
     fn menu_slots(mut out: [marrow.StackHandle]) -> u32 { marrow.Ui.menu_slots(mut out) }
     fn mods_mask() -> u8 { marrow.Input.mods_mask() }
     fn mouse_buttons() -> u32 { marrow.Input.mouse_buttons() }

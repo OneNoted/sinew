@@ -32,7 +32,7 @@ fn Goal.met(g: Goal, ground: Ground, c: Pos) -> bool {
     match g {
         .On { to } => c == to,
         .Near { to, within } => c.distance(to) <= within.to_f64(),
-        .Reach { to } => c != to && c.up() != to && c.down() != to && ground.atlas.sees(marrow.Vec3d { y: c.y.to_f64() + EYE, ..c.middle() }, to),
+        .Reach { to } => c != to && c.up() != to && c.down() != to && ground.atlas.sees(ground.eye(c), to),
         .Column { x, z } => c.x == x && c.z == z,
         .AwayFrom { from, blocks } => c.distance(from) >= blocks.to_f64(),
         .Beside { .. } => false,

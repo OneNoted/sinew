@@ -101,7 +101,7 @@ test "the player takes over in a dig, a meal and an open chest, and the key goes
         play_chores(mut stage, 600)
     }
     assert last(stage) == "chores: done"
-    assert stage.stored == 128
+    assert stage.stored == 125
 }
 
 test "the key with shift ends it in a dig and in an open chest" {

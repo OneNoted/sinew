@@ -69,7 +69,7 @@ priv fn Bot.at_boxes(mut bot: Bot, name: str, only: Option<Pos>, work: (mut Bot,
             Stop.Trouble { kind, why } => { trouble = .Some(.Trouble { kind, why }); continue },
             _ => ?,
         }
-        left = bot.work<u32>(name, 1200) { bot => work(mut bot, box) } catch {
+        left = bot.attend<u32>(name, 1200) { bot => work(mut bot, box) } catch {
             Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
             _ => ?,
         }
@@ -109,10 +109,10 @@ priv fn other_half(bot: Bot, c: Pos) -> Option<Pos> needs { Body } {
     .Some(c.plus(0, 0, - turn))
 }
 
-/// Walks to a container, opens it and waits for its screen.
+/// Walks to a container, opens it and waits for its screen. The next step that walks or works closes it again.
 pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
     let to = block.spot()
-    let _ = bot.work<bool>("open ${to.text()}", 6000) { bot =>
+    let _ = bot.attend<bool>("open ${to.text()}", 6000) { bot =>
         if bot.fresh { bot.kit.hands.start() }
         open_at(mut bot, to)
     }?
@@ -121,6 +121,7 @@ pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
 /// One tick towards the open screen of a container.
 priv fn open_at(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     if Body.menu_info() is .Some(m) {
+        if bot.kit.hand.box != .Some(to) { shut(mut bot); return .More { why: "closing another screen" } }
         bot.kit.hands.gone += 1
         return if m.state_id > 0 || bot.kit.hands.gone > 10 { .Done { value: true } } else { .More { why: "looking into it" } }
     }
@@ -131,7 +132,7 @@ priv fn open_at(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     if !at_crosshair(mut bot) { return seen_or_failed(mut bot, name) }
     bot.kit.hands.busy += 1
     if bot.kit.hands.busy > 40 { return .Failed { kind: .Refused, why: why_shut(mut bot, to, name) } }
-    if bot.kit.hands.busy % 10 == 1 { bot.tick.tap(marrow.ACTION_USE) }
+    if bot.kit.hands.busy % 10 == 1 { bot.tick.tap(marrow.ACTION_USE); bot.kit.hand.box = .Some(to) }
     .More { why: "opening $name" }
 }
 
@@ -142,10 +143,10 @@ priv fn why_shut(mut bot: Bot, to: Pos, name: str) -> str needs { Body } {
     "$name at ${to.text()} does not open"
 }
 
-/// Turns to the point of `hands.aim` and cuts plants in front of it. Answers true when the crosshair is on the block.
+/// Turns to the point of `hands.aim` and cuts plants in front of it. Answers true when the crosshair rests on the block.
 fn at_crosshair(mut bot: Bot) -> bool needs { Body } {
     let .Some(aim) = bot.kit.hands.aim else { return false }
-    if bot.tick.now.target == .Some(aim.to) { bot.kit.hands.wrong = 0; return true }
+    if bot.tick.now.target == .Some(aim.to) { bot.kit.hands.wrong = 0; bot.tick.look(aim.point); return calm(bot) }
     if aim.soft > 0 { if strike(mut bot) is .Some(_) { bot.kit.hands.wrong += 10 }; return false }
     bot.tick.look(aim.point)
     bot.kit.hands.wrong += 1
@@ -165,6 +166,14 @@ pub fn Bot.close_screen(mut bot: Bot) needs { Body } fails { Stop } {
         shut(mut bot)
         .More { why: "closing" }
     }?
+}
+
+/// Closes the screen that is open when a step begins, so that the hands and legs are free. The step then begins again.
+fn Bot.shuts(mut bot: Bot) -> bool needs { Body } {
+    if !bot.fresh || Body.menu_info().is_none() { return false }
+    shut(mut bot)
+    bot.doing = ""
+    true
 }
 
 /// Closes the open screen and writes down that it was not the player.
@@ -193,6 +202,7 @@ fn in_hand(mut bot: Bot, slot: u32) -> Option<str> needs { Body } {
         return .Some("taking it in the hand")
     }
     let .Some(m) = menu else { if bot.tick.ticks % 10 == 1 { bot.tick.tap(marrow.ACTION_INVENTORY) }; return .Some("opening the bag") }
+    if m.container_id != 0 { shut(mut bot); return .Some("closing the chest") }
     if bot.tick.ticks % 4 == 0 { let _ = Body.menu_click(m.container_id, slot.to_i32(), spare_slot().to_i32(), marrow.MENU_CLICK_SWAP) }
     .Some("taking it out of the bag")
 }
@@ -255,8 +265,12 @@ fn room_for(want: u64) -> bool needs { Body } {
 }
 
 /// A slot of the open screen where a stack of an item can still grow, or an empty one.
-priv fn free_slot(slots: [marrow.StackHandle], from: u64, to: u64, want: u64) -> Option<u64> {
-    for i in from..to { if slots[i].amount > 0 && slots[i].amount < 64 && slots[i].key.bits == want { return .Some(i) } }
+priv fn free_slot(slots: [marrow.StackHandle], from: u64, to: u64, want: u64) -> Option<u64> needs { Body } {
+    for i in from..to {
+        if slots[i].amount <= 0 || slots[i].key.bits != want { continue }
+        let most = if Body.menu_item_details(i.to_u32()) is .Some(d) { d.max_stack.to_i64() } else { 64 }
+        if slots[i].amount < most { return .Some(i) }
+    }
     for i in from..to { if slots[i].amount <= 0 { return .Some(i) } }
     .None
 }
@@ -266,7 +280,8 @@ priv fn free_slot(slots: [marrow.StackHandle], from: u64, to: u64, want: u64) ->
 /// When somebody closed the screen in between, it is opened again.
 priv fn shift(mut bot: Bot, box_at: Pos, item: str, goal: u32, into: bool) -> Step<u32> needs { Body } {
     if bot.fresh { bot.kit.hands.start(); bot.tick.count = -1 }
-    let .Some(m) = Body.menu_info() else {
+    let menu: Option<marrow.MenuInfo> = if bot.kit.hand.box == .Some(box_at) { Body.menu_info() } else { .None }
+    let .Some(m) = menu else {
         return match open_at(mut bot, box_at) { .Failed { kind, why } => .Failed { kind, why }, .More { why } => .More { why }, .Done { .. } => .More { why: "opening it again" } }
     }
     let slots: Vec<marrow.StackHandle> = Vec.filled<marrow.StackHandle>(m.slot_count.to_u64(), marrow.stack_handle_empty())

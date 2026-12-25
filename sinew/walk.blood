@@ -562,11 +562,12 @@ priv fn swims(mut bot: Bot, next: u64, last: u64) -> u32 needs { Body } {
     if down.left < up.left - 0.1 && now.feet.y + EYE > surface { RUN } else { RUN | LEAP }
 }
 
-/// Walks to a place and stops there. Fails with `.NoPath` or `.Stuck`, and never hangs.
+/// Walks to a place and stops there. Fails with `.NoPath` or `.Stuck`, and never hangs. The farther the place, the later comes `.TimeUp`.
 pub fn Bot.goto<P: Place>(mut bot: Bot, to: P) needs { Body } fails { Stop } {
     let goal = to.goal()
-    let _ = bot.work<bool>("goto ${goal.text()}", 12_000) { bot =>
-        if bot.fresh { bot.kit.hands.start() }
+    let _ = bot.work<bool>("goto ${goal.text()}", std.u32.MAX) { bot =>
+        if bot.fresh { bot.kit.hands.start(); bot.kit.hands.until = bot.run.ticks + 6_000 + goal.left(here_of(bot)).to_u64() * 4 }
+        if bot.run.ticks > bot.kit.hands.until { return .Failed { kind: .TimeUp, why: "the way to ${goal.text()} takes too long" } }
         go_through(mut bot, goal)
     }?
 }
@@ -576,6 +577,7 @@ pub fn Bot.follow(mut bot: Bot, who: Entity, ticks: u32 = 0) needs { Body } fail
     let limit = if ticks == 0 { std.u32.MAX } else { ticks }
     let _ = bot.drive<bool>("follow", limit) { bot =>
         if ticks > 0 && bot.tick.ticks >= ticks { return .Done { value: true } }
+        if bot.shuts() { return .More { why: "closing the screen" } }
         match walk(mut bot, .Beside { who: who.id, within: 3 }) {
             .Failed { kind, why } => .Failed { kind, why },
             .More { why } => .More { why },

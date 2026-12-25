@@ -15,6 +15,7 @@ fn plays(mut stage: Stage, ticks: u64, script: (mut Bot) -> Result<(), Stop>) ->
 
 /// A tree as it grows: a trunk, leaves around its upper part and nothing else.
 fn plant(mut stage: Stage, foot: Pos, height: i32) {
+    stage.put("dirt", foot.down())
     for y in height - 3..height + 1 {
         let wide: i32 = if y < height - 1 { 2 } else { 1 }
         for x in - wide..=wide { for z in - wide..=wide { stage.put(LEAF, foot.plus(x, y, z)) } }
@@ -184,6 +185,38 @@ test "an item in a bush is picked up" {
     stage.lay("oak_log", at(4, 64, 0))
     provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 400) { bot => try bot.pick_up(at(4, 64, 0)) } == "test: done" }
     assert stage.carries("oak_log") == 1
+}
+
+/// The lowest leaves of a spruce, with an item under them, as they were at a village of the live world.
+test "an item under a low branch is picked up" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let rows: [str; 5] = [".LLL.", "LL.LL", "LL.LL", "LLLLL", ".LLL."]
+    for z in 0..5u64 { for x in 0..5u64 { if rows[z][x..x + 1] == "L" { stage.put(LEAF, at(x.to_i32() + 3, 65, z.to_i32() - 1)) } } }
+    stage.lay("oak_log", at(5, 64, 1))
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 400) { bot => try bot.pick_up(at(5, 64, 1)) } == "test: done" }
+    assert stage.carries("oak_log") == 1
+}
+
+test "before he gives up he looks again for what he had to leave" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.put("oak_log", at(0, 64, 5))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.build("stone", at(9, 64, 4), at(11, 68, 6))
+        stage.build("air", at(10, 64, 5), at(10, 68, 5))
+        stage.put("oak_log", at(4, 64, 5))
+        stage.lay("oak_log", at(10, 64, 5))
+        stage.tap('T')
+        let opened = false
+        for _ in 0..900 {
+            stage.run(1) { => play("test", key: 'T') { bot => try bot.collect("oak_log", 3) } }
+            if !opened && last(stage).starts_with("leaves an item at 10 64 5") { opened = true; stage.build("air", at(9, 64, 5), at(9, 66, 5)) }
+        }
+        assert opened
+    }
+    assert last(stage) == "test: done"
+    assert stage.carries("oak_log") == 3
 }
 
 test "an item in a hole is picked up without a pause" {

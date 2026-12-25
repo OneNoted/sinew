@@ -3,6 +3,10 @@ namespace sinew
 /// What the hand remembers. The first part belongs to the running step, the rest to the whole job.
 struct Hands {
     gone: u32 = 0
+    /// Something fell into the place of the broken block.
+    slides: bool = false
+    /// The tick in which a walk has taken too long.
+    until: u64 = 0
     /// Every time a broken block came back, and the tick until which the hand waits for the server.
     back: Vec<Pos> = []
     hold: u64 = 0
@@ -40,9 +44,8 @@ struct Hands {
     best: Option<Block> = .None
     least: f64 = 0.0
     tree: Tree = Tree {}
-    /// The cell the next own block goes into, and what was there before.
+    /// The cell under the feet that the next own block goes into.
     fill: Option<Pos> = .None
-    before: u32 = 0
     kinds: Vec<Stuff> = []
     placed: Vec<Placed> = []
     pressed: Option<Press> = .None
@@ -62,6 +65,7 @@ fn Hands.start(mut h: Hands) {
 }
 
 /// Breaks a block with the quickest tool in the bag. Walks into reach by itself. Done means the block is really gone.
+/// Sand and gravel that fall into its place are dug as well.
 pub fn Bot.dig<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
     let to = block.spot()
     let _ = bot.work<bool>("dig ${to.text()}", 6000) { bot => dig(mut bot, to) }?
@@ -75,9 +79,9 @@ pub struct Gather {
     pub height: u32 = 16
 }
 
-/// What one round of `collect` brought. `left` items lie where nobody can get them.
+/// What one round of `collect` brought. `left` items around `at` lie where he could not get them.
 @derive(Copy, std.Json)
-priv struct Catch { got: i64 = 0, left: u32 = 0, tried: bool = true }
+priv struct Catch { got: i64 = 0, left: u32 = 0, tried: bool = true, at: Pos = Pos { x: 0, y: 0, z: 0 } }
 
 /// Digs and picks up until the bag holds `count` of the item. What the bag already holds counts.
 /// A tree that was started is finished, so there may be a few more in the end.
@@ -85,20 +89,29 @@ priv struct Catch { got: i64 = 0, left: u32 = 0, tried: bool = true }
 pub fn Bot.collect(mut bot: Bot, item: str, count: u32 = 1, o: Gather = Gather {}) needs { Body } fails { Stop } {
     let source = if o.from == "" { item.clone() } else { o.from.clone() }
     let _ = bot.part<bool>("collect $count $item") { bot =>
-        let (dry, left, out): (u32, u32, u32) = (0, 0, 0)
+        let (dry, out, spots): (u32, u32, Vec<Pos>) = (0, 0, [])
         loop {
             let have = bot.count(item)?
             if have >= count { break }
             bot.check_room(item, have, count)?
+            let end: Option<(Kind, str)> = .None
             let round = bot.part<Catch>("next $source") { bot => bot.fetch(source, item, count, o)? } catch {
-                Stop.Trouble { kind, why } => fail .Trouble { kind, why: short_of(why, item, have, count, left) },
+                Stop.Trouble { kind, why } => { end = .Some((kind, why.clone())); Catch {} },
                 _ => ?,
             }
-            left += round.left
             out = if round.tried { 0 } else { out + 1 }
-            if out > 12 { fail .Trouble { kind: .NoPath, why: short_of("I cannot get at $out blocks of $source in a row", item, have, count, left) } }
             dry = if round.tried && round.got <= 0 { dry + 1 } else { 0 }
-            if dry > 3 { fail .Trouble { kind: .Missing, why: short_of("$dry blocks of $source gave no $item", item, have, count, left) } }
+            if out > 12 { end = .Some((.NoPath, "I cannot get at $out blocks of $source in a row")) }
+            if dry > 3 && end is .None { end = .Some((.Missing, "$dry blocks of $source gave no $item")) }
+            let known = round.left == 0
+            for spot in spots { known = known || spot.distance(round.at) < 6.0 }
+            if !known { spots.push(round.at) }
+            let .Some(no) = end else { continue }
+            let left: u32 = 0
+            for spot in spots { left += bot.pick(item, spot)? }
+            let now = bot.count(item)?
+            if now >= count { break }
+            fail .Trouble { kind: no.0, why: short_of(no.1, item, now, count, left) }
         }
         true
     }?
@@ -121,16 +134,14 @@ priv fn Bot.fetch(mut bot: Bot, source: str, item: str, count: u32, o: Gather) -
     let had = bot.count(item)?
     let block = bot.choose(source, item, count, o)?
     bot.work_at(block) catch {
-        Stop.Trouble { kind: .NoPath | .Stuck | .Blocked | .Danger | .NotAllowed, why } => { bot.shun(block.at, why)?; return Catch { tried: false } },
+        Stop.Trouble { kind: .NoPath | .Stuck | .Blocked | .Danger | .NotAllowed, why } => { bot.shun(block.at, why)?; return Catch { tried: false, at: block.at } },
         _ => ?,
     }
     let left = bot.pick(item, block.at)?
-    Catch { got: bot.count(item)?.to_i64() - had.to_i64(), left }
+    Catch { got: bot.count(item)?.to_i64() - had.to_i64(), left, at: block.at }
 }
 
 priv fn Bot.work_at(mut bot: Bot, block: Block) needs { Body } fails { Stop } { if is_log(block.name) { bot.fell(block)? } else { bot.dig(block)? } }
-
-priv fn is_log(name: str) -> bool { name.ends_with("_log") || name == "crimson_stem" || name == "warped_stem" }
 
 /// Picks the block that is the quickest to get at. Of trees it takes the one that gives the most for the time.
 priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) -> Block needs { Body } fails { Stop } {
@@ -246,7 +257,7 @@ fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
         if bot.kit.hands.path is .None && !rests && bot.kit.hands.spent < 40 { return .More { why: "waiting for the item to fall" } }
         if bot.kit.hands.path is .None {
             let c = pos_of(d.pos)
-            for side in sides(c) { if stuff_at(mut bot, side) is .Leaves && through_leaves(mut bot, c) { return .More { why: "cutting the leaves around an item" } } }
+            if leaves_by(mut bot, c) && through_leaves(mut bot, c) { return .More { why: "cutting the leaves around an item" } }
             return bot.lose(d, "there is no way to it")
         }
     }
@@ -262,6 +273,12 @@ fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
     }
 }
 
+/// True when leaves close to an item may be what keeps him from it. A low branch leaves room for the item but not for him.
+priv fn leaves_by(mut bot: Bot, c: Pos) -> bool needs { Body } {
+    for y in -1..3i32 { for z in -2..3i32 { for x in -2..3i32 { if stuff_at(mut bot, c.plus(x, y, z)) is .Leaves { return true } } } }
+    false
+}
+
 priv fn Bot.lose(mut bot: Bot, d: Dropped, why: str) -> Step<u32> {
     bot.kit.hands.under = .None
     bot.kit.hands.stand = .None
@@ -270,7 +287,7 @@ priv fn Bot.lose(mut bot: Bot, d: Dropped, why: str) -> Step<u32> {
     .More { why: "leaving an item" }
 }
 
-/// Eats until the food bar is at `full`. Takes food from anywhere in the bag.
+/// Eats until the food bar is at `full`. Takes food from anywhere in the bag, but no raw meat, no berries and no golden apples.
 pub fn Bot.eat(mut bot: Bot, full: u32 = 18) needs { Body } fails { Stop } {
     let _ = bot.drive<bool>("eat", 400) { bot =>
         if bot.fresh { bot.kit.hands.start() }
@@ -283,7 +300,10 @@ pub fn Bot.eat(mut bot: Bot, full: u32 = 18) needs { Body } fails { Stop } {
     }?
 }
 
-const FOODS: [str; 12] = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_salmon", "cooked_cod", "baked_potato", "bread", "pumpkin_pie", "carrot", "apple", "melon_slice"]
+const FOODS: [str; 18] = [
+    "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_salmon", "cooked_rabbit", "cooked_cod", "baked_potato", "bread",
+    "pumpkin_pie", "carrot", "apple", "beetroot", "melon_slice", "cookie", "dried_kelp", "potato", "golden_carrot",
+]
 
 priv fn food_slot() -> Option<u32> needs { Body } {
     for food in FOODS { if slot_with(hash_of(food)) is .Some(slot) { return .Some(slot) } }
@@ -328,15 +348,28 @@ fn came_back(mut bot: Bot, c: Pos) -> bool {
 /// Ticks a broken block has to stay away. The server needs a moment to say no.
 const SURE: u32 = 4
 
+/// True when something above an empty cell falls into it or is about to.
+priv fn comes_down(mut bot: Bot, to: Pos) -> bool needs { Body } {
+    let above = bot.kit.ground.state(to.up()) ?? 0
+    if bot.kit.hands.gone < 40 && bot.kit.ground.shapes.of(above).falls { return true }
+    let ids: [ai.EntityId; 16] = [ai.ENTITY_NULL; 16]
+    let low = marrow.Vec3d { x: to.x.to_f64(), y: to.y.to_f64(), z: to.z.to_f64() }
+    let n = Body.entity_query_box(bot.kit.dim, low, marrow.Vec3d { x: low.x + 1.0, y: low.y + 24.0, z: low.z + 1.0 }, mut ids)
+    for i in 0..n.to_u64() { if Body.entity_get(ids[i]) is .Some(e) && e.type_hash == hash_of("falling_block") { return true } }
+    false
+}
+
 priv fn dig(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
     if !Body.is_loaded(bot.kit.dim, to.x >> 4, to.z >> 4) { return .Failed { kind: .NoPath, why: "${to.text()} is not loaded" } }
     let state = state_at(bot, to)
     if is_empty(mut bot, state) {
         bot.kit.hands.gone += 1
+        if comes_down(mut bot, to) { bot.kit.hands.slides = true; return .More { why: "waiting for what falls from above" } }
         return if bot.kit.hands.gone >= SURE { .Done { value: true } } else { .More { why: "making sure it is gone" } }
     }
     let name = short(state_name(state))
+    if std.mem.replace(mut bot.kit.hands.slides, false) && bot.kit.ground.shapes.of(state).falls { bot.kit.hands.gone = 0; bot.kit.hands.work = .None }
     if bot.kit.hands.gone > 0 && came_back(mut bot, to) { return .Failed { kind: .Refused, why: "the server put $name at ${to.text()} back" } }
     if bot.run.ticks < bot.kit.hands.hold { return .More { why: "waiting for the server" } }
     if facts_of(state).hardness < 0.0 { return .Failed { kind: .Refused, why: "$name at ${to.text()} cannot be broken" } }

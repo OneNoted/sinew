@@ -23,6 +23,7 @@ pub struct Stage {
     /// The box whose screen is open.
     priv open: Option<u64> = .None
     priv repairs: Vec<Repair> = []
+    priv slides: Vec<Slide> = []
     /// Blocks the server puts back when they are broken, and cells where it lets nobody build.
     pub guarded: Vec<Pos> = []
     /// True for a server that lags. It takes every broken block back once and breaks it itself a moment later.
@@ -40,17 +41,20 @@ pub struct Stage {
     pub ticks: u64 = 0
 }
 
-/// A flat stone floor at height 63 with the player on top of it at 0 64 0.
+/// A flat floor of grass at height 63 with the player on top of it at 0 64 0.
 pub fn Stage.flat() -> Stage {
     let g = Stage { sim: marrow.sim_new() }
-    let _ = marrow.sim_add_player(g.sim, ME, 0, marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 })
+    let me = marrow.sim_add_player(g.sim, ME, 0, marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 })
+    marrow.sim_set_entity_uuid(g.sim, me, .Some((1, 1)))
+    g.sim.with_mutex { st => st.players[0].uuid_hi = 1; st.players[0].uuid_lo = 1 }
     marrow.sim_register_def(g.sim, 4, hash_of("player"), 0)
     marrow.sim_register_def(g.sim, 4, hash_of("item"), 1)
+    marrow.sim_register_def(g.sim, 4, hash_of("falling_block"), 2)
     marrow.sim_set_player_name(g.sim, ME, "Dev")
     g.set_food(20)
     provide { marrow.SimHost(g.sim) } {
         for x in -4..4i32 { for z in -4..4i32 { let _ = marrow.WorldWrite.chunk_force(0, x, z, true) } }
-        marrow.WorldWrite.fill_box(0, -24, 63, -24, 24, 63, 24, g.state("stone"))
+        marrow.WorldWrite.fill_box(0, -24, 63, -24, 24, 63, 24, g.state("grass_block"))
     }
     g
 }
@@ -125,7 +129,7 @@ fn Stage.state(mut g: Stage, name: str) -> u32 {
     }
     let bare = planted(plain) && !name.contains("layers=") || plain.contains("torch") || plain.contains("door") && name.contains("open=true")
     let top: f32 = if name.ends_with("_slab") { 0.5 } else if name == "soul_sand" { 0.875 } else if name == "snow[layers=4]" { 0.375 } else { 1.0 }
-    let flags: u32 = (if plain.contains("obsidian") || plain.ends_with("_ore") { marrow.BLOCK_NEEDS_TOOL } else { 0 }) | (if plain == "short_grass" { marrow.BLOCK_REPLACEABLE } else { 0 })
+    let flags: u32 = (if drops_down(plain) { marrow.BLOCK_FALLS } else { 0 }) | (if plain.contains("obsidian") || plain.ends_with("_ore") { marrow.BLOCK_NEEDS_TOOL } else { 0 }) | (if plain == "short_grass" { marrow.BLOCK_REPLACEABLE } else { 0 })
     let boxes: Vec<f32> = if bare { [] } else { [0.0, 0.0, 0.0, 1.0, top, 1.0] }
     marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, flags, if plain == "bedrock" { -1.0 } else { 2.0 }, boxes)
     id
@@ -164,17 +168,24 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     g.digs = spot
     if g.dug >= g.dig_ticks && spot is .Some(b) { g.break_at(b); g.dug = 0 }
     g.mend()
+    g.slide()
     let now = g.ticks
     let i: u64 = 0
     while i < g.drops.len() {
+        if !g.solid(pos_of(g.drops[i].at).down()) {
+            g.drops[i].at.y -= 1.0
+            let spot = g.drops[i].at
+            let _ = marrow.WorldWrite.entity_set_pose(g.drops[i].id, spot.x, spot.y, spot.z, 0.0, 0.0)
+        }
         let d = g.drops[i]
         if now < d.from || !near_enough(d.at, here) || !take_in(g.sim, d.item) { i += 1; continue }
         let _ = marrow.WorldWrite.entity_despawn(d.id)
         let _ = try g.drops.remove(i)
     }
-    g.chewed = if held(keys, marrow.ACTION_USE) { g.chewed + 1 } else { 0 }
+    let bite = g.sim.with_mutex { st => st.players[0].inv[g.slot.to_u64()] }
+    g.chewed = if held(keys, marrow.ACTION_USE) && bite.amount > 0 && is_food(bite.key.bits) { g.chewed + 1 } else { 0 }
     let ate = g.chewed == 32
-    if ate { g.chewed = 0 }
+    if ate { g.chewed = 0; g.sim.with_mutex { st => st.players[0].inv[g.slot.to_u64()] = less(bite, 1) } }
     if held(clicks, marrow.ACTION_USE) && aim is .Some(b) { g.use_at(at(b.x, b.y, b.z), b.face, here, held(keys, marrow.ACTION_SNEAK)) }
     if held(clicks, marrow.ACTION_INVENTORY) { g.open = .None; open_bag(g.sim) }
     let slot = g.slot
@@ -199,6 +210,7 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     }
     for line in said { g.said.push(line.clone()) }
     g.menu()
+    g.sizes()
     g.shown = menu_open(g.sim)
     marrow.sim_advance_frame(g.sim)
 }

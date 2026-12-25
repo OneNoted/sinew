@@ -1,0 +1,311 @@
+namespace sinew
+
+fn raises(mut bot: Bot) needs { Body } fails { Stop } {
+    let home = bot.here()?
+    for i in 0..3i32 { bot.place("dirt", home.up(i))? }
+    bot.place("dirt", home.plus(1, 0, 3))?
+    bot.wait(5)?
+    bot.clean_up()?
+}
+
+fn play_raises(mut stage: Stage, count: u64) needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } { stage.run(count) { => play("test", key: 'T') { bot => try raises(mut bot) } } }
+
+@derive(Copy, Eq)
+enum Between { Player, Meal, Reload }
+
+/// Interrupts a small building job after some ticks. In the end everything has to be back in the bag.
+fn check_raises(ticks: u64, by: Between) {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.give(0, "dirt", 16)
+        stage.give(1, "bread", 16)
+        stage.tap('T')
+        play_raises(mut stage, ticks)
+        match by {
+            .Player => {
+                stage.player_holds(marrow.ACTION_SNEAK, true)
+                play_raises(mut stage, 3)
+                stage.player_holds(marrow.ACTION_SNEAK, false)
+                play_raises(mut stage, 20)
+                stage.tap('T')
+            },
+            .Meal => stage.set_food(12),
+            .Reload => { let raw = save(); close(); load(raw) },
+        }
+        play_raises(mut stage, 900)
+    }
+    if last(stage) != "test: done" || stage.carries("dirt") != 16 { dbg("after $ticks ticks") }
+    assert last(stage) == "test: done"
+    assert stage.carries("dirt") == 16
+}
+
+test "taken over in any tick of a building job he knows his blocks" { for i in 0..75u64 { check_raises(5 + i * 3, .Player) } }
+test "hungry in any tick of a building job he knows his blocks" { for t in 5..90u64 { check_raises(t, .Meal) } }
+test "reloaded in a building job he knows his blocks" { for i in 0..60u64 { check_raises(5 + i * 3, .Reload) } }
+
+fn dawns(mut bot: Bot) needs { Body } fails { Stop } { bot.wait(300)?; bot.say("work done")? }
+
+test "the last bread does not end the script" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.give(0, "bread", 1)
+    stage.set_food(10)
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 500) { bot => try dawns(mut bot) } == "test: done" }
+    assert stage.carries("bread") == 0
+    assert stage.log().contains("ends the meal, nothing to eat in the bag")
+}
+
+fn hurt(stage: Stage, health: f32, food: u32) {
+    stage.sim.with_mutex { st =>
+        let v = st.local_player_vitals ?? marrow.player_vitals_empty()
+        v.health = health
+        v.food = food
+        st.local_player_vitals = .Some(v)
+    }
+}
+
+test "somebody who is hurt eats before he is hungry, because only a full belly heals" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.give(0, "bread", 8)
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        hurt(stage, 9.0, 16)
+        assert plays(mut stage, 500) { bot => try dawns(mut bot) } == "test: done"
+    }
+    assert stage.carries("bread") == 7
+}
+
+fn careful(mut bot: Bot) needs { Body } fails { Stop } {
+    let home = bot.here()?
+    bot.whenever("low health", { now => now.health < 10.0 }) { bot => bot.goto(away_from(home, 6))? }?
+    bot.goto(at(-14, 64, -14))?
+    bot.goto(at(14, 64, 14))?
+    bot.say("I got there")?
+}
+
+test "an alarm that stays true lets the script get on and is told once" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        hurt(stage, 8.0, 18)
+        assert plays(mut stage, 1500) { bot => try careful(mut bot) } == "test: done"
+    }
+    let told: u32 = 0
+    for line in stage.log() { if line == "breaks in: low health" { told += 1 } }
+    assert told == 1 && stage.log().len() < 40
+}
+
+fn counts_alarms(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.whenever("thirsty", { now => now.air < 100 }) { bot => bot.say("air")? }?
+    bot.wait(1000)?
+}
+
+test "an alarm that stays true comes again after ten seconds, and at once when it was false in between" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        let breath: [(i32, u64); 4] = [(50, 180), (50, 60), (300, 5), (50, 40)]
+        let said: [u64; 4] = [1, 2, 2, 3]
+        for i in 0..4u64 {
+            vitals(stage, 20.0, breath[i].0)
+            stage.run(breath[i].1) { => play("test", key: 'T') { bot => try counts_alarms(mut bot) } }
+            assert stage.said.len() == said[i]
+        }
+    }
+}
+
+test "logs in a house of stone stay, also when they are low" {
+    for style in 0..3u32 {
+        let stage = Stage.flat()
+        defer stage.close()
+        for x in 2..8i32 { for z in 3..9i32 {
+            if x != 2 && x != 7 && z != 3 && z != 8 { continue }
+            let post = (x == 2 || x == 7) && (z == 3 || z == 8)
+            stage.put("stone", at(x, 64, z))
+            if style == 0 { stage.put("oak_log[axis=x]", at(x, 65, z)) } else { for y in 65..67i32 { stage.put(if post { "oak_log" } else { "stone" }, at(x, y, z)) } }
+            if style == 2 && post { stage.put("oak_log", at(x, 64, z)) }
+        } }
+        provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 1500) { bot => try bot.collect("oak_log", 4) } == "test: gave up, every oak_log within 32 blocks may be part of a build" }
+    }
+}
+
+test "a stump and a fallen trunk on earth are wood" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.put("oak_log", at(0, 64, 5))
+    for x in 3..7i32 { stage.put("oak_log[axis=x]", at(x, 64, 5)) }
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 1500) { bot => try bot.collect("oak_log", 5) } == "test: done" }
+}
+
+fn opens_all(mut bot: Bot) needs { Body } fails { Stop } {
+    for box in bot.find_all("chest")? { bot.open(box)?; bot.wait(5)?; bot.log("looks into ${box.at.text()}")? }
+    bot.goto(at(8, 64, -6))?
+    bot.follow(bot.nearest("item")?, 20)?
+}
+
+test "a second chest is really opened, and the last one is closed for the walk" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.put("chest", at(3, 64, 0))
+    stage.put("chest", at(-3, 64, 6))
+    stage.lay("dirt", at(12, 64, -6))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        let seen: Vec<u64> = []
+        for _ in 0..600 {
+            stage.run(1) { => play("test", key: 'T') { bot => try opens_all(mut bot) } }
+            if stage.open is .Some(k) && !seen.contains(k) { seen.push(k) }
+        }
+        assert seen == [0, 1]
+    }
+    assert last(stage) == "test: done"
+}
+
+fn wanders(mut bot: Bot) needs { Body } fails { Stop } { bot.goto(at(20, 64, 0))? }
+
+test "the key belongs to the bag while it is open, and whoever opens a screen has control" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        open_bag(stage.sim)
+        stage.tap('T')
+        stage.run(5) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
+        assert stage.log().is_empty()
+        marrow.sim_close_menu(stage.sim)
+        stage.tap('T')
+        stage.run(20) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
+        assert !stage.hands_off()
+        stage.sim.with_mutex { st => st.gui_screen_open = true }
+        stage.run(3) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
+        stage.sim.with_mutex { st => st.gui_screen_open = false }
+        stage.run(20) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
+        assert stage.hands_off()
+        assert last(stage) == "test paused: you have control"
+        stage.tap('T')
+        stage.run(200) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
+    }
+    assert last(stage) == "test: done"
+}
+
+test "what falls into the place of a broken block is dug as well" {
+    let stage = Stage.flat()
+    defer stage.close()
+    for y in 64..69i32 { stage.put("gravel", at(0, y, 3)) }
+    stage.put("sand", at(3, 65, 3))
+    stage.put("dirt", at(3, 64, 3))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        assert plays(mut stage, 900) { bot => try bot.dig(at(0, 64, 3)) } == "test: done"
+        assert plays(mut stage, 300) { bot => try bot.dig(at(3, 64, 3)) } == "test: done"
+        stage.run(60) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
+    }
+    for y in 64..69i32 { assert stage.block(at(0, y, 3)) == "air" }
+    assert stage.block(at(3, 64, 3)) == "air"
+}
+
+fn notes_much(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.place("dirt", at(3, 64, 0))?
+    for i in 0..1500u32 { bot.log("line $i")? }
+    bot.wait(200)?
+}
+
+test "a job that is too long for a reload ends with a reason and his blocks stay known" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.give(0, "dirt", 4)
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(100) { => play("test", key: 'T') { bot => try notes_much(mut bot) } }
+        let raw = save()
+        close()
+        load(raw)
+        stage.run(5) { => play("test", key: 'T') { bot => try notes_much(mut bot) } }
+        assert last(stage) == "test: 1501 steps are too many for a reload, put the body of the loop into bot.part"
+        assert signs(mut stage) == ["test", "1501 steps are too many for a reload, put the body of the loop into bot.part"]
+        assert plays(mut stage, 300) { bot => try bot.clean_up() } == "test: done"
+    }
+    assert stage.carries("dirt") == 4
+}
+
+test "a first step that places a block at the foot of the hill waits until he knows the world" {
+    for high in [65i32, 66, 67] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build("stone", at(-1, 64, -1), at(1, high - 1, 1))
+        if high > 65 { stage.build("stone", at(2, 64, 0), at(2, high - 2, 0)) }
+        stage.body.pos.y = high.to_f64()
+        stage.give(0, "dirt", 4)
+        provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 300) { bot => try bot.place("dirt", at(3, 64, 0)) } == "test: done" }
+    }
+}
+
+test "a block between a slab and another block is put in from where he can" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("oak_slab", at(-10, 64, -10), at(10, 64, 10))
+    stage.put("stone", at(3, 66, 0))
+    stage.body.pos.y = 64.5
+    stage.give(0, "dirt", 4)
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 400) { bot => try bot.place("dirt", at(3, 65, 0)) } == "test: done" }
+}
+
+test "stacks of sixteen fill up and a second one is begun" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.put("barrel", at(3, 64, 0))
+        stage.fill(at(3, 64, 0), "ender_pearl", 48)
+        stage.give(0, "ender_pearl", 16)
+        assert plays(mut stage, 400) { bot => try bot.take("ender_pearl", 20) } == "test: done"
+        assert stage.carries("ender_pearl") == 20
+        assert plays(mut stage, 400) { bot => try bot.store("ender_pearl", keep: 3) } == "test: done"
+        assert stage.carries("ender_pearl") == 3 && stage.holds(at(3, 64, 0), "ender_pearl") == 61
+    }
+}
+
+fn greets(mut bot: Bot) needs { Body } fails { Stop } { bot.follow(bot.nearest("player")?, 5)? }
+
+test "the nearest player is somebody else" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        assert plays(mut stage, 20) { bot => try greets(mut bot) } == "test: gave up, no player within 32 blocks"
+    }
+}
+
+test "dead and back at once is dead" {
+    for bag in [false, true] {
+        let stage = home_with_chores()
+        defer stage.close()
+        if !bag { for slot in 0..9u32 { stage.give(slot, "bread", 0) } }
+        provide { marrow.SimHost(stage.sim), Body.Live } {
+            stage.tap('T')
+            until_it(mut stage, "a dig") { s => held(s.held, marrow.ACTION_ATTACK) }
+            if !bag { hurt(stage, 11.0, 20) }
+            play_chores(mut stage, 1)
+            for slot in 0..9u32 { stage.give(slot, "bread", 0) }
+            hurt(stage, 20.0, 20)
+            stage.body.pos = marrow.Vec3d { x: -8.5, y: 64.0, z: -9.5 }
+            stage.sim.with_mutex { st => st.players[0].pos = marrow.Vec3d { x: -8.5, y: 64.0, z: -9.5 } }
+            play_chores(mut stage, 2)
+            assert stage.hands_off()
+        }
+        assert last(stage) == "chores: you died"
+    }
+}
+
+test "of two scripts with the same key only the first one starts" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        for _ in 0..2 {
+            stage.tap('T')
+            stage.run(10) { => play("one", key: 'T') { bot => try wanders(mut bot) }; play("two", key: 'T') { bot => try dawns(mut bot) } }
+        }
+    }
+    let log = stage.log()
+    assert !log.contains("two started")
+    assert log.contains("two and one listen to the same key, so only one starts. Give one of them another key in hooks.blood")
+    assert log.contains("one paused: paused")
+}

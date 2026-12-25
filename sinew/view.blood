@@ -28,6 +28,9 @@ priv fn glide(yaw: f32, pitch: f32, was: Gaze, most: f32, ease: f32 = EASE) -> (
     (was.yaw + dy * ease / push, was.pitch + dp * ease / push)
 }
 
+/// True when the view rests, so that a click in this tick hits what the crosshair is on now. A view that still turns could carry it to the next block.
+priv fn calm(bot: Bot) -> bool { bot.kit.gaze.yaw == 0.0 && bot.kit.gaze.pitch == 0.0 }
+
 /// Turns the wish to look at a point into a calm turn, and the wish to walk to that point into the keys that fit the view.
 /// So the body can walk to one side while the view still turns, and a step or two needs no turn at all.
 /// The game does not turn the view while a screen is open.

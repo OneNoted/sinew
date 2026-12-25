@@ -58,13 +58,15 @@ priv fn grew(name: str) -> bool {
     planted(name)
 }
 
+priv fn is_log(name: str) -> bool { name.ends_with("_log") || name == "crimson_stem" || name == "warped_stem" }
+
 priv fn stuff_named(name: str, room: Room) -> Stuff {
     let kind = short(name)
     if kind == "air" || kind == "cave_air" || kind == "void_air" || kind == "water" || kind == "light" { return .Free }
     if planted(kind) { return .Plant }
     if kind.ends_with("_leaves") { return if name.contains("persistent=true") { .Made } else { .Leaves } }
     if made(kind) { return .Made }
-    if kind.ends_with("_log") || kind == "crimson_stem" || kind == "warped_stem" { return .Wood }
+    if is_log(kind) { return .Wood }
     if kind == "" && room is .Open { .Free } else { .Solid }
 }
 

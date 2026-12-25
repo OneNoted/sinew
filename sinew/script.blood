@@ -81,6 +81,12 @@ priv struct Lane {
     spent: u32 = 0
 }
 
+/// An alarm that had its turn. While it stays true it has to wait until the tick `until`, so the script gets on in between.
+priv struct Rest { name: str, until: u64 }
+
+/// Ticks between two turns of an alarm that stays true.
+const BREAK: u64 = 200
+
 /// Steps in a row before the job ends. A finished step costs about 0.1 microseconds a tick.
 const MOST_MARKS: u64 = 5_000
 
@@ -94,6 +100,7 @@ pub struct Bot {
     priv fresh: bool = false
     priv status: str = ""
     priv groups: Vec<str> = []
+    priv rests: Vec<Rest> = []
     /// Lines for the game log that were not written yet.
     priv notes: Vec<str> = []
     priv tick: Tick = Tick {}
@@ -102,6 +109,8 @@ pub struct Bot {
     priv kit: Kit = Kit {}
     /// Servers of others on which the player pressed the key a second time.
     priv agreed: Vec<str> = []
+    /// Which script listens to which key.
+    priv keys: Vec<(u32, str)> = []
 }
 
 /// Runs `body` once a tick until it answers `.Done` or `.Failed`, and remembers the answer. A step of your own is made with this.
@@ -159,6 +168,7 @@ pub fn Bot.forever(mut bot: Bot, body: (mut Bot) -> () fails E) fails { Stop, E 
 
 /// Watches over everything below this line. When `alarm` answers true, `body` runs to its end and then the script goes on.
 /// The step that was interrupted starts again from what the world looks like then. Of two alarms the upper one wins.
+/// An alarm that is still true after its turn is asked again ten seconds later, or as soon as it was false in between.
 /// Catch trouble inside `body`. A step in a `catch` behind it would count as a step of the script, which then no longer fits.
 @inline
 pub fn Bot.whenever(mut bot: Bot, name: str, alarm: Now -> bool, body: (mut Bot) -> () fails E) fails { Stop, E } {
@@ -185,7 +195,7 @@ const LISTLESS: u32 = 440
 
 /// The same as `drive` for a step that never waits for long. When nothing happens any more it ends, because waiting longer would not help.
 @inline
-fn Bot.work<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -> Step<T>) -> T fails { Stop } {
+fn Bot.attend<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -> Step<T>) -> T fails { Stop } {
     bot.drive<T>(name, limit) { bot =>
         if bot.fresh { bot.kit.idle = 0 }
         if bot.kit.idle > LISTLESS {
@@ -193,6 +203,12 @@ fn Bot.work<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) ->
         }
         body(mut bot)
     }?
+}
+
+/// The same as `attend` for a step that needs the hands and legs. It closes the screen that a step before it left open.
+@inline
+fn Bot.work<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -> Step<T>) -> T needs { Body } fails { Stop } {
+    bot.attend<T>(name, limit) { bot => if bot.shuts() { .More { why: "closing the screen" } } else { body(mut bot) } }?
 }
 
 priv fn rewind(mut bot: Bot) {
@@ -294,8 +310,11 @@ priv fn Bot.breaks_in(mut bot: Bot, name: str, alarm: bool) -> Option<u64> fails
     if bot.later { fail .Later }
     let back = bot.lane
     for i in 1..bot.lanes.len() { if bot.lanes[i].name == name { bot.lane = i; return .Some(back) } }
-    if !alarm || !(bot.tick.now.on_ground || bot.tick.now.in_water) { return .None }
-    bot.note("breaks in: $name")
+    if !alarm { bot.rests.retain { r => r.name != name }; return .None }
+    let again = false
+    for r in bot.rests { if r.name == name { if r.until > bot.run.ticks { return .None }; again = true } }
+    if !(bot.tick.now.on_ground || bot.tick.now.in_water) { return .None }
+    if !again { bot.note("breaks in: $name") }
     bot.lanes.push(Lane { name: name.clone() })
     bot.lane = bot.lanes.len() - 1
     .Some(back)
@@ -305,7 +324,11 @@ priv fn Bot.breaks_in(mut bot: Bot, name: str, alarm: bool) -> Option<u64> fails
 priv fn Bot.breaks_off(mut bot: Bot, back: u64) { if !bot.later { bot.breaks_out(back) } }
 
 priv fn Bot.breaks_out(mut bot: Bot, back: u64) {
-    bot.note("goes on after ${bot.lanes[bot.lane].name}")
+    let name = bot.lanes[bot.lane].name.clone()
+    let known = bot.rests.len()
+    bot.rests.retain { r => r.name != name }
+    if known == bot.rests.len() { bot.note("goes on after $name") }
+    bot.rests.push(Rest { name, until: bot.run.ticks + BREAK })
     let _ = try bot.lanes.remove(bot.lane)
     bot.lane = back
     bot.doing = ""

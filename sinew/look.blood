@@ -31,7 +31,7 @@ pub fn Bot.block(mut bot: Bot, at: Pos) -> str needs { Body } fails { Stop } {
     bot.drive<str>("block ${at.text()}", 1) { bot => .Done { value: block_name(bot, at) } }?
 }
 
-/// Finds the nearest entity of this kind, such as `"zombie"`, or fails with `.Missing`.
+/// Finds the nearest entity of this kind, such as `"zombie"`, or fails with `.Missing`. `"player"` finds the others and never himself.
 pub fn Bot.nearest(mut bot: Bot, kind: str, o: Search = Search {}) -> Entity needs { Body } fails { Stop } {
     bot.drive<Entity>("nearest $kind", 1) { bot =>
         if around(bot, kind, o).get_cloned(0) is .Some(e) { .Done { value: e } } else { .Failed { kind: .Missing, why: "no $kind within ${o.radius} blocks" } }
@@ -156,12 +156,13 @@ priv fn Scan.fitting(mut s: Scan, state: u32, what: [str]) -> bool needs { Body 
 
 priv fn around(bot: Bot, kind: str, o: Search) -> Vec<Entity> needs { Body } {
     let (home, r, h, want) = (bot.tick.now.feet, o.radius.to_f64(), o.height.to_f64(), hash_of(kind))
+    let (who, me) = (hash_of("player"), Body.player_uuid(ME))
     let ids: [ai.EntityId; 256] = [ai.ENTITY_NULL; 256]
     let n = Body.entity_query_box(bot.kit.dim, marrow.Vec3d { x: home.x - r, y: home.y - h, z: home.z - r }, marrow.Vec3d { x: home.x + r, y: home.y + h, z: home.z + r }, mut ids)
     let hits: Vec<(f64, Entity)> = []
     for i in 0..n.to_u64() {
         let .Some(e) = Body.entity_get(ids[i]) else { continue }
-        if e.type_hash == want { hits.push((apart(e.pos, home), Entity { id: ids[i].bits, at: pos_of(e.pos), health: e.health })) }
+        if e.type_hash == want && (want != who || Body.entity_uuid(ids[i]) != me) { hits.push((apart(e.pos, home), Entity { id: ids[i].bits, at: pos_of(e.pos), health: e.health })) }
     }
     hits.sort_by { a, b => nearer(a.0, b.0) }
     hits.truncate(o.count.to_u64())

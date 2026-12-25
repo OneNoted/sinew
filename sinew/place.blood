@@ -1,8 +1,20 @@
 namespace sinew
 
 /// A block the script placed. `tower` ones are taken back at once, the others by `clean_up`.
+/// It is written down in the tick that presses the use key, because something else may have the body before he sees it.
 @derive(Copy, std.Json)
-struct Placed { at: Pos, dim: i32, block: u64, item: u64, tower: bool = false }
+struct Placed {
+    at: Pos
+    dim: i32
+    item: u64
+    tower: bool = false
+    /// The state that was there before.
+    was: u32
+    /// What stands there now, 0 until he saw it.
+    block: u64 = 0
+    /// Ticks until a block that never showed up is forgotten.
+    patience: u32 = 40
+}
 
 /// A press of the use key on a block, so that an interruption does not press again.
 @derive(Copy)
@@ -10,7 +22,18 @@ struct Press { to: Pos, before: u32, tick: u64 }
 
 fn is_mine(bot: Bot, c: Pos) -> bool {
     for p in bot.kit.hands.placed { if p.at == c && p.dim == bot.kit.dim { return true } }
-    bot.kit.hands.fill == .Some(c)
+    false
+}
+
+/// Looks for the blocks that were placed a moment ago. One that never shows up is forgotten.
+priv fn watch_placed(mut bot: Bot) needs { Body } {
+    for i in 0..bot.kit.hands.placed.len() {
+        let p = bot.kit.hands.placed[i]
+        if p.block != 0 || p.dim != bot.kit.dim { continue }
+        let .Some(s) = bot.kit.ground.state(p.at) else { continue }
+        if s == p.was || is_empty(mut bot, s) { bot.kit.hands.placed[i].patience -= 1 } else { bot.kit.hands.placed[i].block = bot.kit.ground.shapes.of(s).name }
+    }
+    bot.kit.hands.placed.retain { p => p.patience > 0 }
 }
 
 /// Drops blocks from the memory that are no longer there.
@@ -18,14 +41,17 @@ fn forget_gone(mut bot: Bot) needs { Body } {
     let i: u64 = 0
     while i < bot.kit.hands.placed.len() {
         let p = bot.kit.hands.placed[i]
-        let gone = p.dim == bot.kit.dim && bot.kit.ground.state(p.at) is .Some(s) && (s == 0 || bot.kit.ground.shapes.of(s).name != p.block)
+        let gone = p.block != 0 && p.dim == bot.kit.dim && bot.kit.ground.state(p.at) is .Some(s) && (s == 0 || bot.kit.ground.shapes.of(s).name != p.block)
         if gone { let _ = try bot.kit.hands.placed.remove(i) } else { i += 1 }
     }
 }
 
-priv fn write_down(mut bot: Bot, at: Pos, item: u64, tower: bool) needs { Body } {
-    for p in bot.kit.hands.placed { if p.at == at && p.dim == bot.kit.dim { return } }
-    bot.kit.hands.placed.push(Placed { at, dim: bot.kit.dim, block: hash_of(block_name(bot, at)), item, tower })
+/// Presses the use key to put what is in the hand into a cell.
+priv fn puts(mut bot: Bot, at: Pos, tower: bool) needs { Body } {
+    let (dim, was) = (bot.kit.dim, state_at(bot, at))
+    bot.tick.tap(marrow.ACTION_USE)
+    bot.kit.hands.placed.retain { p => p.at != at || p.dim != dim }
+    bot.kit.hands.placed.push(Placed { at, dim, item: Body.player_slot_get(ME, Body.player_selected_slot(0).to_u16()).key.bits, tower, was })
 }
 
 /// Jumps and puts a block under the feet. Done in the tick after it stands on it.
@@ -36,7 +62,7 @@ fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
     if bot.tick.now.on_ground {
         if bot.kit.hands.fill is .Some(f) {
             bot.kit.hands.fill = .None
-            if here == f.up() && bot.kit.ground.room(f) is .Floor { write_down(mut bot, f, hash_of(block_name(bot, f)), tower); bot.kit.hands.wrong = 0; return .Done { value: true } }
+            if here == f.up() && bot.kit.ground.room(f) is .Floor { bot.kit.hands.wrong = 0; return .Done { value: true } }
             bot.kit.hands.wrong += 1
             if bot.kit.hands.wrong > 4 { return .Failed { kind: .Refused, why: "the server does not let me put a block at ${f.text()}" } }
         }
@@ -61,7 +87,7 @@ fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
         if bot.kit.hands.spent > 60 { return .Failed { kind: .Blocked, why: "${block_name(bot, here)} is under my feet at ${here.text()}" } }
         return .More { why: "clearing the ground under my feet" }
     }
-    if feet.y >= cell.y.to_f64() + 1.0 && bot.kit.ground.room(cell) is .Open && bot.tick.ticks % 2 == 0 { bot.tick.tap(marrow.ACTION_USE) }
+    if feet.y >= cell.y.to_f64() + 1.0 && bot.kit.ground.room(cell) is .Open && bot.tick.ticks % 2 == 0 { puts(mut bot, cell, tower) }
     .More { why: "going up" }
 }
 
@@ -75,8 +101,9 @@ pub fn Bot.place<P: Spot>(mut bot: Bot, item: str, at: P) needs { Body } fails {
 /// Takes back every block the script placed, from the top down.
 pub fn Bot.clean_up(mut bot: Bot) needs { Body } fails { Stop } {
     let _ = bot.part<bool>("clean up") { bot =>
-        let mine = bot.drive<Vec<Placed>>("what I placed", 1) { bot =>
+        let mine = bot.drive<Vec<Placed>>("what I placed", 100) { bot =>
             forget_gone(mut bot)
+            for p in bot.kit.hands.placed { if p.block == 0 && p.dim == bot.kit.dim { return .More { why: "looking for the block I just placed" } } }
             let (all, here, dim) = (bot.kit.hands.placed.clone(), here_of(bot), bot.kit.dim)
             all.retain { p => p.dim == dim }
             all.sort_by { a, b => if a.at.y > b.at.y { .Less } else if a.at.y < b.at.y { .Greater } else { nearer(a.at.distance(here), b.at.distance(here)) } }
@@ -107,20 +134,20 @@ priv fn becomes(item: str, name: str) -> bool { name != "" && (name == item || n
 priv fn drops_down(item: str) -> bool { item == "gravel" || item == "dragon_egg" || item.ends_with("sand") || item.ends_with("concrete_powder") || item.ends_with("anvil") }
 
 priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } {
-    if bot.fresh { bot.kit.hands.start(); bot.kit.hands.before = std.u32.MAX }
+    if bot.fresh { bot.kit.hands.start() }
     if bot.kit.hands.fill is .Some(f) { return under_me(mut bot, item, f) }
     let state = state_at(bot, to)
     let name = short(state_name(state))
     if becomes(item, name) {
         bot.kit.hands.gone += 1
         if bot.kit.hands.gone < SURE { return .More { why: "making sure it stays" } }
-        if bot.kit.hands.before != std.u32.MAX { write_down(mut bot, to, hash_of(item), false) }
         return .Done { value: true }
     }
     if bot.kit.hands.gone > 0 { return .Failed { kind: .Refused, why: "the server took $item at ${to.text()} away again" } }
     if not_yet(mut bot) is .Some(why) { return .More { why } }
     if !is_empty(mut bot, state) && facts_of(state).flags & marrow.BLOCK_REPLACEABLE == 0 { return .Failed { kind: .Blocked, why: "$name is in the way at ${to.text()}" } }
     let .Some(slot) = slot_with(hash_of(item)) else { return .Failed { kind: .Missing, why: "no $item in the bag" } }
+    if bot.tick.ticks < 60 && flat(bot.tick.now.feet, to.middle()) < 16.0 && !bot.kit.ground.knows(to, 4) { return .More { why: "looking around" } }
     if drops_down(item) && bot.kit.ground.room(to.down()) is .Open | .Water { return .Failed { kind: .Refused, why: "$item would fall down from ${to.text()}" } }
     let here = pos_of(bot.tick.now.feet)
     if to == here { return under_me(mut bot, item, to) }
@@ -130,7 +157,6 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
     if bot.kit.hands.avoid.len() > 5 { return .Failed { kind: .Blocked, why: "something is in front of ${to.text()}" } }
     if bot.kit.hands.avoid.contains(stands(bot)) { return go_beside(mut bot, to) }
     let .Some(face) = face_for(mut bot, eye, to) else { return go_beside(mut bot, to) }
-    bot.kit.hands.before = state
     bot.tick.look(marrow.Vec3d { y: face.point.y + (if face.sneak { EYE - 1.27 } else { 0.0 }), ..face.point })
     if face.sneak { bot.tick.press(marrow.ACTION_SNEAK) }
     let .Some(v) = Body.player_vitals(ME) else { return .More { why: "waiting" } }
@@ -140,9 +166,10 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
         if bot.kit.hands.wrong > 40 { bot.kit.hands.avoid.push(stands(bot)); bot.kit.hands.wrong = 0; bot.kit.hands.stand = .None }
         return .More { why: "taking aim" }
     }
+    if !calm(bot) { return .More { why: "taking aim" } }
     bot.kit.hands.busy += 1
     if bot.kit.hands.busy > 45 { return .Failed { kind: .Refused, why: "the server does not let me put $item at ${to.text()}" } }
-    if bot.kit.hands.busy % 8 == (if face.sneak { 4u32 } else { 1 }) { bot.tick.tap(marrow.ACTION_USE) }
+    if bot.kit.hands.busy % 8 == (if face.sneak { 4u32 } else { 1 }) { puts(mut bot, to, false) }
     .More { why: "placing $item" }
 }
 
@@ -156,6 +183,18 @@ priv fn under_me(mut bot: Bot, item: str, cell: Pos) -> Step<bool> needs { Body 
 @derive(Copy)
 priv struct Face { on: Pos, side: u8, point: marrow.Vec3d, sneak: bool }
 
+/// How high the top of a block is that something can be put against: on any side of a full one, and only on top of a slab.
+priv fn props(mut bot: Bot, on: Pos, to: Pos) -> Option<f64> needs { Body } {
+    match bot.kit.ground.room(on) {
+        .Floor => .Some(1.0),
+        .Low => {
+            let state = bot.kit.ground.state(on) ?? 0
+            if to.y > on.y && facts_of(state).flags & marrow.BLOCK_REPLACEABLE == 0 { .Some(bot.kit.ground.shapes.of(state).top.to_f64()) } else { .None }
+        },
+        _ => .None,
+    }
+}
+
 /// The face to click from an eye, plain blocks before those that open, and the smallest turn first.
 priv fn face_for(mut bot: Bot, eye: marrow.Vec3d, to: Pos) -> Option<Face> needs { Body } {
     let (best, least): (Option<Face>, f32) = (.None, 1.0e9)
@@ -163,9 +202,9 @@ priv fn face_for(mut bot: Bot, eye: marrow.Vec3d, to: Pos) -> Option<Face> needs
     let faces: [u8; 6] = [prim.FACE_UP, prim.FACE_DOWN, prim.FACE_SOUTH, prim.FACE_NORTH, prim.FACE_EAST, prim.FACE_WEST]
     for i in 0..6u64 {
         let on = around[i]
-        if !(bot.kit.ground.room(on) is .Floor) { continue }
+        let .Some(top) = props(mut bot, on, to) else { continue }
         let (d, m) = (at(to.x - on.x, to.y - on.y, to.z - on.z), on.middle())
-        let side = marrow.Vec3d { x: m.x + d.x.to_f64() * 0.501, y: m.y + d.y.to_f64() * 0.501, z: m.z + d.z.to_f64() * 0.501 }
+        let side = marrow.Vec3d { x: m.x + d.x.to_f64() * 0.501, y: if d.y > 0 { on.y.to_f64() + top + 0.001 } else { m.y + d.y.to_f64() * 0.501 }, z: m.z + d.z.to_f64() * 0.501 }
         if (eye.x - side.x) * d.x.to_f64() + (eye.y - side.y) * d.y.to_f64() + (eye.z - side.z) * d.z.to_f64() < 0.05 { continue }
         let sneak = stuff_at(mut bot, on) is .Made
         for (a, b) in SPREAD {
@@ -196,12 +235,12 @@ priv fn step_away(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
 /// Walks to the nearest place from which a side for the block can be clicked.
 priv fn go_beside(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     let propped = false
-    for side in sides(to) { propped = propped || bot.kit.ground.room(side) is .Floor }
+    for side in sides(to) { propped = propped || props(mut bot, side, to).is_some() }
     if !propped { return if bot.kit.ground.room(to) is .Unknown { near_step(mut bot, to) } else { .Failed { kind: .Blocked, why: "nothing to put it against at ${to.text()}" } } }
     if bot.kit.hands.stand is .None {
         for (c, ticks) in bot.kit.ground.walks(stands(bot), 600) {
             if apart(c.middle(), to.middle()) > 6.0 || c == to || c.up() == to || bot.kit.hands.avoid.contains(c) || flat(c.middle(), to.middle()) < 0.9 { continue }
-            if face_for(mut bot, eye_of(marrow.Vec3d { y: c.y.to_f64(), ..c.middle() }), to).is_some() { bot.kit.hands.stand = .Some(Stand { at: c, to, ticks }); break }
+            if face_for(mut bot, bot.kit.ground.eye(c), to).is_some() { bot.kit.hands.stand = .Some(Stand { at: c, to, ticks }); break }
         }
     }
     let .Some(s) = bot.kit.hands.stand else {
@@ -215,7 +254,13 @@ priv fn go_beside(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
             bot.kit.hands.stand = .None
             if bot.kit.hands.avoid.len() > 5 { .Failed { kind, why } } else { .More { why: "trying another place" } }
         },
-        .Done { .. } => { bot.tick.press(marrow.ACTION_SNEAK); nudge(mut bot, s.at.middle()); .More { why: "stepping closer" } },
+        .Done { .. } => {
+            bot.kit.hands.wrong += 1
+            if bot.kit.hands.wrong > 40 { bot.kit.hands.avoid.push(s.at); bot.kit.hands.stand = .None; bot.kit.hands.wrong = 0 }
+            bot.tick.press(marrow.ACTION_SNEAK)
+            nudge(mut bot, s.at.middle())
+            .More { why: "stepping closer" }
+        },
     }
 }
 

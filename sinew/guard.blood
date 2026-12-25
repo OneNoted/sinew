@@ -47,13 +47,16 @@ priv fn guard(mut bot: Bot) needs { Body } {
     }
 }
 
+/// `tools/live` turns this on to see each tick in which the look-ahead was wrong.
+const WATCHED: bool = false
+
 /// Compares the last look-ahead with what the game really did, then looks one tick ahead with the final keys.
 priv fn predict(mut bot: Bot) needs { Body } {
     if bot.kit.expect is .Some(e) {
         let off = apart(e.pos, bot.tick.now.feet)
         bot.kit.off = off
         if off < 1.0 { bot.kit.drift = std.num.max(bot.kit.drift, off) }
-        if off > 0.01 && off > bot.kit.drift * 0.99 { bot.note("off by $off at ${bot.tick.now.feet.x} ${bot.tick.now.feet.y} ${bot.tick.now.feet.z}") }
+        if WATCHED && off > 0.01 && off > bot.kit.drift * 0.99 { bot.note("off by $off at ${bot.tick.now.feet.x} ${bot.tick.now.feet.y} ${bot.tick.now.feet.z}") }
     }
     bot.kit.expect = .None
     if bot.tick.now.screen_open { return }
