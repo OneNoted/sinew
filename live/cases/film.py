@@ -74,7 +74,7 @@ def film(g):
         g.me.press("K")
         said = g.finish(100 * g.me.slower)
         nap(g, 1)
-        camera.caption("16 logs are in the chest")
+        camera.caption("The logs are in the chest")
         g.me.press("R")
         nap(g, 3)
     g.check("the script says it is done", said == "Lumberjack: done", said)

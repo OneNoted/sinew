@@ -6,7 +6,7 @@ Script your own Minecraft player in a few lines. Sinew runs inside the real game
 pub fn script(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
     bot.collect("oak_log", 16)?
     bot.store("oak_log")?
-    bot.say("16 logs are in the chest")?
+    bot.say("the logs are in the chest")?
 }
 ```
 

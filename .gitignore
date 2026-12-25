@@ -5,3 +5,4 @@
 /docs/DESIGN.md
 .blood/
 __pycache__/
+/docs/pictures/*.mp4
