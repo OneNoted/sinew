@@ -38,7 +38,7 @@ priv fn turn_head(mut bot: Bot) -> (f32, f32) {
         let dy = std.num.clamp(yaw, - most, most)
         let dp = if bot.tick.now.in_water { std.num.clamp(pitch, - most, most) } else { glide(0.0, pitch, Gaze { pitch: was.pitch }, most).1 }
         bot.tick.look = .Some(ahead(bot, dy, dp))
-        bot.kit.gaze = Gaze { yaw: dy, pitch: dp }
+        bot.kit.gaze = Gaze { yaw: dy, pitch: dp, aside: was.aside }
         return (dy, dp)
     }
     let moving = was.yaw != 0.0 || was.pitch != 0.0

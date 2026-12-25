@@ -32,6 +32,19 @@ fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200) -> Trip {
     trip
 }
 
+test "he walks off at once while the view still turns" {
+    let stage = Stage.flat()
+    defer stage.close()
+    for z in -24..3i32 { for x in [-1i32, 1] { stage.put("stone", at(x, 64, z)); stage.put("stone", at(x, 65, z)) } }
+    stage.build("stone", at(-1, 64, 3), at(1, 65, 3))
+    let trip = travel(mut stage, .On { to: at(0, 64, -20) })
+    assert trip.said == "test: done"
+    assert trip.spots[12].z < -1
+    assert trip.still < 6
+    assert trip.ticks < 105
+    assert trip.turned < 200.0
+}
+
 test "a long straight is faster than a sprint" {
     let stage = Stage.flat()
     defer stage.close()

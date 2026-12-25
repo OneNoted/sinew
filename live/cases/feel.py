@@ -53,6 +53,7 @@ def grabs(g):
     g.flat()
     g.tell("clear Dev", "fill 0 151 3 0 151 6 deepslate", "setblock 4 151 0 chest")
     fill_bag(g)
+    g.give(1, "wooden_pickaxe")
     g.play()
     key = (lambda: g.me.hold("S", True), lambda: g.me.hold("S", False))
     mouse = (lambda: g.me.pull(80), lambda: None)
@@ -112,6 +113,7 @@ def edits(g):
     g.flat()
     g.tell("clear Dev", "fill 0 151 3 0 151 11 deepslate", "setblock 3 151 0 chest")
     g.give(0, "dirt", 64)
+    g.give(1, "wooden_pickaxe")
     g.play()
     for what, ready, old, new in (
         ("a walk", holds("forward"), "for _ in 0..60 {", "for _ in 0..1 {"),

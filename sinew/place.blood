@@ -100,6 +100,8 @@ pub fn Bot.use_on<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
 /// True when the block at a place is what this item becomes, such as a torch on a wall.
 priv fn becomes(item: str, name: str) -> bool { name != "" && (name == item || name.replace("wall_", "") == item || name.replace("_wall", "") == item) }
 
+priv fn drops_down(item: str) -> bool { item == "gravel" || item == "dragon_egg" || item.ends_with("sand") || item.ends_with("concrete_powder") || item.ends_with("anvil") }
+
 priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start(); bot.kit.hands.before = std.u32.MAX }
     if bot.kit.hands.fill is .Some(f) { return under_me(mut bot, item, f) }
@@ -115,6 +117,7 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
     if not_yet(mut bot) is .Some(why) { return .More { why } }
     if !is_empty(mut bot, state) && facts_of(state).flags & marrow.BLOCK_REPLACEABLE == 0 { return .Failed { kind: .Blocked, why: "$name is in the way at ${to.text()}" } }
     let .Some(slot) = slot_with(hash_of(item)) else { return .Failed { kind: .Missing, why: "no $item in the bag" } }
+    if drops_down(item) && bot.kit.ground.room(to.down()) is .Open | .Water { return .Failed { kind: .Refused, why: "$item would fall down from ${to.text()}" } }
     let here = pos_of(bot.tick.now.feet)
     if to == here { return under_me(mut bot, item, to) }
     if touches_me(bot, to) { return step_away(mut bot, to) }
