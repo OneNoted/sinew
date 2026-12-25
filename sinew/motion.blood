@@ -1,6 +1,10 @@
 namespace sinew
 
-/// The part of the player that the game moves. The guard and the test stage both use it to look ahead.
+/// A box in the world: its lowest and its highest corner.
+@derive(Copy)
+struct Cube { lo: [f64; 3], hi: [f64; 3] }
+
+/// The part of the player that the game moves. The guard, the walker and the test stage use it to look ahead.
 @derive(Copy)
 struct Moving {
     pos: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
@@ -8,71 +12,312 @@ struct Moving {
     grounded: bool = true
     /// The game starts a sprint with the key and keeps it until the body stops or hits a wall.
     sprints: bool = false
+    /// Lies flat in the water. It starts when a sprinting body has its eyes under water and lasts until the sprint or the water ends.
+    swims: bool = false
+    /// The eyes were under water in the last tick.
+    under: bool = false
+    /// Something held the body back in the last tick.
+    bumped: bool = false
+    /// The sneak key was down in the last tick.
+    ducks: bool = false
+    /// Ticks until a held jump key works again.
+    rest: u32 = 0
+    tall: f64 = STANDING
+    /// The highest point since the feet left the ground or the water, and how deep the fall was that ended in this tick.
+    top: f64 = -1.0e9
+    fell: f64 = 0.0
 }
+
+const STANDING: f64 = 1.8
+const DUCKING: f64 = 1.5
+const LYING: f64 = 0.6
+const TINY: f64 = 1.0e-7
+/// The game lets a body walk up this high without a jump.
+const STEP: f64 = 0.6
 
 priv fn held(keys: u32, action: u32) -> bool { keys & (1u32 << action) != 0 }
 
-priv fn walls(mut g: Ground, box: ai.ColliderBox, mut out: Vec<ai.ColliderBox>) needs { Body } {
+fn Moving.cube(b: Moving, tall: f64) -> Cube { Cube { lo: [b.pos.x - 0.3, b.pos.y, b.pos.z - 0.3], hi: [b.pos.x + 0.3, b.pos.y + tall, b.pos.z + 0.3] } }
+
+fn Moving.eye(b: Moving) -> f64 { b.pos.y + (if b.tall == LYING { 0.4 } else if b.tall == DUCKING { 1.27 } else { EYE }) }
+
+fn Cube.moved(c: Cube, x: f64, y: f64, z: f64) -> Cube { Cube { lo: [c.lo[0] + x, c.lo[1] + y, c.lo[2] + z], hi: [c.hi[0] + x, c.hi[1] + y, c.hi[2] + z] } }
+
+priv fn cell(x: f64, y: f64, z: f64) -> Pos { at(std.f64.floor(x).to_i32(), std.f64.floor(y).to_i32(), std.f64.floor(z).to_i32()) }
+
+/// Collects the boxes of all blocks that a body can touch while it moves by `v`.
+fn Ground.walls(g: Ground, c: Cube, v: marrow.Vec3d, mut out: Vec<Cube>) {
     out.clear()
-    let lo = pos_of(marrow.Vec3d { x: box.min_x - 0.4, y: box.min_y - 1.1, z: box.min_z - 0.4 })
-    let hi = pos_of(marrow.Vec3d { x: box.max_x + 0.4, y: box.max_y + 0.7, z: box.max_z + 0.4 })
-    for y in lo.y..=hi.y {
-        for z in lo.z..=hi.z {
-            for x in lo.x..=hi.x {
-                let .Some(slot) = g.slot(at(x, y, z)) else { continue }
-                if g.rooms[slot] is .Open | .Water { continue }
-                let kind = g.shapes.of(g.states[slot])
-                let (fx, fy, fz) = (x.to_f64(), y.to_f64(), z.to_f64())
-                for b in 0..kind.boxes.to_u64() {
-                    let at = (kind.first_box.to_u64() + b) * 6
-                    let v = g.shapes.boxes.view_of()[at..at + 6]
-                    out.push(ai.collider_box(fx + v[0].to_f64(), fy + v[1].to_f64(), fz + v[2].to_f64(), fx + v[3].to_f64(), fy + v[4].to_f64(), fz + v[5].to_f64()))
-                }
-            }
+    let lo = cell(c.lo[0] + std.num.min(v.x, 0.0), c.lo[1] + std.num.min(v.y, 0.0) - 0.51, c.lo[2] + std.num.min(v.z, 0.0))
+    let hi = cell(c.hi[0] + std.num.max(v.x, 0.0), c.hi[1] + std.num.max(v.y, STEP), c.hi[2] + std.num.max(v.z, 0.0))
+    for y in lo.y..=hi.y { for z in lo.z..=hi.z { for x in lo.x..=hi.x {
+        let .Some(slot) = g.slot(at(x, y, z)) else { continue }
+        if g.rooms[slot] is .Open | .Water | .Unknown { continue }
+        let kind = g.shapes.known(g.states[slot])
+        let (fx, fy, fz) = (x.to_f64(), y.to_f64(), z.to_f64())
+        for b in 0..kind.boxes.to_u64() {
+            let at = (kind.first_box.to_u64() + b) * 6
+            let box = g.shapes.boxes.view_of()[at..at + 6]
+            out.push(Cube { lo: [fx + box[0].to_f64(), fy + box[1].to_f64(), fz + box[2].to_f64()], hi: [fx + box[3].to_f64(), fy + box[4].to_f64(), fz + box[5].to_f64()] })
         }
-    }
+    } } }
 }
 
-priv fn calm(v: f64) -> f64 { if std.f64.abs(v) < 0.003 { 0.0 } else { v } }
+/// How far a box gets along one axis before it meets another one.
+priv fn reaches(c: Cube, near: [Cube], axis: u64, want: f64) -> f64 {
+    let far = want
+    let (p, q) = ((axis + 1) % 3, (axis + 2) % 3)
+    for w in near {
+        if far == 0.0 { return 0.0 }
+        if c.hi[p] <= w.lo[p] + TINY || c.lo[p] >= w.hi[p] - TINY || c.hi[q] <= w.lo[q] + TINY || c.lo[q] >= w.hi[q] - TINY { continue }
+        if far > 0.0 && c.hi[axis] <= w.lo[axis] + TINY { far = std.num.min(far, std.num.max(w.lo[axis] - c.hi[axis], 0.0)) }
+        if far < 0.0 && c.lo[axis] >= w.hi[axis] - TINY { far = std.num.max(far, std.num.min(w.hi[axis] - c.lo[axis], 0.0)) }
+    }
+    far
+}
 
-/// Moves the body one tick the way the game moves a player on foot. Swimming, ladders and ice are not in here yet.
-fn Moving.step(mut b: Moving, keys: u32, yaw: f64, mut g: Ground, mut near: Vec<ai.ColliderBox>) needs { Body } {
+priv fn overlaps(c: Cube, near: [Cube]) -> bool {
+    for w in near { if c.hi[0] > w.lo[0] + TINY && c.lo[0] < w.hi[0] - TINY && c.hi[1] > w.lo[1] + TINY && c.lo[1] < w.hi[1] - TINY && c.hi[2] > w.lo[2] + TINY && c.lo[2] < w.hi[2] - TINY { return true } }
+    false
+}
+
+/// The way of a box along both level axes, the longer one first like the game does it.
+priv fn level(c: Cube, near: [Cube], v: marrow.Vec3d) -> (f64, f64) {
+    if std.f64.abs(v.x) < std.f64.abs(v.z) {
+        let z = reaches(c, near, 2, v.z)
+        return (reaches(c.moved(0.0, 0.0, z), near, 0, v.x), z)
+    }
+    let x = reaches(c, near, 0, v.x)
+    (x, reaches(c.moved(x, 0.0, 0.0), near, 2, v.z))
+}
+
+/// The game does not let a body that sneaks leave the edge of a block. It shortens the step until there is ground below.
+priv fn timid(c: Cube, near: [Cube], v: marrow.Vec3d) -> marrow.Vec3d {
+    let (x, z) = (v.x, v.z)
+    while x != 0.0 && hangs(c, near, x, 0.0) { x = shorter(x) }
+    while z != 0.0 && hangs(c, near, 0.0, z) { z = shorter(z) }
+    while x != 0.0 && z != 0.0 && hangs(c, near, x, z) { x = shorter(x); z = shorter(z) }
+    marrow.Vec3d { x, y: v.y, z }
+}
+
+priv fn shorter(v: f64) -> f64 { if std.f64.abs(v) <= 0.05 { 0.0 } else if v > 0.0 { v - 0.05 } else { v + 0.05 } }
+
+priv fn hangs(c: Cube, near: [Cube], x: f64, z: f64) -> bool { !overlaps(Cube { lo: [c.lo[0] + x, c.lo[1] - STEP, c.lo[2] + z], hi: [c.hi[0] + x, c.lo[1], c.hi[2] + z] }, near) }
+
+/// Moves the body by `v` until something stops it and steps up low edges. What stops it takes the `speed` on that axis.
+/// Answers whether a wall was in the way.
+priv fn Moving.slide(mut b: Moving, mut speed: marrow.Vec3d, v: marrow.Vec3d, tall: f64, near: [Cube]) -> bool {
+    let c = b.cube(tall)
+    let y = reaches(c, near, 1, v.y)
+    let (x, z) = level(c.moved(0.0, y, 0.0), near, v)
+    let lands = v.y < 0.0 && y > v.y
+    if (lands || b.grounded) && (x != v.x || z != v.z) {
+        let low = if lands { y } else { 0.0 }
+        let up = reaches(c.moved(0.0, low, 0.0), near, 1, STEP)
+        let (sx, sz) = level(c.moved(0.0, low + up, 0.0), near, v)
+        if sx * sx + sz * sz > x * x + z * z + 1.0e-12 {
+            x = sx
+            z = sz
+            y = low + up + reaches(c.moved(sx, low + up, sz), near, 1, - up)
+        }
+    }
+    let (hit_x, hit_z) = (std.f64.abs(x - v.x) > 1.0e-5, std.f64.abs(z - v.z) > 1.0e-5)
+    b.pos = marrow.Vec3d { x: b.pos.x + x, y: b.pos.y + y, z: b.pos.z + z }
+    b.grounded = v.y < 0.0 && y != v.y
+    if y != v.y { speed.y = 0.0 }
+    if hit_x { speed.x = 0.0 }
+    if hit_z { speed.z = 0.0 }
+    hit_x || hit_z
+}
+
+/// What the water around a body does to it.
+@derive(Copy)
+struct Pool {
+    wet: bool = false
+    /// How far the water reaches above the feet.
+    deep: f64 = 0.0
+    eyes: bool = false
+    /// Where the current pushes the body in this tick.
+    push: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+/// Height of the water in a cell, 0 when there is none.
+fn Ground.water(g: Ground, c: Pos) -> f64 {
+    let .Some(slot) = g.slot(c) else { return 0.0 }
+    if g.rooms[slot] is .Open | .Unknown { return 0.0 }
+    let own = g.shapes.known(g.states[slot]).water
+    if own <= 0.0 { return 0.0 }
+    if g.slot(c.up()) is .Some(above) && !(g.rooms[above] is .Open | .Unknown) && g.shapes.known(g.states[above]).water > 0.0 { return 1.0 }
+    own.to_f64()
+}
+
+/// The height of the surface above a cell of water.
+fn Ground.surface(g: Ground, c: Pos) -> f64 {
+    let top = c
+    while g.water(top.up()) > 0.0 { top = top.up() }
+    top.y.to_f64() + g.water(top)
+}
+
+/// The way water flows in a cell. Still water answers zero.
+priv fn Ground.flow(g: Ground, c: Pos) -> marrow.Vec3d {
+    let own = g.shapes.known(g.states[g.slot(c) ?? 0]).water.to_f64()
+    let out = ZERO
+    for (dx, dz) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+        let side = c.plus(dx, 0, dz)
+        let .Some(slot) = g.slot(side) else { continue }
+        let there = g.shapes.known(g.states[slot]).water.to_f64()
+        let fall: f64 = 0.0
+        if there > 0.0 {
+            fall = own - there
+        } else if g.rooms[slot] is .Open | .Low {
+            let low = if g.slot(side.down()) is .Some(s) { g.shapes.known(g.states[s]).water.to_f64() } else { 0.0 }
+            if low > 0.0 { fall = own - (low - FULL_WATER) }
+        }
+        out.x += dx.to_f64() * fall
+        out.z += dz.to_f64() * fall
+    }
+    let far = std.f64.hypot(out.x, out.z)
+    if far < 1.0e-5 { ZERO } else { marrow.Vec3d { x: out.x / far, y: 0.0, z: out.z / far } }
+}
+
+fn Ground.pool(g: Ground, b: Moving) -> Pool {
+    let out = Pool {}
+    let lo = cell(b.pos.x - 0.299, b.pos.y + 0.001, b.pos.z - 0.299)
+    let hi = cell(b.pos.x + 0.299, b.pos.y + b.tall - 0.001, b.pos.z + 0.299)
+    let (mid, eye, n) = (cell(b.pos.x, b.eye(), b.pos.z), b.eye(), 0.0f64)
+    for x in lo.x..=hi.x { for y in lo.y..=hi.y { for z in lo.z..=hi.z {
+        let c = at(x, y, z)
+        let high = g.water(c)
+        let top = y.to_f64() + high
+        if high == 0.0 || top < b.pos.y + 0.001 { continue }
+        out.wet = true
+        out.deep = std.num.max(out.deep, top - b.pos.y)
+        if c == mid && eye <= top { out.eyes = true }
+        let share = if out.deep < 0.4 { out.deep } else { 1.0 }
+        let flow = g.flow(c)
+        out.push.x += flow.x * share
+        out.push.z += flow.z * share
+        n += 1.0
+    } } }
+    let far = std.f64.hypot(out.push.x, out.push.z)
+    if far < 0.003 { out.push = ZERO; return out }
+    let size = 0.014 / n
+    if std.f64.abs(b.vel.x) < 0.003 && std.f64.abs(b.vel.z) < 0.003 && far * size < 0.0045 { size = 0.0045 / far }
+    out.push = marrow.Vec3d { x: out.push.x * size, y: 0.0, z: out.push.z * size }
+    out
+}
+
+priv fn Ground.climbs(g: Ground, p: marrow.Vec3d) -> bool { if g.slot(cell(p.x, p.y, p.z)) is .Some(slot) { g.shapes.known(g.states[slot]).climbs } else { false } }
+
+/// The block under the feet that decides how much they slip. In the air it is the one below the middle.
+priv fn Ground.sole(g: Ground, p: marrow.Vec3d, stands: bool) -> Shape {
+    let y = std.f64.floor(p.y - 0.500001)
+    for (dx, dz) in [(0.0f64, 0.0f64), (0.3, 0.0), (-0.3, 0.0), (0.0, 0.3), (0.0, -0.3), (0.3, 0.3), (0.3, -0.3), (-0.3, 0.3), (-0.3, -0.3)] {
+        let .Some(slot) = g.slot(cell(p.x + dx, y, p.z + dz)) else { continue }
+        let kind = g.shapes.known(g.states[slot])
+        if !stands || kind.boxes > 0 && std.f64.abs(y + kind.top.to_f64() - p.y) < 0.01 { return kind }
+    }
+    Shape {}
+}
+
+/// Moves the body one tick the way the game moves a player who walks, sprints, jumps, falls, swims or hangs in vines. Effects are not in here.
+fn Moving.step(mut b: Moving, keys: u32, yaw: f64, mut g: Ground, mut near: Vec<Cube>, pitch: f64 = 0.0) {
+    let (jump, sneak) = (held(keys, marrow.ACTION_JUMP), held(keys, marrow.ACTION_SNEAK))
     let ahead: f64 = if held(keys, marrow.ACTION_FORWARD) { 1.0 } else { 0.0 }
     if held(keys, marrow.ACTION_BACK) { ahead -= 1.0 }
     let side: f64 = if held(keys, marrow.ACTION_LEFT) { 1.0 } else { 0.0 }
     if held(keys, marrow.ACTION_RIGHT) { side -= 1.0 }
-    let push_share: f64 = if held(keys, marrow.ACTION_SNEAK) { 0.98 * 0.3 } else { 0.98 }
-    let fast = b.sprints
-    let sprint = ahead > 0.0 && !held(keys, marrow.ACTION_SNEAK) && (b.sprints || held(keys, marrow.ACTION_SPRINT))
+    let pool = g.pool(b)
+    let v = marrow.Vec3d { x: b.vel.x + pool.push.x, y: b.vel.y, z: b.vel.z + pool.push.z }
+    b.swims = b.sprints && pool.wet && (b.swims || pool.eyes && g.water(cell(b.pos.x, b.pos.y, b.pos.z)) > 0.0)
+    let slow = b.ducks && !b.swims || b.tall == LYING && !pool.wet
+    if ahead > 0.0 && held(keys, marrow.ACTION_SPRINT) && (b.under || !pool.wet) && (!slow || pool.eyes) { b.sprints = true }
+    if if b.swims { !pool.wet || ahead <= 0.0 && !b.grounded && !sneak } else { pool.wet && !b.under || ahead <= 0.0 || b.bumped } { b.sprints = false }
+    if sneak && pool.wet { v.y -= 0.04 }
+    if v.x * v.x + v.z * v.z < 9.0e-6 { v.x = 0.0; v.z = 0.0 }
+    if std.f64.abs(v.y) < 0.003 { v.y = 0.0 }
     let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)
-    let v = marrow.Vec3d { x: calm(b.vel.x), y: calm(b.vel.y), z: calm(b.vel.z) }
-    if held(keys, marrow.ACTION_JUMP) && b.grounded {
-        v.y = 0.42
-        if sprint { v.x -= sin * 0.2; v.z += cos * 0.2 }
+    b.rest = std.u32.saturating_sub(b.rest, 1)
+    if !jump {
+        b.rest = 0
+    } else if pool.deep > (if b.grounded { 0.4 } else { 0.0 }) {
+        v.y += 0.04
+    } else if b.grounded && b.rest == 0 {
+        v.y = std.num.max(v.y, 0.42)
+        if b.sprints { v.x -= sin * 0.2; v.z += cos * 0.2 }
+        b.rest = 10
     }
-    let push = push_share * (if b.grounded { if sprint && fast { 0.13 } else { 0.1 } } else if sprint { 0.026 } else { 0.02 })
-    let slide: f64 = if b.grounded { 0.546 } else { 0.91 }
-    v.x += (side * cos - ahead * sin) * push
-    v.z += (ahead * cos + side * sin) * push
-    let box = ai.collider_from_entity(b.pos.x, b.pos.y, b.pos.z, 0.3, 1.8)
-    walls(mut g, box, mut near)
-    let hit = ai.move_and_collide(mut box, v.x, v.y, v.z, 0.6, near)
-    if hit.hit_x { v.x = 0.0 }
-    if hit.hit_y { v.y = 0.0 }
-    if hit.hit_z { v.z = 0.0 }
-    b.grounded = hit.on_ground
-    b.sprints = sprint && !(hit.hit_x || hit.hit_z)
-    b.vel = marrow.Vec3d { x: v.x * slide, y: (v.y - 0.08) * 0.98, z: v.z * slide }
-    b.pos = marrow.Vec3d { x: (box.min_x + box.max_x) / 2.0, y: box.min_y, z: (box.min_z + box.max_z) / 2.0 }
+    if b.swims {
+        let dive = - std.f64.sin(pitch * std.f64.PI / 180.0)
+        if dive <= 0.0 || jump || g.water(cell(b.pos.x, b.pos.y + 0.9, b.pos.z)) > 0.0 { v.y += (dive - v.y) * (if dive < -0.2 { 0.085 } else { 0.06 }) }
+    }
+    let (sole, was, from) = (g.sole(b.pos, b.grounded), b.grounded, b.pos.y)
+    let slip = sole.slip.to_f64()
+    let share: f64 = if slow { 0.294 } else { 0.98 }
+    if ahead != 0.0 && side != 0.0 { share = std.num.min(share * ROOT2, 1.0) / ROOT2 }
+    let push: f64 = if pool.wet {
+        0.02
+    } else if was {
+        (if b.sprints { 0.13 } else { 0.1 }) * (if slip > 0.6 { 0.216 / (slip * slip * slip) } else { 1.0 })
+    } else if b.sprints { 0.026 } else { 0.02 }
+    let (px, pz) = ((side * cos - ahead * sin) * share, (ahead * cos + side * sin) * share)
+    v.x += px * push
+    v.z += pz * push
+    let hangs = !pool.wet && g.climbs(b.pos)
+    if hangs { v = marrow.Vec3d { x: std.num.clamp(v.x, -0.15, 0.15), y: std.num.max(v.y, if sneak { 0.0 } else { -0.15 }), z: std.num.clamp(v.z, -0.15, 0.15) } }
+    let start = b.pos
+    g.walls(b.cube(b.tall), v, mut near)
+    let way = if sneak && b.grounded && v.y <= 0.0 { timid(b.cube(b.tall), near, v) } else { v }
+    let hit = b.slide(mut v, way, b.tall, near)
+    let (mx, mz) = (b.pos.x - start.x, b.pos.z - start.z)
+    let (want, got) = (px * px + pz * pz, mx * mx + mz * mz)
+    b.bumped = hit && (want < 1.0e-5 || got < 1.0e-5 || (px * mx + pz * mz) / std.f64.sqrt(want * got) <= 0.99026806874157)
+    if !pool.wet { let drag = g.sole(b.pos, b.grounded).drag.to_f64(); v.x *= drag; v.z *= drag }
+    if pool.wet {
+        let drag: f64 = if b.sprints { 0.9 } else { 0.8 }
+        v = marrow.Vec3d { x: v.x * drag, y: v.y * 0.8 - (if b.sprints { 0.0 } else { 0.005 }), z: v.z * drag }
+        if hit && (jump || b.swims) && g.free(b.cube(b.tall).moved(v.x, v.y + 0.6 - b.pos.y + from, v.z), mut near) { v.y = 0.3 }
+    } else {
+        if (hit || jump) && g.climbs(b.pos) { v.y = 0.2 }
+        let drag = if was { slip * 0.91 } else { 0.91 }
+        v = marrow.Vec3d { x: v.x * drag, y: (v.y - 0.08) * 0.98, z: v.z * drag }
+    }
+    b.top = if pool.wet || hangs { b.pos.y } else { std.num.max(b.top, b.pos.y) }
+    b.fell = 0.0
+    if b.grounded { b.fell = b.top - b.pos.y; b.top = b.pos.y }
+    let tall = if b.swims { LYING } else if sneak { DUCKING } else { STANDING }
+    if tall > b.tall {
+        g.walls(b.cube(STANDING), ZERO, mut near)
+        if overlaps(b.cube(tall), near) { tall = if overlaps(b.cube(DUCKING), near) { LYING } else { DUCKING } }
+    }
+    b.tall = tall
+    b.under = pool.eyes
+    b.ducks = sneak
+    b.vel = v
 }
 
-/// Works out the speed of the body from two positions. When the last look-ahead was right its speed is better.
+/// True when a box touches neither a block nor water.
+priv fn Ground.free(g: Ground, c: Cube, mut near: Vec<Cube>) -> bool {
+    g.walls(c, ZERO, mut near)
+    if overlaps(c, near) { return false }
+    let (lo, hi) = (cell(c.lo[0], c.lo[1], c.lo[2]), cell(c.hi[0], c.hi[1], c.hi[2]))
+    for y in lo.y..=hi.y { for z in lo.z..=hi.z { for x in lo.x..=hi.x { if g.water(at(x, y, z)) > 0.0 { return false } } } }
+    true
+}
+
+/// How deep the body has fallen or is falling, counted from the highest point.
+fn Moving.fall(b: Moving) -> f64 { if b.grounded { b.fell } else { b.top - b.pos.y } }
+
+/// Takes over from the game how the body moves. What the game does not tell is known from the last look-ahead when that was right.
 priv fn observe(mut bot: Bot, was: Now) {
     let now = bot.tick.now
-    let slide: f64 = if was.on_ground { 0.546 } else { 0.91 }
-    let fall: f64 = if now.on_ground { 0.0 } else { now.feet.y - was.feet.y }
-    let vel = marrow.Vec3d { x: (now.feet.x - was.feet.x) * slide, y: (fall - 0.08) * 0.98, z: (now.feet.z - was.feet.z) * slide }
-    if apart(was.feet, now.feet) > 4.0 { vel = marrow.Vec3d { y: -0.0784, ..ZERO } }
-    if bot.kit.expect is .Some(e) && apart(e.pos, now.feet) < 0.003 { vel = e.vel }
-    bot.kit.body = Moving { pos: now.feet, vel, grounded: now.on_ground, sprints: now.sprinting }
+    let next = if bot.kit.expect is .Some(e) && apart(e.pos, now.feet) < 0.01 { e } else { Moving { rest: 0, under: now.in_water && was.in_water, tall: if now.swimming { LYING } else { STANDING } } }
+    next.pos = now.feet
+    next.top = if now.on_ground || now.in_water { now.feet.y } else { std.num.max(bot.kit.body.top, now.feet.y) }
+    next.vel = now.vel
+    next.grounded = now.on_ground
+    next.sprints = now.sprinting
+    next.swims = now.swimming
+    next.bumped = now.bumps && (next.bumped || !now.sprinting)
+    bot.kit.body = next
 }

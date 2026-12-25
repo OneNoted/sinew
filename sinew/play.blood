@@ -58,7 +58,7 @@ struct Kit {
     shunned: Vec<Pos> = []
     body: Moving = Moving {}
     expect: Option<Moving> = .None
-    near: Vec<ai.ColliderBox> = []
+    near: Vec<Cube> = []
     drift: f64 = 0.0
     off: f64 = 0.0
     held: u32 = 0
@@ -107,7 +107,7 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
     bot.rules = o.rules
     if !sense(mut bot) { bot.stop("you left the world"); return false }
     if bot.tick.now.dead { bot.stop("you died"); return false }
-    bot.kit.ground.follow(bot.kit.dim, here_of(bot))
+    bot.kit.ground.follow(bot.kit.dim, here_of(bot), bot.kit.plan.state is .Busy)
     if bot.run.mode == .Paused { return false }
     if bot.touched() { bot.pause("you have control"); return false }
     if bot.tick.now.health <= o.rules.stop_at_health { bot.pause("health is low"); return false }
@@ -205,6 +205,9 @@ priv fn sense(mut bot: Bot) -> bool needs { Body } {
         on_ground: v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0
         in_water: v.flags & marrow.PLAYER_FLAG_IN_WATER != 0
         sprinting: v.flags & marrow.PLAYER_FLAG_SPRINTING != 0
+        swimming: v.flags & marrow.PLAYER_FLAG_SWIMMING != 0
+        bumps: v.flags & marrow.PLAYER_FLAG_HORIZONTAL_COLLISION != 0
+        vel: marrow.Vec3d { x: v.vx, y: v.vy, z: v.vz }
         dead: v.flags & marrow.PLAYER_FLAG_DEAD != 0
         screen_open: Body.gui_screen_open()
         target: if v.target_kind == marrow.TARGET_BLOCK { .Some(at(v.target_bx, v.target_by, v.target_bz)) } else { .None }

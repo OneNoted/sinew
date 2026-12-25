@@ -28,10 +28,22 @@ struct Shape {
     first_box: u32 = 0
     boxes: u32 = 0
     falls: bool = false
+    /// Height of its highest box.
+    top: f32 = 0.0
+    /// Height of the water in the block, 0 when there is none.
+    water: f32 = 0.0
+    /// How much a foot slips on it. Most blocks have 0.6.
+    slip: f32 = 0.6
+    /// How much of its speed a body keeps on it.
+    drag: f32 = 1.0
+    /// A vine or a ladder. It slows a body down and holds it.
+    climbs: bool = false
+    /// What the planner needs to know of it, see `Atlas`.
+    code: u8 = UNREAD
 }
 
 priv fn harms(name: str) -> bool {
-    for bad in ["lava", "fire", "soul_fire", "cactus", "magma_block", "campfire", "soul_campfire", "sweet_berry_bush", "wither_rose"] { if name == bad { return true } }
+    for bad in ["lava", "fire", "soul_fire", "cactus", "magma_block", "campfire", "soul_campfire", "sweet_berry_bush", "wither_rose", "powder_snow", "bubble_column"] { if name == bad { return true } }
     false
 }
 
@@ -56,8 +68,13 @@ fn Shapes.learn(mut k: Shapes, state: u32) needs { Body } {
     let facts: [marrow.BlockFacts; 1] = [marrow.block_facts_empty(); 1]
     let _ = Body.block_facts([state], mut facts)
     let f = facts[0]
-    let name = short(state_name(state))
+    let raw = state_name(state)
+    let name = short(raw)
     let kind = Shape { known: true, name: hash_of(name), first_box: (k.boxes.len() / 6).to_u32(), boxes: f.box_count, falls: f.flags & marrow.BLOCK_FALLS != 0 }
+    if f.flags & marrow.BLOCK_FLUID_WATER != 0 { kind.water = water_height(raw) }
+    for (slick, much) in [("ice", 0.98f32), ("packed_ice", 0.98), ("frosted_ice", 0.98), ("blue_ice", 0.989), ("slime_block", 0.8)] { if name == slick { kind.slip = much } }
+    if name == "soul_sand" || name == "honey_block" { kind.drag = 0.4 }
+    for vine in ["vine", "ladder", "cave_vines", "cave_vines_plant", "weeping_vines", "weeping_vines_plant", "twisting_vines", "twisting_vines_plant", "scaffolding"] { if name == vine { kind.climbs = true } }
     let (top, full): (f32, bool) = (0.0, false)
     for b in 0..f.box_count {
         let box: [f32; 6] = [0.0; 6]
@@ -66,7 +83,10 @@ fn Shapes.learn(mut k: Shapes, state: u32) needs { Body } {
         top = std.num.max(top, box[4])
         full = full || (box[0] <= 0.07 && box[2] <= 0.07 && box[3] >= 0.93 && box[5] >= 0.93)
     }
-    kind.room = if harms(name) || f.flags & marrow.BLOCK_FLUID_LAVA != 0 {
+    kind.top = top
+    kind.room = if name == "cobweb" {
+        .Wall
+    } else if harms(name) || f.flags & marrow.BLOCK_FLUID_LAVA != 0 {
         .Harm
     } else if f.flags & marrow.BLOCK_KNOWN == 0 {
         .Wall
@@ -74,21 +94,47 @@ fn Shapes.learn(mut k: Shapes, state: u32) needs { Body } {
         .Water
     } else if f.box_count == 0 {
         .Open
-    } else if top <= 0.57 {
+    } else if full && top <= 0.57 {
         .Low
-    } else if full && top > 0.85 && top <= 1.0 {
+    } else if full && top <= 1.0 {
         .Floor
     } else {
         .Wall
     }
+    kind.code = code_of(kind, name, raw)
     k.all[i] = kind
+}
+
+priv fn code_of(k: Shape, name: str, raw: str) -> u8 {
+    let high = (std.f32.round(k.top * 16.0).to_u32() << 3).to_u8()
+    if name == "farmland" { return high | FIELD }
+    match k.room {
+        .Open => FREE,
+        .Water => if raw.starts_with("minecraft:water[") && !raw.contains("level=0]") { STREAM } else { POOL },
+        .Floor | .Low => high | SOLID,
+        .Harm => HARM,
+        .Wall => FENCE,
+        .Unknown => UNREAD,
+    }
+}
+
+/// Water that falls or stands is nearly as high as its block. Water that flows gets lower with each block.
+priv fn water_height(raw: str) -> f32 {
+    for level in 1..8u32 { if raw.starts_with("minecraft:water[") && raw.contains("level=$level]") { return (8 - level).to_f32() / 9.0 } }
+    FULL_WATER.to_f32()
+}
+
+/// What is known about a state that was read before.
+fn Shapes.known(k: Shapes, state: u32) -> Shape {
+    let i = state.to_u64()
+    if i < k.all.len() { k.all[i] } else { Shape {} }
 }
 
 fn Shapes.of(mut k: Shapes, state: u32) -> Shape needs { Body } {
     if state == marrow.BLOCK_UNLOADED { return Shape {} }
-    if state == 0 { return Shape { room: .Open, known: true } }
+    if state == 0 { return Shape { room: .Open, known: true, code: FREE } }
     let i = state.to_u64()
-    if state > 1_000_000 { return Shape { room: .Wall, known: true } }
+    if state > 1_000_000 { return Shape { room: .Wall, known: true, code: FENCE } }
     if i >= k.all.len() || !k.all[i].known { k.learn(state) }
     k.all[i]
 }
@@ -112,14 +158,18 @@ struct Ground {
     /// Goes up by one each time a cell changes, so a plan can tell that it is old.
     edition: u64 = 0
     tick: u64 = 0
+    atlas: Atlas = Atlas {}
 }
 
+const FULL_WATER: f64 = 0.8888888955116272
 const WIDE: i32 = 96
 const TALL: i32 = 64
 const SIDE: i32 = 16
 const CUBE: u64 = 4096
 /// Sections read in one tick.
 const READS: u32 = 4
+/// Sections read in one tick when the planner needs more of them.
+const MOST_READS: u32 = 6
 
 priv fn wrap(v: i32, n: i32) -> i32 { let r = v % n; if r < 0 { r + n } else { r } }
 
@@ -165,10 +215,11 @@ fn Ground.read(mut g: Ground, low: Pos) needs { Body } {
         }
         from += 16
     } }
+    g.learn(low, raw)
 }
 
 /// Moves the piece along, takes over what changed and reads a few missing sections, the nearest first.
-fn Ground.follow(mut g: Ground, dim: i32, at: Pos) needs { Body } {
+fn Ground.follow(mut g: Ground, dim: i32, at: Pos, searching: bool = false) needs { Body } {
     g.tick += 1
     if g.rooms.is_empty() {
         g.states = Vec.filled(CUBE * 144, marrow.BLOCK_UNLOADED)
@@ -176,7 +227,9 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos) needs { Body } {
         g.held = Vec.filled(144, .None)
         g.again = Vec.filled(144, 0)
     }
-    if dim != g.dim { g.dim = dim; for h in mut g.held { h = .None } }
+    if dim != g.dim { g.dim = dim; for h in mut g.held { h = .None }; g.atlas.forget() }
+    g.atlas.reads = MOST_READS
+    g.atlas.follow(at, searching)
     let home = corner(at.plus(8, 8, 8))
     g.lo = home.plus(- WIDE / 2, - TALL / 2, - WIDE / 2)
     g.hear()
@@ -200,16 +253,23 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos) needs { Body } {
             break
         }
     } } }
-    for one in best {
-        let .Some(low) = one else { break }
+    for k in 0..(if searching { 1u64 } else { READS.to_u64() }) {
+        let .Some(low) = best[k] else { break }
         let i = section(low)
         if !Body.is_loaded(dim, low.x >> 4, low.z >> 4) { g.again[i] = g.tick + 20; continue }
         g.read(low)
-        g.busy = true
         g.held[i] = .Some(low)
+        g.atlas.reads -= 1
+        g.busy = true
         g.missing -= 1
         g.edition += 1
     }
+}
+
+/// Reads everything again. Used when what it knows cannot be true.
+fn Ground.reread(mut g: Ground) {
+    for h in mut g.held { h = .None }
+    g.atlas.forget()
 }
 
 /// Takes over single changes. A gap in the numbers means changes were missed, so every section is read again.
@@ -223,7 +283,9 @@ fn Ground.hear(mut g: Ground) needs { Body } {
             if g.seq != 0 && c.seq != g.seq + 1 { missed = true }
             g.seq = c.seq
             let spot = at(c.x, c.y, c.z)
-            if c.dim != g.dim || g.held[section(spot)] != .Some(corner(spot)) { continue }
+            if c.dim != g.dim { continue }
+            g.atlas.change(spot, g.shapes.of(c.state).code)
+            if g.held[section(spot)] != .Some(corner(spot)) { continue }
             let s = place(spot)
             g.states[s] = c.state
             g.rooms[s] = g.shapes.of(c.state).room
@@ -231,7 +293,7 @@ fn Ground.hear(mut g: Ground) needs { Body } {
         }
         if n < 128 { break }
     }
-    if missed { for h in mut g.held { h = .None } }
+    if missed { for h in mut g.held { h = .None }; g.atlas.forget() }
 }
 
 /// True when everything within `reach` blocks is known.
