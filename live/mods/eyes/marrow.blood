@@ -5,7 +5,7 @@ Mod {
     sdk: "^0.3.6"
     side: .Client
     mc: ["26.4.1"]
-    caps: [.Input, .Render, .WorldRead]
+    caps: [.Hud, .Input, .Render, .WorldRead]
     hooks: [.ClientTick, .WorldRenderInstanced]
     deps: []
 }

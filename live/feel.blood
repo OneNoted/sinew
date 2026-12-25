@@ -1,0 +1,38 @@
+namespace live
+
+/// Digs, carries and eats, so that a player can take over in the middle of each.
+pub fn chores(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    for n in 0..4i32 { bot.dig(home.plus(0, 0, 3 + n))? }
+    bot.store("dirt")?
+    bot.goto(home.plus(14, 0, 0))?
+    bot.goto(home)?
+}
+
+/// Three long parts. `tools/live edits` changes one line in the middle of each.
+pub fn chapters(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    for _ in 0..60 { bot.goto(home.plus(16, 0, -4))?; bot.goto(home.plus(0, 0, -8))? }
+    bot.say("walked")?
+    for n in 0..9i32 { bot.dig(home.plus(0, 0, 3 + n))? }
+    bot.say("dug")?
+    bot.open(home.plus(3, 0, 0))?
+    bot.wait(2400)?
+    bot.say("carried")?
+}
+
+/// Shows every colour of the sign: a walk, a dig, a wait and an end that did not work out.
+pub fn moods(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    bot.dig(home.plus(0, 1, 3))?
+    bot.goto(home.plus(18, 0, 6))?
+    bot.wait(60)?
+    bot.goto(bot.find("diamond_block")?)?
+}
+
+/// A short lumberjack for the film.
+pub fn little_wood(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.collect("oak_log", 6)?
+    bot.store("oak_log")?
+    bot.say("6 logs are in the chest")?
+}
