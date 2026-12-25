@@ -16,6 +16,8 @@ struct Tree {
     rise: i32 = 0
     /// Set while the logs on the ground are picked up, because they are needed to go up.
     sweeps: bool = false
+    /// The body has been as close to the foot as it gets.
+    came: bool = false
     swept: bool = false
     why: str = ""
 }
@@ -156,7 +158,7 @@ fn price(mut bot: Bot, b: Block, need: u32) -> Option<f64> needs { Body } {
 /// Cuts a tree from its foot to its last log, also when more logs come together than asked for, so nothing hangs in the air.
 fn Bot.fell(mut bot: Bot, foot: Block) needs { Body } fails { Stop } {
     let wood = hash_of(foot.name)
-    let _ = bot.drive<u32>("cut the tree at ${foot.at.text()}", 6000) { bot =>
+    let _ = bot.work<u32>("cut the tree at ${foot.at.text()}", 6000) { bot =>
         let step = fell(mut bot, foot.at, wood, foot.name)
         if !(step is .More { .. }) { bot.kit.hands.tree = Tree {} }
         step
@@ -164,7 +166,7 @@ fn Bot.fell(mut bot: Bot, foot: Block) needs { Body } fails { Stop } {
 }
 
 priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str) -> Step<u32> needs { Body } {
-    if bot.fresh { bot.kit.hands.start(); bot.kit.hands.tree.tower = .None; bot.kit.hands.tree.sweeps = false; bot.kit.hands.tree.swept = false }
+    if bot.fresh { bot.kit.hands.start(); bot.kit.hands.tree.tower = .None; bot.kit.hands.tree.sweeps = false; bot.kit.hands.tree.swept = false; bot.kit.hands.tree.came = false }
     if bot.fresh || bot.kit.hands.tree.edition != bot.kit.ground.edition {
         forget_gone(mut bot)
         let found = tree_at(mut bot, foot, wood, bot.kit.hands.tree.foot != .Some(foot))
@@ -264,9 +266,15 @@ priv fn best_aim(mut bot: Bot, blocks: Vec<Pos>, most: u32) -> Option<Aim> needs
 /// Decides what to do about logs that cannot be reached from any place around: go up on own blocks or leave them.
 priv fn no_stand(mut bot: Bot, foot: Pos, todo: [Pos], name: str) -> Step<u32> needs { Body } {
     if bot.kit.hands.tree.logs.is_empty() { give_up_tower(mut bot); return .More { why: "leaving my own blocks" } }
-    let feet = bot.tick.now.feet
-    if flat(feet, foot.middle()) > 12.0 {
-        return match go(mut bot, near(foot, 4)) { .Failed { kind, why } => .Failed { kind, why }, .More { why } => .More { why }, .Done { .. } => .More { why: "at the tree" } }
+    if !bot.kit.hands.tree.came {
+        let far = flat(bot.tick.now.feet, foot.middle()) > 12.0
+        match go(mut bot, near(foot, 4)) {
+            .Failed { kind, why } => if far { return .Failed { kind, why } },
+            .More { why } => return .More { why },
+            .Done { .. } => (),
+        }
+        bot.kit.hands.tree.came = true
+        return .More { why: "at the tree" }
     }
     if plan_tower(mut bot, todo) is .Some(plan) {
         if material(mut bot, name, plan.1.to_u32()) is .None {

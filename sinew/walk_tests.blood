@@ -71,6 +71,23 @@ test "he does not hang at a corner while the view is already on the way behind i
     }
 }
 
+fn stays_under(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.act("dives", 60) { t => t.press(marrow.ACTION_SNEAK); t.now.feet.y < 60.0 }?
+    bot.wait(400)?
+}
+
+test "he floats up while he waits under water" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-8, 55, -8), at(8, 63, 8))
+    stage.build("water", at(-6, 57, -6), at(6, 63, 6))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(260) { => play("test", key: 'T') { bot => try stays_under(mut bot) } }
+    }
+    assert stage.body.eye() > 63.0
+}
+
 test "a long straight is faster than a sprint" {
     let stage = Stage.flat()
     defer stage.close()

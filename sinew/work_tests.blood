@@ -322,6 +322,27 @@ test "place builds on the ground, on a block and under the feet, and clean_up ta
     }
 }
 
+test "grass under the feet does not stop him from going up" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.put("short_grass", at(0, 64, 0))
+    stage.give(0, "dirt", 2)
+    provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 200) { bot => try bot.place("dirt", at(0, 64, 0)) } == "test: done" }
+    assert stage.block(at(0, 64, 0)) == "dirt"
+}
+
+test "a step in which nothing happens ends after a while" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(500) { => play("test", key: 'T') { bot => try dawdles(mut bot) } }
+    }
+    assert stage.log().get_cloned(stage.log().len() - 1) == .Some("test: gave up, nothing happens any more, it was thinking")
+}
+
+fn dawdles(mut bot: Bot) needs { Body } fails { Stop } { let _ = bot.work<bool>("dawdle", 6000) { _ => .More { why: "thinking" } }? }
+
 test "every way to fail at placing says what is true" {
     let stage = Stage.flat()
     defer stage.close()

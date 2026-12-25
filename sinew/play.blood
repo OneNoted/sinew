@@ -277,6 +277,7 @@ priv fn Bot.rest(mut bot: Bot) needs { Body } {
     bot.kit.turn = Turn {}
     bot.kit.gaze = Gaze {}
     bot.kit.expect = .None
+    bot.kit.idle = 0
     bot.run.view = .None
     bot.run.pull = 0.0
     bot.doing = ""
@@ -298,6 +299,7 @@ priv fn Bot.settle(mut bot: Bot, end: Result<(), Stop>) needs { Body } {
 
 /// Guards the wishes of this tick and hands them to the game. This is the only place that writes input.
 priv fn Bot.send(mut bot: Bot) needs { Body } {
+    breathe(mut bot)
     let (dy, dp) = turn_head(mut bot)
     guard(mut bot)
     predict(mut bot)
@@ -312,7 +314,8 @@ priv fn Bot.send(mut bot: Bot) needs { Body } {
     bot.kit.frames_before = bot.kit.frames
     bot.kit.frames = 0
     bot.run.view = .Some((bot.tick.now.yaw + dy, bot.tick.now.pitch + dp))
-    bot.kit.idle = if hold == 0 && click == 0 && bot.tick.look.is_none() && !bot.tick.now.screen_open { bot.kit.idle + 1 } else { 0 }
+    let still = hold == 0 && click == 0 && dy == 0.0 && dp == 0.0 && std.f64.hypot(bot.tick.now.vel.x, bot.tick.now.vel.z) < 0.02
+    bot.kit.idle = if still && !bot.tick.now.screen_open { bot.kit.idle + 1 } else { 0 }
     if bot.kit.idle == 40 { bot.note("stands still: ${bot.status}") }
     pose(mut bot)
 }

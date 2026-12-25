@@ -58,7 +58,7 @@ fn Hands.start(mut h: Hands) {
 /// Breaks a block with the quickest tool in the bag. Walks into reach by itself. Done means the block is really gone.
 pub fn Bot.dig<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
     let to = block.spot()
-    let _ = bot.drive<bool>("dig ${to.text()}", 6000) { bot => dig(mut bot, to) }?
+    let _ = bot.work<bool>("dig ${to.text()}", 6000) { bot => dig(mut bot, to) }?
 }
 
 /// Options of `collect`: `bot.collect("cobblestone", 8, from: "stone")`.
@@ -79,7 +79,7 @@ priv struct Catch { got: i64 = 0, left: u32 = 0, tried: bool = true }
 pub fn Bot.collect(mut bot: Bot, item: str, count: u32 = 1, o: Gather = Gather {}) needs { Body } fails { Stop } {
     let source = if o.from == "" { item.clone() } else { o.from.clone() }
     let _ = bot.part<bool>("collect $count $item") { bot =>
-        let (dry, left): (u32, u32) = (0, 0)
+        let (dry, left, out): (u32, u32, u32) = (0, 0, 0)
         loop {
             let have = bot.count(item)?
             if have >= count { break }
@@ -89,6 +89,8 @@ pub fn Bot.collect(mut bot: Bot, item: str, count: u32 = 1, o: Gather = Gather {
                 _ => ?,
             }
             left += round.left
+            out = if round.tried { 0 } else { out + 1 }
+            if out > 12 { fail .Trouble { kind: .NoPath, why: short_of("I cannot get at $out blocks of $source in a row", item, have, count, left) } }
             dry = if round.tried && round.got <= 0 { dry + 1 } else { 0 }
             if dry > 3 { fail .Trouble { kind: .Missing, why: short_of("$dry blocks of $source gave no $item", item, have, count, left) } }
         }
@@ -173,8 +175,9 @@ priv fn sides(c: Pos) -> [Pos; 6] { [c.down(), c.up(), c.plus(0, 0, -1), c.plus(
 priv fn Bot.shun(mut bot: Bot, at: Pos, why: str) fails { Stop } {
     let _ = bot.drive<bool>("leave ${at.text()}", 1) { bot =>
         bot.note("leaves ${at.text()} alone: $why")
+        if bot.kit.shunned.len() > 40 { let _ = try bot.kit.shunned.remove(0) }
         bot.kit.shunned.push(at)
-        if bot.kit.shunned.len() > 40 { .Failed { kind: .GaveUp, why: why.clone() } } else { .Done { value: true } }
+        .Done { value: true }
     }?
 }
 
@@ -184,7 +187,7 @@ pub fn Bot.pick_up(mut bot: Bot, at: Pos) needs { Body } fails { Stop } { let _ 
 /// Picks up one kind of item around a place, leaves the rest where it is and answers how many nobody can get at.
 fn Bot.pick(mut bot: Bot, item: str, at: Pos) -> u32 needs { Body } fails { Stop } {
     let want: u64 = if item == "*" { 0 } else { hash_of(item) }
-    bot.drive<u32>("pick up $item at ${at.text()}", 900) { bot =>
+    bot.work<u32>("pick up $item at ${at.text()}", 900) { bot =>
         if bot.fresh { bot.kit.hands.start() }
         sweep(mut bot, at, want)
     }?

@@ -54,8 +54,12 @@ fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
     let (sin, cos) = std.f64.sin_cos(yaw)
     bot.tick.look(marrow.Vec3d { x: feet.x - sin * 0.1, y: feet.y - 1.0, z: feet.z + cos * 0.1 })
     if bot.tick.now.on_ground {
-        if bot.tick.now.pitch > 75.0 && bot.tick.now.target == .Some(here.down()) { bot.kit.hands.fill = .Some(here); bot.tick.press(marrow.ACTION_JUMP) }
-        return .More { why: "going up" }
+        if bot.tick.now.pitch <= 75.0 { return .More { why: "looking down" } }
+        if bot.tick.now.target == .Some(here.down()) { bot.kit.hands.fill = .Some(here); bot.kit.hands.spent = 0; bot.tick.press(marrow.ACTION_JUMP); return .More { why: "going up" } }
+        if bot.tick.now.target == .Some(here) { bot.tick.press(marrow.ACTION_ATTACK) }
+        bot.kit.hands.spent += 1
+        if bot.kit.hands.spent > 60 { return .Failed { kind: .Blocked, why: "${block_name(bot, here)} is under my feet at ${here.text()}" } }
+        return .More { why: "clearing the ground under my feet" }
     }
     if feet.y >= cell.y.to_f64() + 1.0 && bot.kit.ground.room(cell) is .Open && bot.tick.ticks % 2 == 0 { bot.tick.tap(marrow.ACTION_USE) }
     .More { why: "going up" }
@@ -65,7 +69,7 @@ fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
 /// At the place of his own feet the player jumps and puts it under himself.
 pub fn Bot.place<P: Spot>(mut bot: Bot, item: str, at: P) needs { Body } fails { Stop } {
     let to = at.spot()
-    let _ = bot.drive<bool>("place $item at ${to.text()}", 2400) { bot => put_down(mut bot, item, to) }?
+    let _ = bot.work<bool>("place $item at ${to.text()}", 2400) { bot => put_down(mut bot, item, to) }?
 }
 
 /// Takes back every block the script placed, from the top down.
@@ -80,7 +84,7 @@ pub fn Bot.clean_up(mut bot: Bot) needs { Body } fails { Stop } {
         }?
         let (left, reason): (u32, str) = (0, "")
         for p in mine { bot.dig(p.at) catch { Stop.Trouble { why, .. } => { left += 1; reason = why.clone() }, _ => ? } }
-        let _ = bot.drive<u32>("pick up my blocks", 900) { bot =>
+        let _ = bot.work<u32>("pick up my blocks", 900) { bot =>
             if bot.fresh { bot.kit.hands.start() }
             for p in mine { if drop_near(bot, p.at, p.item).is_some() { return sweep(mut bot, p.at, p.item) } }
             bot.tick.phase += 1
@@ -94,7 +98,7 @@ pub fn Bot.clean_up(mut bot: Bot) needs { Body } fails { Stop } {
 /// Presses use on a block once: a door, a button, a lever, a bed. Done means the block answered.
 pub fn Bot.use_on<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
     let to = block.spot()
-    let _ = bot.drive<bool>("use ${to.text()}", 2400) { bot => press(mut bot, to) }?
+    let _ = bot.work<bool>("use ${to.text()}", 2400) { bot => press(mut bot, to) }?
 }
 
 /// True when the block at a place is what this item becomes, such as a torch on a wall.

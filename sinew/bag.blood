@@ -69,7 +69,7 @@ priv fn Bot.at_boxes(mut bot: Bot, name: str, only: Option<Pos>, work: (mut Bot,
             Stop.Trouble { kind, why } => { trouble = .Some(.Trouble { kind, why }); continue },
             _ => ?,
         }
-        left = bot.drive<u32>(name, 1200) { bot => work(mut bot, box) } catch {
+        left = bot.work<u32>(name, 1200) { bot => work(mut bot, box) } catch {
             Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
             _ => ?,
         }
@@ -112,7 +112,7 @@ priv fn other_half(bot: Bot, c: Pos) -> Option<Pos> needs { Body } {
 /// Walks to a container, opens it and waits for its screen.
 pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
     let to = block.spot()
-    let _ = bot.drive<bool>("open ${to.text()}", 6000) { bot =>
+    let _ = bot.work<bool>("open ${to.text()}", 6000) { bot =>
         if bot.fresh { bot.kit.hands.start() }
         open_at(mut bot, to)
     }?
