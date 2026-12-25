@@ -1,0 +1,86 @@
+namespace sinew
+
+/// A country of 256 by 256 blocks for the planner, without a game behind it.
+priv enum Land { Flat, Hills, Maze, Cell }
+
+/// The lowest free cell of a column.
+priv fn Land.floor(l: Land, x: i32, z: i32) -> i32 {
+    match l {
+        .Hills => 64 + (std.f64.sin(x.to_f64() / 9.0) * 5.0 + std.f64.cos(z.to_f64() / 7.0) * 4.0 + std.f64.sin((x + z).to_f64() / 23.0) * 6.0).to_i32(),
+        _ => 64,
+    }
+}
+
+priv fn Land.code(l: Land, c: Pos) -> u8 {
+    let (floor, stone, leaf) = (l.floor(c.x, c.z), 16u8 << 3 | SOLID, 16u8 << 3 | SOLID)
+    if c.y < floor { return stone }
+    let up = c.y - floor
+    match l {
+        .Flat => FREE,
+        .Hills => {
+            let (tx, tz) = ((c.x & 7) - 3, (c.z & 7) - 3)
+            if (c.x >> 3) * 7 + (c.z >> 3) * 13 & 3 == 0 { return FREE }
+            if tx == 0 && tz == 0 && up < 5 { return stone }
+            if up >= 3 && up <= 5 && std.i32.abs(tx) <= 2 && std.i32.abs(tz) <= 2 { leaf } else { FREE }
+        },
+        .Maze => if up < 2 && (c.x & 3 == 0 && (c.z & 63) != ((c.x >> 2) * 37 & 63)) { stone } else { FREE },
+        .Cell => if up < 3 && std.num.max(std.i32.abs(c.x - 60), std.i32.abs(c.z)) == 3 { stone } else { FREE },
+    }
+}
+
+priv fn Land.ground(l: Land) -> Ground {
+    let g = Ground {}
+    g.atlas.follow(at(40, 64, 0), false)
+    g.atlas.reads = std.u32.MAX
+    let codes: [u8; 4096] = [0; 4096]
+    for y in 2..6i32 { for z in -7..7i32 { for x in -5..10i32 {
+        let low = at(x * 16, y * 16, z * 16)
+        for i in 0..4096i32 { codes[i.to_u64()] = l.code(low.plus(i & 15, i >> 8, i >> 4 & 15)) }
+        g.atlas.keep(low, codes)
+    } } }
+    g
+}
+
+/// Searches a way from the middle to a goal, over and over. Answers the ticks of the way and the places it looked at.
+priv fn seeks(mut b: std.perf.Bencher, land: Land, goal: Goal) -> u64 {
+    let (g, p, sim) = (land.ground(), Planner {}, marrow.sim_new())
+    let from = at(0, land.floor(0, 0), 0)
+    provide { marrow.SimHost(sim), Body.Live } {
+        while b.step() {
+            p.forget()
+            p.begin(g, from, goal)
+            while p.work(mut g, [], 100_000) is .Busy {}
+        }
+    }
+    marrow.sim_close(move sim)
+    p.cost.to_u64() * 1_000_000 + p.seen.to_u64()
+}
+
+pub fn bench_way_flat(mut b: std.perf.Bencher) -> u64 { seeks(mut b, .Flat, .On { to: at(100, 64, 37) }) }
+pub fn bench_way_hills(mut b: std.perf.Bencher) -> u64 { seeks(mut b, .Hills, .On { to: at(101, Land.Hills.floor(101, 38), 38) }) }
+pub fn bench_way_maze(mut b: std.perf.Bencher) -> u64 { seeks(mut b, .Maze, .On { to: at(90, 64, 10) }) }
+pub fn bench_way_closed(mut b: std.perf.Bencher) -> u64 { seeks(mut b, .Cell, .On { to: at(60, 64, 0) }) }
+
+priv fn runs_on(mut b: std.perf.Bencher, mut stage: Stage) -> u64 {
+    provide { marrow.SimHost(stage.sim), Body.Live } { for _ in 0..80 { stage.ground.follow(0, at(0, 64, 0)) } }
+    let (body, near, n): (Moving, Vec<Cube>, u64) = (stage.body, [], 0)
+    while b.step() {
+        body.step(RUN | (if n % 40 == 3 { LEAP } else { 0 }), (n % 360).to_f64(), mut stage.ground, mut near)
+        n += 1
+        if flat(body.pos, stage.body.pos) > 12.0 { body = stage.body }
+    }
+    (body.pos.x * 1000.0).to_i64().unsigned_abs()
+}
+
+pub fn bench_step_flat(mut b: std.perf.Bencher) -> u64 {
+    let stage = Stage.flat()
+    defer stage.close()
+    runs_on(mut b, mut stage)
+}
+
+pub fn bench_step_between_walls(mut b: std.perf.Bencher) -> u64 {
+    let stage = Stage.flat()
+    defer stage.close()
+    for x in -7..7i32 { for z in -7..7i32 { if (x * 5 + z * 3) % 4 == 0 && x * x + z * z > 2 { stage.build("stone", at(x * 2, 64, z * 2), at(x * 2, 65, z * 2)) } } }
+    runs_on(mut b, mut stage)
+}
