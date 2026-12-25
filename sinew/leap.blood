@@ -7,10 +7,14 @@ const LEAPS: [(i32, i32, i32); 10] = [(2, 0, 1), (2, 1, 1), (2, 2, 1), (3, 0, 1)
 /// True when a step of a route goes over a gap.
 priv fn is_leap(a: Pos, b: Pos) -> bool { std.i32.abs(a.x - b.x) > 1 || std.i32.abs(a.z - b.z) > 1 }
 
+/// The game leaves out this much of the body on every side when it looks for what the body is in.
+const EDGE: f64 = 1.0e-5
+
 /// True when a part of the body is in something that hurts, or its middle stands on it.
 fn Ground.hurts(g: Ground, b: Moving) -> bool {
     if b.grounded && g.room(pos_of(b.pos).down()) is .Harm { return true }
-    let (lo, hi) = (cell(b.pos.x - 0.3, b.pos.y, b.pos.z - 0.3), cell(b.pos.x + 0.3, b.pos.y + b.tall, b.pos.z + 0.3))
+    let (half, low, high) = (0.3 - EDGE, b.pos.y + EDGE, b.pos.y + b.tall - EDGE)
+    let (lo, hi) = (cell(b.pos.x - half, low, b.pos.z - half), cell(b.pos.x + half, high, b.pos.z + half))
     for y in lo.y..=hi.y { for z in lo.z..=hi.z { for x in lo.x..=hi.x { if g.room(at(x, y, z)) is .Harm { return true } } } }
     false
 }

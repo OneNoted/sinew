@@ -118,6 +118,17 @@ priv fn walk(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
     bot.kit.plan.tired = bot.tick.now.food <= 6
     if bot.kit.legs.ran + 1 < bot.run.ticks { bot.kit.legs.since = bot.run.ticks; bot.kit.legs.still = 0 }
     bot.kit.legs.ran = bot.run.ticks
+    if races_on(mut bot) {
+        if !bot.kit.legs.route.is_empty() { think_ahead(mut bot, goal) }
+        looks_ahead(mut bot)
+        return .More { why: "running to ${goal.text()}" }
+    }
+    let step = walk_on(mut bot, goal)
+    if step is .More { .. } && finishes(mut bot) { .More { why: "running to ${goal.text()}" } } else { step }
+}
+
+/// The same for a body that has no move to finish.
+priv fn walk_on(mut bot: Bot, goal: Goal) -> Step<bool> needs { Body } {
     if !touches(mut bot.kit.ground, here_of(bot)) { return .More { why: "looking around" } }
     let here = stands(bot)
     if settled(bot) && goal.met(bot.kit.ground, here) { return .Done { value: true } }
@@ -419,7 +430,6 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     let whole = bot.kit.legs.route.len() - 1
     let (far, off) = bot.kit.legs.along(now.feet, bot.kit.legs.next, whole)
     bot.kit.legs.next = std.num.clamp(far.to_u64() + 1, 1, whole)
-    if races_on(mut bot) { return .More { why: "running to ${goal.text()}, ${whole - bot.kit.legs.next} left" } }
     let last = bot.kit.legs.brink(here)
     bot.kit.legs.end = last
     let ends = last == whole

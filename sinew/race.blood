@@ -26,6 +26,8 @@ struct Reach {
     next: u64 = 1
     /// Ticks to the end of the way when it goes on like this.
     rank: f64 = 0.0
+    /// Blocks of the way that are left.
+    left: f64 = 0.0
     /// It was looked at what can follow.
     spread: bool = false
     /// Whether the body can stop there without harm, once somebody has looked.
@@ -41,6 +43,9 @@ struct Racer {
     beats: Vec<Beat> = []
     beat: u64 = 0
     cut: u64 = 0
+    /// The tick in which the last beat was played, and the height below which the body has fallen off the way.
+    played: u64 = 0
+    low: f64 = 0.0
     /// The moves to the spot that was looked at last, from the end to the start, and their beats.
     way: Vec<u64> = []
     draft: Vec<Beat> = []
@@ -78,7 +83,7 @@ const SWING: f64 = 10.0
 const AHEAD: f64 = 12.0
 /// Blocks the body may be beside the place where the look-ahead sees it.
 const SLACK: f64 = 0.01
-/// A small step that makes the way this many ticks longer leads nowhere.
+/// Ticks that a move may make the way longer for each block it goes. More of them lead nowhere.
 const IDLE: f64 = 1.5
 /// Blocks a body may be beside the way. Further off there could be a wall in between.
 const ASTRAY: f64 = 1.8
@@ -247,14 +252,20 @@ priv fn Racer.ranks(r: Racer, l: Legs, mut s: Reach) {
     let ahead = l.route[std.num.min(s.next + 1, l.route.len() - 1)].middle()
     let d = std.num.max(flat(p, ahead), 0.5)
     let pace = (s.rider.body.vel.x * (ahead.x - p.x) + s.rider.body.vel.z * (ahead.z - p.z)) / d
-    s.rank = s.ticks.to_f64() + l.left(p, s.next, r.last, r.aim) * PACE - pace * SWING + s.rider.spun * TURN
+    s.left = l.left(p, s.next, r.last, r.aim)
+    s.rank = s.ticks.to_f64() + s.left * PACE - pace * SWING + s.rider.spun * TURN
 }
 
-/// The best spot that is at least `far` blocks away, or 0.
-priv fn Racer.best(r: Racer, far: f64) -> u64 {
-    let (to, least, start): (u64, f64, marrow.Vec3d) = (0, 1.0e9, r.spots[0].rider.body.pos)
-    for i in 1..r.spots.len() { let s = r.spots[i]; if s.rank < least && s.stops != .Some(false) && flat(s.rider.body.pos, start) >= far { to = i; least = s.rank } }
-    if to == 0 || least > r.spots[0].rank + IDLE && flat(r.spots[to].rider.body.pos, start) < 1.4 { 0 } else { to }
+/// The best spot, or 0. With `over` it has to be on the other side of a gap. Otherwise a spot is none when it makes the way longer than its blocks are worth.
+priv fn Racer.best(r: Racer, over: bool) -> u64 {
+    let (to, least, start): (u64, f64, Reach) = (0, 1.0e9, r.spots[0])
+    for i in 1..r.spots.len() {
+        let s = r.spots[i]
+        if s.rank >= least || s.stops == .Some(false) { continue }
+        let far = flat(s.rider.body.pos, start.rider.body.pos)
+        if if over { far > 1.4 && s.left < start.left - 0.7 } else { s.rank < start.rank + IDLE * std.num.max(far, 1.0) } { to = i; least = s.rank }
+    }
+    to
 }
 
 /// Plays all moves up to a spot through from the first one, and answers whether the body can stop there, also when it is not quite where it should be.
@@ -282,10 +293,10 @@ priv fn Racer.proves(mut r: Racer, l: Legs, to: u64, mut g: Ground, mut near: Ve
 }
 
 /// Makes the moves up to the best spot the ones the body does, and goes on with the tree behind the first of them. Answers false when there is none.
-priv fn Racer.chooses(mut r: Racer, l: Legs, far: f64, mut g: Ground, mut near: Vec<Cube>) -> bool {
+priv fn Racer.chooses(mut r: Racer, l: Legs, over: bool, mut g: Ground, mut near: Vec<Cube>) -> bool {
     let found = false
     for _ in 0..TESTS {
-        let to = r.best(far)
+        let to = r.best(over)
         found = to > 0 && r.proves(l, to, mut g, mut near)
         if found || to == 0 { break }
     }
@@ -295,6 +306,7 @@ priv fn Racer.chooses(mut r: Racer, l: Legs, far: f64, mut g: Ground, mut near: 
     for beat in r.draft { r.beats.push(beat) }
     r.beat = 0
     r.cut = r.spots[first].ticks.to_u64()
+    r.low = l.lowest(r.spots[0].next) - 2.3
     r.keeps(first)
     true
 }
@@ -350,23 +362,37 @@ priv fn learns(mut bot: Bot) {
     }
 }
 
-/// Goes on with the moves that were chosen. True when it has given the keys for this tick.
-priv fn races_on(mut bot: Bot) -> bool needs { Body } {
+/// Goes on with the move that was chosen, up to its end. True when it has given the keys for this tick.
+fn races_on(mut bot: Bot) -> bool needs { Body } {
     if bot.kit.racer.beat >= bot.kit.racer.beats.len() { return false }
-    let low = bot.kit.legs.lowest(bot.kit.legs.next) - 2.3
-    if !bot.kit.racer.stops_well(bot.kit.racer.beats, bot.kit.racer.beat, bot.kit.body, low, mut bot.kit.ground, mut bot.kit.near) {
+    if !bot.kit.racer.stops_well(bot.kit.racer.beats, bot.kit.racer.beat, bot.kit.body, bot.kit.racer.low, mut bot.kit.ground, mut bot.kit.near) {
         bot.note("the way ahead has changed at ${here_of(bot).text()}")
         bot.kit.racer.stops()
         return false
     }
     if bot.kit.racer.beat == bot.kit.racer.cut { return false }
     plays_beat(mut bot)
-    if !bot.kit.racer.grows(bot.kit.legs, mut bot.kit.ground, mut bot.kit.near) { return true }
+    true
+}
+
+/// Lets the tree grow and tests its best spots while the body does the move before.
+fn looks_ahead(mut bot: Bot) needs { Body } {
+    if bot.kit.legs.route.is_empty() { bot.kit.racer.spots.clear() }
+    if bot.kit.racer.spots.is_empty() || !bot.kit.racer.grows(bot.kit.legs, mut bot.kit.ground, mut bot.kit.near) { return }
     while Body.now_ns() < bot.kit.ground.until {
-        let to = bot.kit.racer.best(0.0)
+        let to = bot.kit.racer.best(false)
         if to == 0 || bot.kit.racer.spots[to].stops.is_some() { break }
         let _ = bot.kit.racer.proves(bot.kit.legs, to, mut bot.kit.ground, mut bot.kit.near)
     }
+}
+
+/// Does all the moves that were chosen, to the place where the body can stop, when nobody has found better keys for this tick.
+/// A landing in between may be much too fast to stand there.
+fn finishes(mut bot: Bot) -> bool {
+    if bot.kit.racer.played == bot.run.ticks || bot.kit.racer.beat >= bot.kit.racer.beats.len() { return false }
+    bot.kit.racer.spots.clear()
+    bot.kit.racer.cut = bot.kit.racer.beats.len()
+    plays_beat(mut bot)
     true
 }
 
@@ -375,6 +401,7 @@ fn Racer.stops(mut r: Racer) { r.spots.clear(); r.beats.clear(); r.beat = 0; r.c
 priv fn plays_beat(mut bot: Bot) {
     let beat = bot.kit.racer.beats[bot.kit.racer.beat]
     bot.kit.racer.beat += 1
+    bot.kit.racer.played = bot.run.ticks
     let (sin, cos) = std.f64.sin_cos(beat.yaw * std.f64.PI / 180.0)
     let feet = bot.tick.now.feet
     bot.tick.hold |= beat.keys
@@ -412,13 +439,14 @@ priv fn races(mut bot: Bot, next: u64) -> bool needs { Body } {
     learns(mut bot)
     let done = bot.kit.racer.grows(bot.kit.legs, mut bot.kit.ground, mut bot.kit.near)
     let rests = waits && std.f64.hypot(now.vel.x, now.vel.z) < 0.003
-    if bot.kit.racer.chooses(bot.kit.legs, if waits { 1.4 } else { 0.0 }, mut bot.kit.ground, mut bot.kit.near) {
+    if bot.kit.racer.chooses(bot.kit.legs, waits, mut bot.kit.ground, mut bot.kit.near) {
         bot.kit.legs.centers = false
         plays_beat(mut bot)
         return true
     }
+    if finishes(mut bot) { return true }
     if !rests { return false }
-    if !done { return true }
+    if !done || bot.kit.racer.best(waits) > 0 { return true }
     if !bot.kit.racer.backs { bot.kit.racer.stops(); bot.kit.racer.backs = true; return true }
     bot.kit.racer.stops()
     if !bot.kit.legs.centers { bot.kit.legs.centers = true; return true }
