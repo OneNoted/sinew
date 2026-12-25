@@ -14,7 +14,7 @@ Press K. The player walks to the trees, cuts sixteen logs, eats when he is hungr
 
 Touch a key or the mouse and he is yours again, in the same tick. K goes on. Shift and K ends it.
 
-![The route is a yellow line in the world, the sign in the corner says where he goes](docs/pictures/route.jpg)
+![The route is a blue line in the world, and the sign in the corner says what he does and why](docs/pictures/route.jpg)
 
 ## Two things to know
 
@@ -34,6 +34,26 @@ let _ = bot.part("sticks", { bot => total += bot.count("stick")?; true })?
 total += bot.part("sticks", { bot => bot.count("stick")? })?
 ```
 
+## While it runs
+
+The sign in the corner names the step and the reason. Its colour, which the route in the world shares, says how it is going:
+
+| Colour | |
+|---|---|
+| Blue | he walks |
+| Green | he digs, eats or works in a chest |
+| Grey | he waits, and the sign says for what |
+| Yellow | you have control, or he asks something |
+| Red | he gave up, and the sign says why |
+
+![Five signs, one in each colour](docs/pictures/signs.jpg)
+
+Any key of the game, the mouse and its wheel give you control. In front of an open chest a click, a move of the mouse and every key do. He lets go of all keys, and only K gives the body back to him.
+
+On your own machine K starts a script at once. On somebody else's server the first press only asks, because many servers forbid scripts that play for you. A second press says that you are allowed to, and he does not ask again for that server until you close the game.
+
+You can change the script while it runs. `tools/dev wood_run --game-dir <folder of the game>` loads it into the game each time you save it. He goes on from the first line that is different, also in the middle of a walk, a dig or in front of an open chest.
+
 ## Start
 
 You need Linux or macOS, Python 3, Clang 16 or newer, Java 25, Blood and Marrow. [`pins.env`](pins.env) names the versions that fit. Sinew uses calls of Marrow that are newer than its release 0.3.6, so build Marrow from the commit in that file, as its readme says.
@@ -44,6 +64,7 @@ tools/check               # checks the code and runs all tests
 tools/new wood_run        # makes your own script, you only edit wood_run/lib.blood
 tools/pack wood_run       # writes one file for the game and prints where it is
 marrow install --prism <instance> --mc 26.4.1 --pack <file>
+tools/dev wood_run --game-dir <folder of the game>   # loads each change while you play
 ```
 
 A Marrow you built yourself also wants to know its parts: `--agent-jar`, `--bridge-jar` and `--dll`.
@@ -63,7 +84,7 @@ If a program is not on your `PATH`, copy `local.env.example` to `local.env` and 
 | Chat | `say`, `listen`, `log` |
 | Order | `part`, `forever`, `whenever`, `until`, `wait`, `ask`, `act`, `step` |
 
-He walks, sprints, climbs one block and drops up to three. He looks ahead before each step and does not walk off a cliff. He only digs what grew or lay there by nature. A script goes on after a hot reload, also when you changed it.
+He walks, sprints, climbs one block and drops up to three. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature. A script goes on after a hot reload, also when you changed it.
 
 ## What does not work yet
 
@@ -75,16 +96,15 @@ He walks, sprints, climbs one block and drops up to three. He looks ahead before
 - After a death he stops.
 - Digging stops while the game window is in the background. That is how the game works.
 
-Many servers forbid scripts that play for you. Pressing K is your decision, so ask first.
-
 ## Try it in the real game without a person
 
 ```sh
 tools/live --list         # what can be played
 tools/live forest roam    # plays these and writes one table
+tools/live film           # makes one film with sixty pictures a second, this needs ffmpeg
 ```
 
-It starts a real server and real games without a window, waits until the chunks are loaded, presses real keys and compares the result with the server and the saved world. The table also goes into `results.md` in the folder of the runs, next to the logs and pictures of each run.
+It starts a real server and real games without a window, waits until the chunks are loaded, sends key and mouse events through the handlers of the game and compares the result with the server and the saved world. The table also goes into `results.md` in the folder of the runs, next to the logs and pictures of each run.
 
 A new case is a script in any file of [`live/`](live) or the cookbook and a function in any file of [`live/cases/`](live/cases). What `g` can do is in [`live/rig.py`](live/rig.py).
 
