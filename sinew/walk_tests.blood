@@ -173,7 +173,7 @@ test "it stays beside somebody who walks and does not stop on the way" {
     defer stage.close()
     stage.build("stone", at(-4, 63, -4), at(90, 63, 24))
     let friend = marrow.sim_add_player(stage.sim, 6, 0, marrow.Vec3d { x: 8.5, y: 64.0, z: 0.5 })
-    let (still, most): (u32, f64) = (0, 0.0)
+    let (still, most, views): (u32, f64, Vec<f32>) = (0, 0.0, [])
     provide { marrow.SimHost(stage.sim), Body.Live } {
         stage.tap('T')
         for i in 0..350u32 {
@@ -182,11 +182,13 @@ test "it stays beside somebody who walks and does not stop on the way" {
             let from = stage.body.pos
             stage.run(1) { => play("test", key: 'T') { bot => try tags_along(mut bot, Entity { id: friend.bits, at: at(8, 64, 0), health: 20.0 }) } }
             if i > 40 && flat(from, stage.body.pos) < 0.02 && flat(stage.body.pos, there) > 5.0 { still += 1 }
-            if i > 60 { most = std.num.max(most, flat(stage.body.pos, there)) }
+            views.push(stage.sim.with_mutex { st => st.yaw })
+            if i > 80 { most = std.num.max(most, flat(stage.body.pos, there)) }
         }
     }
     assert still < 5
     assert most < 9.0
+    for i in 40..views.len() { assert std.f32.abs(views[i] - views[i - 30]) < 150.0 }
 }
 
 fn knocks(mut bot: Bot) needs { Body } fails { Stop } {

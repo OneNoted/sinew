@@ -53,6 +53,8 @@ pub struct Tick {
     priv hold: u32 = 0
     priv click: u32 = 0
     priv look: Option<marrow.Vec3d> = .None
+    /// True when the step has worked out a calm turn itself. Then the view and the keys stay as it wants them.
+    priv steady: bool = false
 }
 
 /// Holds a key of the game in this tick, such as `marrow.ACTION_SNEAK`.
@@ -98,6 +100,8 @@ pub struct Bot {
     priv run: Run = Run {}
     priv rules: Rules = Rules {}
     priv kit: Kit = Kit {}
+    /// Servers of others on which the player pressed the key a second time.
+    priv agreed: Vec<str> = []
 }
 
 /// Runs `body` once a tick until it answers `.Done` or `.Failed`, and remembers the answer. A step of your own is made with this.
@@ -128,7 +132,9 @@ pub fn Bot.until(mut bot: Bot, name: str, limit: u32, ready: Now -> bool) fails 
 }
 
 /// Waits some game ticks. Twenty are one second.
-pub fn Bot.wait(mut bot: Bot, ticks: u32) fails { Stop } { bot.act("wait $ticks", std.u32.saturating_add(ticks, 1)) { t => t.ticks > ticks }? }
+pub fn Bot.wait(mut bot: Bot, ticks: u32) fails { Stop } {
+    let _ = bot.drive<bool>("wait $ticks", std.u32.saturating_add(ticks, 1)) { bot => if bot.tick.ticks > ticks { .Done { value: true } } else { .More { why: "waiting, ${(ticks - bot.tick.ticks) / 20 + 1} s left" } } }?
+}
 
 /// Names a group of steps. When the group is done its steps are forgotten and only its answer stays, so long jobs stay small.
 /// A finished group does not run again. Take what it worked out from its answer and not from a variable outside.

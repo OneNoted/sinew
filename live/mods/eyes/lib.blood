@@ -4,7 +4,7 @@ namespace eyes
 priv struct Seen { tick: u64 = 0, frames: u32 = 0, yaw: f32 = 0.0, most: f32 = 0.0, loaded: u32 = 0 }
 
 /// Writes one line a tick for `tools/live`: what the game itself says about the player, the keys, the camera and the chunks.
-pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.WorldRead } {
+pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.Ui, marrow.WorldRead } {
     let .Some(lease) = marrow.state_claim<Seen>({ => Seen {} }) else { return }
     defer marrow.state_release(move lease)
     lease.value.tick += 1
@@ -17,8 +17,13 @@ pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.WorldRead } {
         if marrow.Input.action_raw_down(a) { own |= 1u32 << a }
     }
     let (yaw, pitch) = marrow.Input.view_angles()
+    let menu: u32 = if marrow.Ui.menu_info().is_some() { 1 } else { 0 }
+    let from = marrow.Core.monotonic_ns()
+    let sum: u64 = from
+    for i in 0..60_000u64 { sum = (sum ^ i) * 31 & 0xFFFF_FFFF }
+    let same = (marrow.Core.monotonic_ns() - from) / 1000 + (if sum == 7 { 1u64 } else { 0u64 })
     let s = lease.value
-    marrow.Core.log(.Info, "${s.tick} ${p.x} ${p.y} ${p.z} $yaw $pitch $held $own ${v.flags} ${v.health} ${v.food} ${s.loaded} ${s.frames} ${s.most}")
+    marrow.Core.log(.Info, "${s.tick} ${p.x} ${p.y} ${p.z} $yaw $pitch $held $own ${v.flags} ${v.health} ${v.food} ${s.loaded} ${s.frames} ${s.most} $menu $same")
     lease.value.frames = 0
     lease.value.most = 0.0
 }

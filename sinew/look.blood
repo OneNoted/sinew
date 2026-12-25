@@ -14,15 +14,15 @@ pub struct Search {
 /// Finds the nearest block with this name, or fails with `.Missing`. `"*_log"` fits every kind of log.
 pub fn Bot.find(mut bot: Bot, what: str, o: Search = Search {}) -> Block needs { Body } fails { Stop } {
     bot.drive<Block>("find $what", 200) { bot =>
-        if bot.tick.ticks < 60 && unread(bot, near_hit(bot, what, o)) { return .More { why: "looking around for $what" } }
-        if scan(bot, what, o, 1).get_cloned(0) is .Some(first) { .Done { value: first } } else { .Failed { kind: .Missing, why: "no $what within ${o.radius} blocks" } }
+        let .Some(hits) = search(mut bot, [what.clone()], o, 1) else { return .More { why: "looking around for $what" } }
+        if hits.get_cloned(0) is .Some(first) { .Done { value: first } } else { .Failed { kind: .Missing, why: "no $what within ${o.radius} blocks" } }
     }?
 }
 
 /// Finds all blocks with this name, nearest first. The list may be empty.
 pub fn Bot.find_all(mut bot: Bot, what: str, o: Search = Search {}) -> Vec<Block> needs { Body } fails { Stop } {
     bot.drive<Vec<Block>>("find all $what", 200) { bot =>
-        if bot.kit.ground.busy && bot.tick.ticks < 60 { .More { why: "looking around for $what" } } else { .Done { value: scan(bot, what, o, o.count) } }
+        if search(mut bot, [what.clone()], o, o.count) is .Some(hits) { .Done { value: hits } } else { .More { why: "looking around for $what" } }
     }?
 }
 
@@ -66,53 +66,92 @@ priv fn block_name(bot: Bot, at: Pos) -> str needs { Body } { short(state_name(s
 
 priv fn nearer(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
 
-/// How far the nearest block with this name is among what was read so far.
-priv fn near_hit(bot: Bot, what: str, o: Search) -> f64 needs { Body } {
-    if bot.tick.ticks % 4 != 0 { return 1.0e9 }
-    if scan(bot, what, o, 1).get_cloned(0) is .Some(b) { b.at.distance(here_of(bot)) } else { 1.0e9 }
+/// A search that looks at a few sections of the world in each tick, the nearest first.
+struct Scan {
+    home: Pos = Pos { x: 0, y: 0, z: 0 }
+    /// The lowest cells of the sections that are left and how close they come, the nearest one at the end.
+    left: Vec<(f64, Pos)> = []
+    /// The states that were met, and whether their name fits.
+    known: Map<u32, bool> = Map.new<u32, bool>()
+    hits: Vec<(f64, u32, Pos)> = []
+    beyond: f64 = 1.0e9
 }
 
-/// True while a loaded piece of the world closer than this was not read yet, so something closer may still show up.
-priv fn unread(bot: Bot, far: f64) -> bool {
-    if !bot.kit.ground.busy { return false }
-    if far > 1.0e8 { return true }
-    let home = here_of(bot)
-    for y in 0..4i32 { for z in 0..6i32 { for x in 0..6i32 {
-        let low = bot.kit.ground.lo.plus(x * SIDE, y * SIDE, z * SIDE)
-        let i = section(low)
-        if bot.kit.ground.held[i] == .Some(low) || bot.kit.ground.again[i] > bot.kit.ground.tick { continue }
-        let near = at(std.num.clamp(home.x, low.x, low.x + SIDE - 1), std.num.clamp(home.y, low.y, low.y + SIDE - 1), std.num.clamp(home.z, low.z, low.z + SIDE - 1))
-        if near.distance(home) < far { return true }
-    } } }
-    false
+/// Sections looked through in one tick.
+const PIECES: u32 = 10
+
+/// One tick of a search for blocks with one of these names. It begins with the step it belongs to. Answers when it is over.
+/// What is more than `beyond` blocks farther than the first hit is not waited for.
+priv fn search(mut bot: Bot, what: [str], o: Search, count: u32, beyond: f64 = 1.0e9) -> Option<Vec<Block>> needs { Body } {
+    if bot.fresh { bot.kit.scan = Scan { home: here_of(bot), left: sections(bot.kit.ground, here_of(bot), o), beyond } }
+    if bot.kit.scan.work(bot.kit.ground, what, o, count, bot.kit.shunned, bot.tick.ticks < 60) { .Some(bot.kit.scan.blocks()) } else { .None }
 }
 
-/// All blocks with this name around the player, nearest first. Every state is compared once, the rest is a look into a table.
-priv fn scan(bot: Bot, what: str, o: Search, count: u32) -> Vec<Block> needs { Body } {
-    let home = here_of(bot)
-    if bot.kit.ground.states.is_empty() { return [] }
-    let fit: Vec<u8> = []
-    let hits: Vec<(f64, u32, Pos)> = []
-    let (r, h) = (o.radius.to_i32(), o.height.to_i32())
-    let (lo, hi) = (bot.kit.ground.lo, bot.kit.ground.lo.plus(WIDE, TALL, WIDE))
-    for y in std.num.max(home.y - h, lo.y)..std.num.min(home.y + h + 1, hi.y) {
-        for z in std.num.max(home.z - r, lo.z)..std.num.min(home.z + r + 1, hi.z) {
-            let row = place(at(0, y, z))
-            for x in std.num.max(home.x - r, lo.x)..std.num.min(home.x + r + 1, hi.x) {
-                let s = bot.kit.ground.states[row + wrap(x, WIDE).to_u64()]
-                if s == 0 || s > 1_000_000 { continue }
-                let k = s.to_u64()
-                while fit.len() <= k { fit.push(0) }
-                if fit[k] == 0 { fit[k] = if fits(what, state_name(s)) { 2 } else { 1 } }
-                if fit[k] == 1 { continue }
-                let c = at(x, y, z)
-                if !bot.kit.shunned.contains(c) { hits.push((c.distance(home), s, c)) }
-            }
-        }
+/// Looks through some sections and answers whether the search is over. It is, too, when nothing nearer can be left.
+/// It waits for a section that is still to be read, and passes by one that is not loaded.
+fn Scan.work(mut s: Scan, g: Ground, what: [str], o: Search, count: u32, shunned: Vec<Pos>, waits: bool) -> bool needs { Body } {
+    let most = count.to_u64()
+    for _ in 0..PIECES {
+        if s.left.is_empty() { return true }
+        let (near, low) = s.left[s.left.len() - 1]
+        if s.hits.len() >= most && (most == 0 || s.hits[most - 1].0 <= near) { return true }
+        if !s.hits.is_empty() && s.hits[0].0 + s.beyond <= near { return true }
+        let known = g.held[section(low)] == .Some(low)
+        if !known && waits && g.again[section(low)] <= g.tick { return false }
+        s.left.truncate(s.left.len() - 1)
+        if !known { continue }
+        let before = s.hits.len()
+        look_through(g, mut s, low, what, o, shunned)
+        if s.hits.len() == before { continue }
+        s.hits.sort_by { a, b => nearer(a.0, b.0) }
+        s.hits.truncate(most)
     }
-    hits.sort_by { a, b => nearer(a.0, b.0) }
-    hits.truncate(count.to_u64())
-    [Block { at: h.2, name: short(state_name(h.1)) } for h in hits]
+    s.left.is_empty()
+}
+
+fn Scan.blocks(s: Scan) -> Vec<Block> needs { Body } { [Block { at: h.2, name: short(state_name(h.1)) } for h in s.hits] }
+
+/// The sections that a search has to look through, the farthest first.
+priv fn sections(g: Ground, home: Pos, o: Search) -> Vec<(f64, Pos)> {
+    let found: Vec<(f64, Pos)> = []
+    let (r, h) = (o.radius.to_i32(), o.height.to_i32())
+    for i in 0..g.held.len() {
+        let low = g.lo.plus((i % 6).to_i32() * SIDE, (i / 36).to_i32() * SIDE, (i / 6 % 6).to_i32() * SIDE)
+        let (x, y, z) = (beyond(home.x, low.x), beyond(home.y, low.y), beyond(home.z, low.z))
+        if x <= r && z <= r && y <= h { found.push((home.distance(home.plus(x, y, z)), low)) }
+    }
+    found.sort_by { a, b => nearer(b.0, a.0) }
+    found
+}
+
+/// Blocks between a place and the sixteen that start at `low`, along one axis.
+priv fn beyond(at: i32, low: i32) -> i32 { std.num.max(std.num.max(low - at, at - low - SIDE + 1), 0) }
+
+priv fn look_through(g: Ground, mut s: Scan, low: Pos, what: [str], o: Search, shunned: Vec<Pos>) needs { Body } {
+    let states = g.states.view_of()
+    let (last, fit): (u32, bool) = (0, false)
+    for y in 0..SIDE { for z in 0..SIDE {
+        let row = place(low.plus(0, y, z))
+        for x in 0..SIDE.to_u64() {
+            let state = states[row + x]
+            if state != last {
+                last = state
+                fit = state != 0 && state != marrow.BLOCK_UNLOADED && s.fitting(state, what)
+            }
+            if !fit { continue }
+            let c = low.plus(x.to_i32(), y, z)
+            if std.i32.abs(c.x - s.home.x) > o.radius.to_i32() || std.i32.abs(c.z - s.home.z) > o.radius.to_i32() || std.i32.abs(c.y - s.home.y) > o.height.to_i32() { continue }
+            if !shunned.contains(c) { s.hits.push((c.distance(s.home), state, c)) }
+        }
+    } }
+}
+
+priv fn Scan.fitting(mut s: Scan, state: u32, what: [str]) -> bool needs { Body } {
+    if s.known.get_cloned(state) is .Some(fit) { return fit }
+    let (fit, name) = (false, state_name(state))
+    for one in what { fit = fit || fits(one, name) }
+    s.known.insert(state, fit)
+    fit
 }
 
 priv fn around(bot: Bot, kind: str, o: Search) -> Vec<Entity> needs { Body } {

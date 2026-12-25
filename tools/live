@@ -98,7 +98,7 @@ def main():
     for name in said.case:
         if name not in rig.CASES:
             stop(f"there is no case {name}, see tools/live --list")
-    chosen = [rig.CASES[name] for name in said.case] or list(rig.CASES.values())
+    chosen = [rig.CASES[name] for name in said.case] or [one for one in rig.CASES.values() if not one.named]
     runs = []
     for one in chosen:
         stage([one.script, "eyes"], WORK / "stage" / f"live-{one.script}")

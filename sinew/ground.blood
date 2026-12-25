@@ -54,7 +54,6 @@ struct Shapes {
     boxes: Vec<f32> = []
 }
 
-
 priv fn state_name(state: u32) -> str needs { Body } {
     let raw: [u8; 200] = [0; 200]
     let n = Body.block_state_name(state, mut raw)
@@ -130,6 +129,8 @@ fn Shapes.known(k: Shapes, state: u32) -> Shape {
     if i < k.all.len() { k.all[i] } else { Shape {} }
 }
 
+fn Shapes.is_new(k: Shapes, state: u32) -> bool { state > 0 && state < 1_000_000 && (state.to_u64() >= k.all.len() || !k.all[state.to_u64()].known) }
+
 fn Shapes.of(mut k: Shapes, state: u32) -> Shape needs { Body } {
     if state == marrow.BLOCK_UNLOADED { return Shape {} }
     if state == 0 { return Shape { room: .Open, known: true, code: FREE } }
@@ -150,10 +151,8 @@ struct Ground {
     again: Vec<u64> = []
     shapes: Shapes = Shapes {}
     dim: i32 = 0
-    /// Sections that still have to be read.
-    missing: u32 = 0
-    /// True while sections were read in this tick, so more may come in the next one.
-    busy: bool = false
+    /// The time on the clock after which nothing more is read in this tick.
+    until: u64 = std.u64.MAX
     seq: u64 = 0
     /// Goes up by one each time a cell changes, so a plan can tell that it is old.
     edition: u64 = 0
@@ -166,10 +165,13 @@ const WIDE: i32 = 96
 const TALL: i32 = 64
 const SIDE: i32 = 16
 const CUBE: u64 = 4096
-/// Sections read in one tick.
+/// Sections read in one tick, when they do not take longer than `READING` nanoseconds.
 const READS: u32 = 4
+const READING: u64 = 700_000
 /// Sections read in one tick when the planner needs more of them.
 const MOST_READS: u32 = 6
+const NO_ROOMS: [Room; 16] = [.Unknown; 16]
+const NO_STATES: [u32; 16] = [marrow.BLOCK_UNLOADED; 16]
 
 priv fn wrap(v: i32, n: i32) -> i32 { let r = v % n; if r < 0 { r + n } else { r } }
 
@@ -197,25 +199,57 @@ fn Ground.room(g: Ground, c: Pos) -> Room { if g.slot(c) is .Some(i) { g.rooms[i
 fn Ground.forget(mut g: Ground, low: Pos) {
     for y in 0..SIDE { for z in 0..SIDE {
         let row = place(low.plus(0, y, z))
-        for x in 0..SIDE.to_u64() { g.rooms[row + x] = .Unknown; g.states[row + x] = marrow.BLOCK_UNLOADED }
+        std.buf.copy_from_slice(mut g.rooms.items, row, NO_ROOMS, 0, 16)
+        std.buf.copy_from_slice(mut g.states.items, row, NO_STATES, 0, 16)
     } }
 }
 
-fn Ground.read(mut g: Ground, low: Pos) needs { Body } {
+/// Asks the game about the blocks of a section it has not met yet. Answers false when there are too many of them for this tick.
+priv fn Ground.meets(mut g: Ground, raw: [u32]) -> bool needs { Body } {
+    let (last, new): (u32, u32) = (0, 0)
+    for s in raw {
+        if s == last { continue }
+        last = s
+        if !g.shapes.is_new(s) { continue }
+        new += 1
+        if new > 8 && Body.now_ns() > g.until { return false }
+        g.shapes.learn(s)
+    }
+    true
+}
+
+/// Reads one section into the atlas, and into the piece around the body when it belongs to that too.
+/// Answers false when it has too much that is new for this tick, then the next tick goes on with it.
+fn Ground.fetch(mut g: Ground, low: Pos) -> bool needs { Body } {
     let raw: [u32; 4096] = [0; 4096]
     let _ = Body.get_blocks(g.dim, low.x, low.y, low.z, 16, 16, 16, mut raw)
-    let (last, room, from): (u32, Room, u64) = (0, .Open, 0)
+    if !g.meets(raw) { return false }
+    let codes: [u8; 4096] = [0; 4096]
+    let rooms: [Room; 16] = NO_ROOMS
+    let close = g.slot(low).is_some()
+    let (last, room, code, from): (u32, Room, u8, u64) = (0, .Open, FREE, 0)
     for y in 0..SIDE { for z in 0..SIDE {
-        let row = place(low.plus(0, y, z))
-        for x in 0..SIDE.to_u64() {
+        for x in 0..16u64 {
             let s = raw[from + x]
-            if s != last { last = s; room = g.shapes.of(s).room }
-            g.states[row + x] = s
-            g.rooms[row + x] = room
+            if s != last {
+                last = s
+                let kind = g.shapes.of(s)
+                room = kind.room
+                code = kind.code
+            }
+            rooms[x] = room
+            codes[from + x] = code
+        }
+        if close {
+            let row = place(low.plus(0, y, z))
+            std.buf.copy_from_slice(mut g.states.items, row, raw, from, 16)
+            std.buf.copy_from_slice(mut g.rooms.items, row, rooms, 0, 16)
         }
         from += 16
     } }
-    g.learn(low, raw)
+    g.atlas.keep(low, codes)
+    if close { g.held[section(low)] = .Some(low); g.edition += 1 }
+    true
 }
 
 /// Moves the piece along, takes over what changed and reads a few missing sections, the nearest first.
@@ -233,15 +267,12 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos, searching: bool = false) need
     let home = corner(at.plus(8, 8, 8))
     g.lo = home.plus(- WIDE / 2, - TALL / 2, - WIDE / 2)
     g.hear()
-    g.missing = 0
-    g.busy = false
     let (best, far): ([Option<Pos>; 4], [f64; 4]) = ([.None; 4], [1.0e9; 4])
     for y in 0..4i32 { for z in 0..6i32 { for x in 0..6i32 {
         let low = g.lo.plus(x * SIDE, y * SIDE, z * SIDE)
         let i = section(low)
         if g.held[i] is .Some(have) && have == low { continue }
         if g.held[i].is_some() { g.held[i] = .None; g.forget(low); g.again[i] = 0 }
-        g.missing += 1
         if g.again[i] > g.tick { continue }
         let d = low.plus(8, 8, 8).distance(at)
         for k in 0..READS.to_u64() {
@@ -253,22 +284,18 @@ fn Ground.follow(mut g: Ground, dim: i32, at: Pos, searching: bool = false) need
             break
         }
     } } }
+    g.until = Body.now_ns() + READING
     for k in 0..(if searching { 1u64 } else { READS.to_u64() }) {
         let .Some(low) = best[k] else { break }
-        let i = section(low)
-        if !Body.is_loaded(dim, low.x >> 4, low.z >> 4) { g.again[i] = g.tick + 20; continue }
-        g.read(low)
-        g.held[i] = .Some(low)
+        if !Body.is_loaded(dim, low.x >> 4, low.z >> 4) { g.again[section(low)] = g.tick + 20; continue }
+        if k > 0 && Body.now_ns() > g.until || !g.fetch(low) { break }
         g.atlas.reads -= 1
-        g.busy = true
-        g.missing -= 1
-        g.edition += 1
     }
 }
 
-/// Reads everything again. Used when what it knows cannot be true.
+/// Forgets what it knows and reads everything again. Used when that cannot be true.
 fn Ground.reread(mut g: Ground) {
-    for h in mut g.held { h = .None }
+    for i in 0..g.held.len() { if g.held[i] is .Some(low) { g.forget(low); g.held[i] = .None } }
     g.atlas.forget()
 }
 

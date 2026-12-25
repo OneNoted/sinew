@@ -1,3 +1,4 @@
+import http.client
 import json
 import math
 import os
@@ -15,8 +16,8 @@ import common
 from world import World, count
 
 CASES = {}
-Case = namedtuple("Case", "name play about script places friend seconds single server more blurs")
-Tick = namedtuple("Tick", "n x y z yaw pitch held own flags health food loaded frames jump")
+Case = namedtuple("Case", "name play about script places friend seconds single server more blurs address wide named")
+Tick = namedtuple("Tick", "n x y z yaw pitch held own flags health food loaded frames jump screen same")
 ALL_CHUNKS = 81
 GROUND, WATER = 1, 4
 NAMES = ["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"]
@@ -60,14 +61,15 @@ class Broken(Exception):
     """The run itself failed, so it says nothing about Sinew."""
 
 
-def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True, more="", blurs=False):
+def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True, more="", blurs=False, address="127.0.0.1", wide=False, named=False):
     """Registers a live case. The function plays it, its doc line says what it proves.
 
-    `more` are lines for server.properties. With `blurs` the game can lose the mouse, as it does when the window is in the background."""
+    `more` are lines for server.properties. With `blurs` the game can lose the mouse, as it does when the window is in the background.
+    `address` is another spelling of this machine, `wide` makes the window larger, and a `named` case only plays when it is named."""
 
     def add(play):
         name = play.__name__.replace("_", "-")
-        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server, more, blurs)
+        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server, more, blurs, address, wide, named)
         return play
 
     return add
@@ -98,6 +100,15 @@ def end_of(process, seconds):
         return False
 
 
+def started(process, ready, what):
+    """Waits for the start of a program and ends one that hangs, because nobody else knows it yet."""
+    try:
+        until(lambda: ready() or process.poll() is not None, 240, what)
+    except Broken:
+        end_of(process, 0)
+        raise
+
+
 class Server:
     """An untouched Minecraft server on this machine."""
 
@@ -113,7 +124,7 @@ class Server:
         libraries = common.WORK / "server"
         libraries.mkdir(parents=True, exist_ok=True)
         self.process = start([common.setting("SINEW_JAVA", "java"), "-Xmx2G", f"-DbundlerRepoDir={libraries}", "-jar", jar, "nogui"], folder, self.log, stdin=subprocess.PIPE)
-        until(lambda: "Done (" in self.text() or self.process.poll() is not None, 240, "the start of the server")
+        started(self.process, lambda: "Done (" in self.text(), "the start of the server")
         if self.process.poll() is not None:
             raise Broken("the server ended while it started, see " + str(self.log))
 
@@ -131,14 +142,61 @@ class Server:
                 raise Broken("the server did not save its world in 180 seconds")
 
 
+class Film:
+    """Sixty pictures for each second of game time, joined to one film.
+
+    Pictures take longer than a frame, so the ticks of the game run slower while the film is made. The film plays at the usual speed."""
+
+    def __init__(self, game, path, rate):
+        self.game, self.path, self.rate, self.over = game, path, rate, False
+        self.taken, self.late = 0, 0
+
+    def __enter__(self):
+        self.game.tell(f"tick rate {self.rate}")
+        self.game.me.slower = 20 / self.rate
+        time.sleep(1)
+        self.encoder = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", "60", "-c:v", "png", "-i", "-", "-c:v", "libx264", "-crf", "18", "-preset", "fast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(self.path)], stdin=subprocess.PIPE)
+        self.camera = threading.Thread(target=self.shoot, daemon=True)
+        self.camera.start()
+
+    def shoot(self):
+        gate = json.loads((self.game.me.game / ".marrow/control.json").read_text())
+        began, picture = time.time(), b""
+        while not self.over:
+            due = began + self.taken * self.game.me.slower / 60
+            time.sleep(max(0, due - time.time()))
+            if time.time() < due + self.game.me.slower / 60 or not picture:
+                door = http.client.HTTPConnection("127.0.0.1", gate["port"], timeout=20)
+                door.request("GET", "/screenshot", headers={"Authorization": "Bearer " + gate["token"]})
+                answer = door.getresponse()
+                found = answer.read()
+                if answer.status == 200:
+                    picture = found
+            else:
+                self.late += 1
+            self.encoder.stdin.write(picture)
+            self.taken += 1
+
+    def __exit__(self, *_):
+        self.over = True
+        self.camera.join(30)
+        self.encoder.stdin.close()
+        self.encoder.wait(600)
+        self.game.tell("tick rate 20")
+        self.game.me.slower = 1
+        self.game.note("pictures in the film", self.taken)
+        self.game.note("pictures that came too late and were shown twice", self.late)
+
+
 class Client:
     """A real game without a window. Keys and mouse go through the handlers of the game."""
 
-    def __init__(self, folder, name, clot, server=None, world=None, blurs=False):
+    def __init__(self, folder, name, clot, server=None, world=None, blurs=False, address="127.0.0.1", wide=False):
         self.folder, self.name, self.game, self.log = folder, name, folder / "game", folder / "log.txt"
         self.entries, self.lost, self.next, self.quits = [], 0, 1, False
         (self.game / "saves").mkdir(parents=True)
-        (self.game / "options.txt").write_text(OPTIONS)
+        (self.game / "options.txt").write_text(OPTIONS.replace("guiScale:2", "guiScale:3") if wide else OPTIONS)
+        self.slower = 1
         if world:
             shutil.copytree(world, self.game / "saves/lab")
         home = common.need("SINEW_MINECRAFT", "a folder with versions/ and assets/ of Minecraft")
@@ -148,7 +206,7 @@ class Client:
         for part in ("java", "jna", "lwjgl", "netty"):
             (natives / part).mkdir(parents=True)
         assets = json.loads((home / f"versions/{version}/{version}.json").read_text())["assetIndex"]["id"]
-        join = ["--quickPlayMultiplayer", f"127.0.0.1:{server.port}"] if server else ["--quickPlaySingleplayer", "lab"]
+        join = ["--quickPlayMultiplayer", f"{address}:{server.port}"] if server else ["--quickPlaySingleplayer", "lab"]
         command = [
             common.setting("SINEW_JAVA", "java"), "-Xms512M", "-Xmx2500M" if server else "-Xmx4G", "-Xss8m", "-XX:+UseCompactObjectHeaders", "-XX:StackShadowPages=32", *([f"-javaagent:{blur()}={folder / 'blur'}"] if blurs else []),
             f"-javaagent:{host}/marrow-agent-core.jar", f"-Xbootclasspath/a:{host}/marrow-bridge-core.jar",
@@ -158,15 +216,11 @@ class Client:
             f"-Dmarrow.dll={common.need('SINEW_MARROW_LIB', 'the native library of Marrow')}", f"-Dmarrow.clot={clot}",
             "-cp", (home / f"versions/{version}/classpath.txt").read_text().strip(), "net.minecraft.client.main.Main",
             "--username", name, "--version", version, "--gameDir", self.game, "--assetsDir", home / "assets", "--assetIndex", assets,
-            "--uuid", "0" * 32, "--accessToken", "0", "--versionType", "release", "--width", "1280", "--height", "720", *join,
+            "--uuid", "0" * 32, "--accessToken", "0", "--versionType", "release", "--width", "1920" if wide else "1280", "--height", "1080" if wide else "720", *join,
         ]
         self.process = start(command, self.game, self.log)
         joined = f"{name} joined the game"
-        try:
-            until(lambda: joined in (server or self).text() or self.process.poll() is not None, 240, f"{name} joining")
-        except Broken:
-            end_of(self.process, 0)
-            raise
+        started(self.process, lambda: joined in (server or self).text(), f"{name} joining")
         if self.process.poll() is not None:
             raise Broken(f"the game of {name} ended while it started, see {self.log}")
         self.reader = threading.Thread(target=self.follow, daemon=True)
@@ -244,7 +298,7 @@ class Game:
         if not self.single:
             shutil.copytree(the_world(), self.folder / "server/world")
             self.server = Server(self.folder / "server", self.case.more)
-        self.me = Client(self.folder / "Dev", "Dev", clot, self.server, the_world() if self.single else None, self.case.blurs)
+        self.me = Client(self.folder / "Dev", "Dev", clot, self.server, the_world() if self.single else None, self.case.blurs, self.case.address, self.case.wide)
         if self.case.friend:
             self.friend = Client(self.folder / self.case.friend, self.case.friend, clot, self.server)
 
@@ -333,7 +387,9 @@ class Game:
         return spot
 
     def play(self, key="K"):
-        """Starts the script and the clock."""
+        """Starts the script and the clock, after the last commands reached the game."""
+        self.where()
+        time.sleep(0.5)
         self.first, self.began = self.me.ticks()[-1].n, time.time()
         self.me.press(key)
         self.wait_for("started", 10)
@@ -349,6 +405,13 @@ class Game:
         except Broken:
             return ""
 
+    def wait_for_new(self, text, seconds, before):
+        """Waits for a line that comes after the first `before` ones."""
+        try:
+            return until(lambda: next((line for line in self.lines()[before:] if text in line), None), seconds, text)
+        except Broken:
+            return ""
+
     def finish(self, seconds):
         """Waits for the end of the script and answers its last line."""
         name = common.title(self.case.script.split(".")[-1])
@@ -360,10 +423,12 @@ class Game:
         """Changes the script and lets `marrow dev` load it into the running game."""
         folder = self.staged / self.case.script.split(".")[-1]
         common.change(next((path for path in folder.glob("*.blood") if old in path.read_text()), folder / "lib.blood"), old, new)
-        command = common.marrow("dev", self.staged, "--game-dir", self.me.game, "--sdk", common.SDK, "--db", common.WORK / "fuse", "--once")
-        done = subprocess.run(command, capture_output=True, text=True, env=common.environment(), cwd=common.WORK)
+        done = common.reload(self.staged, self.me.game)
         (self.folder / "dev.txt").write_text(done.stdout + done.stderr)
         return done.returncode == 0
+
+    def film(self, name, rate):
+        return Film(self, self.folder / f"{name}.mp4", rate)
 
     def picture(self, name):
         self.me.drive("shot", "--out", str(self.folder / f"{name}.png"))
@@ -394,8 +459,10 @@ class Game:
         steps = [(a, b) for a, b in zip(way, way[1:]) if b.n == a.n + 1 and math.dist(a[1:4], b[1:4]) < 2]
         far = sum(math.hypot(b.x - a.x, b.z - a.z) for a, b in steps)
         turned = sum(abs((b.yaw - a.yaw + 180) % 360 - 180) for a, b in steps)
-        cost = next((line for line in reversed(self.lines()) if " ticks, " in line and "each" in line), "")
+        cost = next((line for line in reversed(self.lines()) if " ticks, " in line and " in the middle" in line), "")
         took = round((self.ended or time.time()) - self.began, 1) if self.began else ""
+        same = sorted(t.same for t in way) or [0]
+        self.note("the same small sum in each tick, in microseconds", {"in the middle": same[len(same) // 2], "at most": same[-1], "above 2 ms": sum(one > 2000 for one in same)})
         return {"took": took, "walked": round(far, 1), "turned": round(turned / far, 1) if far > 5 else None, "cost": cost.partition(" took ")[2], "lost": self.me.lost}
 
     def leave(self):

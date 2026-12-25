@@ -85,11 +85,7 @@ priv fn Bot.at_boxes(mut bot: Bot, name: str, only: Option<Pos>, work: (mut Bot,
 priv fn Bot.boxes(mut bot: Bot) -> Vec<Pos> needs { Body } fails { Stop } {
     let around = Search { count: 256 }
     bot.drive<Vec<Pos>>("find a chest", 200) { bot =>
-        if bot.tick.ticks < 60 && bot.kit.ground.busy { return .More { why: "looking around for a chest" } }
-        let found = scan(bot, "*chest", around, 256)
-        for b in scan(bot, "barrel", around, 256) { found.push(b.clone()) }
-        let home = here_of(bot)
-        found.sort_by { a, b => nearer(a.at.distance(home), b.at.distance(home)) }
+        let .Some(found) = search(mut bot, ["*chest", "barrel"], around, around.count) else { return .More { why: "looking around for a chest" } }
         let all: Vec<Pos> = []
         for b in found {
             if b.name == "ender_chest" { continue }
@@ -164,11 +160,17 @@ fn seen_or_failed(mut bot: Bot, name: str) -> Step<bool> needs { Body } {
 
 /// Closes the open container.
 pub fn Bot.close_screen(mut bot: Bot) needs { Body } fails { Stop } {
-    let _ = bot.drive<bool>("close", 40) { _ =>
+    let _ = bot.drive<bool>("close", 40) { bot =>
         if Body.menu_info().is_none() { return .Done { value: true } }
-        let _ = Body.close_local_screen()
+        shut(mut bot)
         .More { why: "closing" }
     }?
+}
+
+/// Closes the open screen and writes down that it was not the player.
+priv fn shut(mut bot: Bot) needs { Body } {
+    bot.kit.hand.closes = true
+    let _ = Body.close_local_screen()
 }
 
 /// Puts an item in the hand, from anywhere in the bag.
@@ -185,7 +187,7 @@ pub fn Bot.equip(mut bot: Bot, item: str) needs { Body } fails { Stop } {
 fn in_hand(mut bot: Bot, slot: u32) -> Option<str> needs { Body } {
     let menu = Body.menu_info()
     if slot < 9 {
-        if menu.is_some() { let _ = Body.close_local_screen(); return .Some("closing the bag") }
+        if menu.is_some() { shut(mut bot); return .Some("closing the bag") }
         if Body.player_selected_slot(0) == slot { return .None }
         if bot.tick.ticks % 2 == 0 { bot.tick.tap(marrow.ACTION_HOTBAR_1 + slot) }
         return .Some("taking it in the hand")

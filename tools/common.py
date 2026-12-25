@@ -150,6 +150,11 @@ def fuse(folder, out):
     return out
 
 
+def reload(folder, game):
+    """Compiles a folder of mods and loads it into a running game."""
+    return run(marrow("dev", folder, "--game-dir", Path(game).absolute(), "--sdk", SDK, "--db", WORK / "fuse", "--once"), capture_output=True, cwd=WORK)
+
+
 def signature(line):
     depth, at = 0, line.index("(")
     for at in range(at, len(line)):

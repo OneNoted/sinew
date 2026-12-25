@@ -1,0 +1,337 @@
+namespace sinew
+
+fn chores(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.dig(at(0, 64, 3))?
+    bot.store("bread")?
+    bot.goto(at(-6, 64, -6))?
+    bot.say("all done")?
+}
+
+fn turns(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.act("look back", 60) { t => t.look(at(0, 65, -9).middle()); std.f32.abs(turn_between(t.now.yaw, 180.0)) < 2.0 }?
+    bot.wait(200)?
+}
+
+fn sidesteps(mut bot: Bot) needs { Body } fails { Stop } { bot.goto(at(-2, 64, 0))?; bot.wait(200)? }
+
+fn marches(mut bot: Bot) needs { Body } fails { Stop } { bot.goto(at(-20, 64, 0))?; bot.wait(200)? }
+
+fn play_chores(mut stage: Stage, count: u64) needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    stage.run(count) { => play("chores", key: 'T') { bot => try chores(mut bot) } }
+}
+
+/// Plays the chores until `ready` is true for the first time.
+@inline
+fn until_it(mut stage: Stage, what: str, ready: SimLook -> bool) needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    for _ in 0..600 {
+        if ready(look_at(stage)) { return }
+        play_chores(mut stage, 1)
+    }
+    dbg(what.clone())
+    dbg(stage.log())
+    assert false
+}
+
+fn until_done(mut stage: Stage) needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    for _ in 0..1000 { if last(stage) == "chores: done" { return }; play_chores(mut stage, 1) }
+    assert false
+}
+
+/// What a test wants to know about the stage.
+@derive(Copy)
+struct SimLook { held: u32, open: bool, food: u32 }
+
+fn look_at(stage: Stage) -> SimLook { let held = marrow.sim_mod_held_actions(stage.sim); stage.sim.with_mutex { st => SimLook { held, open: st.menu_info.is_some(), food: (st.local_player_vitals ?? marrow.player_vitals_empty()).food } } }
+
+fn home_with_chores() -> Stage {
+    let stage = Stage.flat()
+    stage.put("oak_log", at(0, 64, 3))
+    stage.put("chest", at(4, 64, 0))
+    for slot in 1..9u32 { stage.give(slot, "bread", 16) }
+    stage
+}
+
+fn last(stage: Stage) -> str { let log = stage.log(); log[log.len() - 1].clone() }
+
+/// The player takes over with `touch`, nothing is held in the same tick and nothing moves until he presses the key again.
+@inline
+fn check_grab(mut stage: Stage, touch: (mut Stage) -> (), let_go: (mut Stage) -> ()) needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    touch(mut stage)
+    play_chores(mut stage, 1)
+    assert stage.hands_off()
+    assert last(stage) == "chores paused: you have control"
+    let_go(mut stage)
+    play_chores(mut stage, 40)
+    assert stage.hands_off()
+    assert last(stage) == "chores paused: you have control"
+    stage.tap('T')
+    play_chores(mut stage, 1)
+}
+
+fn holds_back(mut g: Stage) { g.player_holds(marrow.ACTION_BACK, true) }
+fn lets_go(mut g: Stage) { g.player_holds(marrow.ACTION_BACK, false) }
+fn pulls(mut g: Stage) { g.sim.with_mutex { st => st.yaw += 20.0 } }
+fn clicks(mut g: Stage) { g.sim.with_mutex { st => st.mouse_buttons = 1 } }
+fn releases(mut g: Stage) { g.sim.with_mutex { st => st.mouse_buttons = 0 } }
+fn moves_cursor(mut g: Stage) { g.sim.with_mutex { st => st.pointer_x += 9.0 } }
+fn closes_chest(mut g: Stage) { marrow.sim_close_menu(g.sim) }
+fn nothing(mut g: Stage) {}
+
+test "the player takes over in a dig, a meal and an open chest, and the key goes on" {
+    let stage = home_with_chores()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        until_it(mut stage, "a dig") { s => held(s.held, marrow.ACTION_ATTACK) }
+        check_grab(mut stage, { g => holds_back(mut g) }) { g => lets_go(mut g) }
+        until_it(mut stage, "a dig") { s => held(s.held, marrow.ACTION_ATTACK) }
+        check_grab(mut stage, { g => pulls(mut g) }) { g => nothing(mut g) }
+        stage.set_food(6)
+        until_it(mut stage, "a meal") { s => held(s.held, marrow.ACTION_USE) }
+        check_grab(mut stage, { g => holds_back(mut g) }) { g => lets_go(mut g) }
+        until_it(mut stage, "a meal") { s => held(s.held, marrow.ACTION_USE) }
+        check_grab(mut stage, { g => pulls(mut g) }) { g => nothing(mut g) }
+        until_it(mut stage, "an open chest") { s => s.open }
+        play_chores(mut stage, 6)
+        check_grab(mut stage, { g => clicks(mut g) }) { g => releases(mut g) }
+        play_chores(mut stage, 6)
+        check_grab(mut stage, { g => moves_cursor(mut g) }) { g => nothing(mut g) }
+        play_chores(mut stage, 6)
+        check_grab(mut stage, { g => marrow.sim_tap_key(g.sim, 'E'); closes_chest(mut g) }) { g => nothing(mut g) }
+        play_chores(mut stage, 600)
+    }
+    assert last(stage) == "chores: done"
+    assert stage.stored == 128
+}
+
+test "the key with shift ends it in a dig and in an open chest" {
+    for open in [false, true] {
+        let stage = home_with_chores()
+        defer stage.close()
+        provide { marrow.SimHost(stage.sim), Body.Live } {
+            stage.tap('T')
+            until_it(mut stage, "the place to stop") { s => if open { s.open } else { held(s.held, marrow.ACTION_ATTACK) } }
+            marrow.sim_set_key(stage.sim, marrow.KEY_LEFT_SHIFT, true)
+            stage.tap('T')
+            play_chores(mut stage, 1)
+            assert stage.hands_off()
+            assert last(stage) == "chores: stopped"
+        }
+    }
+}
+
+test "the mouse wheel takes over" {
+    let stage = home_with_chores()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        until_it(mut stage, "a dig") { s => held(s.held, marrow.ACTION_ATTACK) }
+        stage.slot = 5
+        play_chores(mut stage, 2)
+        assert stage.hands_off()
+        assert last(stage) == "chores paused: you have control"
+    }
+}
+
+/// Plays a script tick by tick and answers how the view turned in each tick.
+@inline
+fn watch(mut stage: Stage, count: u64, script: (mut Bot) -> Result<(), Stop>) -> Vec<f32> needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    let seen: Vec<f32> = []
+    let was = Body.view_angles().0
+    for _ in 0..count {
+        stage.run(1) { => play("watched", key: 'T') { bot => script(mut bot) } }
+        let now = Body.view_angles().0
+        seen.push(turn_between(was, now))
+        was = now
+    }
+    seen
+}
+
+fn total(turned: [f32]) -> f32 { let sum: f32 = 0.0; for d in turned { sum += std.f32.abs(d) }; sum }
+
+test "the view speeds up, slows down and never swings past its goal" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        let turned = watch(mut stage, 40) { bot => try turns(mut bot) }
+        for i in 1..turned.len() { assert std.f32.abs(turned[i] - turned[i - 1]) <= EASE + 0.01 }
+        for d in turned { assert std.f32.abs(d) <= 30.01 }
+        assert std.f32.abs(total(turned) - 180.0) < 3.0
+    }
+}
+
+test "the view stops at straight down, and a turn that was begun ends where it was meant to" {
+    let bot = Bot {}
+    bot.tick.now.pitch = 80.0
+    bot.kit.gaze = Gaze { yaw: 0.0, pitch: 25.0 }
+    bot.tick.look(marrow.Vec3d { x: 0.0, y: -9.0, z: 0.1 })
+    bot.tick.now.yaw = 40.0
+    assert bot.tick.now.pitch + turn_head(mut bot).1 <= 90.0
+    let .Some(to) = bot.tick.look else { assert false; return }
+    assert std.f32.abs(turn_to(bot, to).0 - bot.kit.gaze.yaw) < 0.01
+    bot = Bot {}
+    bot.kit.gaze = Gaze { yaw: 6.0, left_yaw: 20.0 }
+    let turned: f32 = 0.0
+    for _ in 0..20 {
+        let (dy, dp) = turn_head(mut bot)
+        assert dp == 0.0
+        turned += dy
+        bot.tick.now.yaw += dy
+        bot.tick.now.feet.x += 3.0
+        bot.tick.look = .None
+    }
+    assert std.f32.abs(turned - 20.0) < 0.01
+}
+
+test "a turn that is no longer needed slows down instead of stopping dead" {
+    let was = Gaze { yaw: 24.0, pitch: -10.0 }
+    let (ticks, speed): (u32, f32) = (0, 26.0)
+    while was.yaw != 0.0 || was.pitch != 0.0 {
+        let (dy, dp) = glide(0.0, 0.0, was, 30.0)
+        assert speed - std.f32.hypot(dy, dp) <= EASE + 0.01
+        assert std.f32.hypot(dy, dp) < speed
+        speed = std.f32.hypot(dy, dp)
+        was = Gaze { yaw: dy, pitch: dp }
+        ticks += 1
+    }
+    assert ticks == 5
+}
+
+test "two steps to the side need no turn, a long way is walked face forward" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        let little = total(watch(mut stage, 60) { bot => try sidesteps(mut bot) })
+        assert little < 25.0
+        assert pos_of(stage.body.pos) == at(-2, 64, 0)
+        close()
+        stage.tap('T')
+        let turned = total(watch(mut stage, 160) { bot => try marches(mut bot) })
+        assert turned > 60.0
+        assert turned < 125.0
+        assert pos_of(stage.body.pos) == at(-20, 64, 0)
+    }
+}
+
+fn eases_itself(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.act("even turn", 60) { t =>
+        let (sin, cos) = std.f64.sin_cos((t.now.yaw + 2.0).to_f64() * std.f64.PI / 180.0)
+        t.look(marrow.Vec3d { x: t.now.feet.x - sin * 9.0, y: t.now.feet.y + EYE, z: t.now.feet.z + cos * 9.0 })
+        t.steady = true
+        t.now.yaw > 20.0
+    }?
+}
+
+test "a step that eases its turn itself gets it as it is" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        let turned = watch(mut stage, 10) { bot => try eases_itself(mut bot) }
+        for i in 3..turned.len() { assert std.f32.abs(turned[i] - 2.0) < 0.01 }
+    }
+}
+
+fn joins(stage: Stage, address: str) { let text = address.clone(); stage.sim.with_mutex { st => st.hud.server_address = std.bytes.of_str(text) } }
+
+test "somebody else's server asks once, this machine and single player never" {
+    for own in ["", "localhost", "localhost:25565", "127.0.0.1:41000", "[::1]:25565"] { assert at_home(own) }
+    for other in ["play.example.org", "127.example.org", "10.0.0.7:25565", "localhost.example.org"] { assert !at_home(other) }
+    let stage = home_with_chores()
+    defer stage.close()
+    joins(stage, "Play.Example.org:25570")
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        play_chores(mut stage, 20)
+        assert stage.hands_off()
+        assert last(stage) == "chores asks first, play.example.org:25570 is not your own server"
+        play_chores(mut stage, 400)
+        stage.tap('T')
+        play_chores(mut stage, 20)
+        assert stage.hands_off()
+        stage.tap('T')
+        until_it(mut stage, "a dig") { s => held(s.held, marrow.ACTION_ATTACK) }
+        marrow.sim_set_key(stage.sim, marrow.KEY_LEFT_SHIFT, true)
+        stage.tap('T')
+        play_chores(mut stage, 2)
+        marrow.sim_set_key(stage.sim, marrow.KEY_LEFT_SHIFT, false)
+        let raw = save()
+        close()
+        load(raw)
+        stage.tap('T')
+        until_it(mut stage, "a dig") { s => held(s.held, marrow.ACTION_ATTACK) }
+        close()
+    }
+}
+
+test "the big arrays exist before the script starts and survive it" {
+    let stage = home_with_chores()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        play_chores(mut stage, 10)
+        for turn in 0..2 {
+            let .Some(lease) = marrow.state_claim<Bot>({ => Bot {} }) else { assert false; return }
+            assert lease.value.kit.ground.rooms.len() == CUBE * 144
+            assert !lease.value.kit.plan.nodes.is_empty()
+            marrow.state_release(move lease)
+            stage.tap('T')
+            play_chores(mut stage, 1000)
+            assert last(stage) == "chores: done"
+        }
+    }
+}
+
+fn strolls(mut bot: Bot) needs { Body } fails { Stop } { bot.goto(at(20, 64, -4))?; bot.say("there")? }
+
+test "a way through a gap is found while the world behind it is still being read" {
+    let stage = Stage.flat()
+    defer stage.close()
+    for z in -24..25i32 { if z != -4 { stage.put("stone", at(15, 64, z)); stage.put("stone", at(15, 65, z)) } }
+    stage.sim.with_mutex { st => st.monotonic_step_ns = 400_000 }
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(400) { => play("test", key: 'T') { bot => try strolls(mut bot) } }
+    }
+    assert stage.said == ["there"]
+}
+
+test "the sign names the step and its reason, and it goes away after the end" {
+    let stage = home_with_chores()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        until_it(mut stage, "a dig") { s => held(s.held, marrow.ACTION_ATTACK) }
+        play_chores(mut stage, 12)
+        assert signs(mut stage) == ["chores", "dig 0 64 3", "digging oak_log", "T pauses, Shift and T ends it"]
+        stage.tap('T')
+        play_chores(mut stage, 1)
+        assert signs(mut stage) == ["chores", "dig 0 64 3", "paused", "T goes on, Shift and T ends it"]
+        stage.tap('T')
+        until_done(mut stage)
+        assert signs(mut stage) == ["chores", "done"]
+        play_chores(mut stage, 160)
+        assert signs(mut stage).is_empty()
+    }
+}
+
+test "a long sentence on the sign is broken between two words" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim) } {
+        let text = "gave up, the server put the oak log at 12 64 -7 back and it does so each time"
+        let lines = in_lines(text, 120.0)
+        assert lines.len() > 1
+        for line in lines { assert marrow.Ui.measure_text(line, 0, 1.0, 0) <= 120.0 }
+        assert std.text.join(lines, " ") == text
+        assert in_lines("done", 120.0) == ["done"]
+    }
+}
+
+/// The lines on the sign in the next frame.
+fn signs(mut stage: Stage) -> Vec<str> needs { marrow.Core, marrow.InputWrite, marrow.Ui } {
+    stage.sim.with_mutex { st => st.glyphs.clear() }
+    frame()
+    stage.sim.with_mutex { st => [g.content.clone() for g in st.glyphs] }
+}

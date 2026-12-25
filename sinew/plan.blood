@@ -282,17 +282,13 @@ priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
     false
 }
 
-/// Nanoseconds a search may take in one tick.
-const HASTE: u64 = 800_000
-
-/// Looks at up to `budget` more places. Call it once a tick until the state is no longer `.Busy`.
+/// Looks at up to `budget` more places, as long as `Ground.until` allows. Call it once a tick until the state is no longer `.Busy`.
 fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -> Hunt needs { Body } {
     if !(p.state is .Busy) { return p.state }
     if !p.open_goal && p.closed(mut g) { p.shut = true; p.state = .Hopeless; return .Hopeless }
     if p.lo != g.atlas.lo { let (start, goal) = (p.start, p.goal); p.begin(g, start, goal) }
-    let from = Body.now_ns()
     for i in 0..budget {
-        if i & 31 == 31 && Body.now_ns() - from > HASTE { return .Busy }
+        if i & 31 == 31 && Body.now_ns() > g.until { return .Busy }
         let next = p.open.pop() ?? Open { rank: 0, slot: NONE }
         if (NONE - next.rank).to_f64() / FINE >= p.edge_rank || next.slot == NONE || p.seen >= MOST { return p.give_in(g) }
         let (page, i) = p.place(next.slot)

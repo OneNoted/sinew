@@ -29,8 +29,6 @@ struct Hands {
     hacks: bool = false
     /// The free cells around when that began. Many more mean that the body is through.
     room: u64 = 0
-    /// The last tick in which a walk had the body.
-    walked: u64 = 0
     /// The trees that are compared, and the best one so far.
     found: Vec<Block> = []
     best: Option<Block> = .None
@@ -131,9 +129,9 @@ priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) 
     bot.drive<Block>("find $source", 200) { bot =>
         if bot.fresh { bot.kit.hands.start() }
         if bot.tick.phase > 0 { return bot.compare(item, count, source, o.radius) }
-        if bot.tick.ticks < 60 && unread(bot, near_hit(bot, source, Search { radius: o.radius, height: o.height }) + 8.0) { return .More { why: "looking around for $source" } }
+        let .Some(hits) = search(mut bot, [source.clone()], Search { radius: o.radius, height: o.height }, 400, 8.0) else { return .More { why: "looking around for $source" } }
         let below = stands(bot).down()
-        let found = [b.clone() for b in scan(bot, source, Search { radius: o.radius, height: o.height }, 400) if b.at != below && open_side(mut bot, b.at)]
+        let found = [b.clone() for b in hits if b.at != below && open_side(mut bot, b.at)]
         let .Some(first) = found.get_cloned(0) else { return .Failed { kind: .Missing, why: "no $source within ${o.radius} blocks" } }
         if is_log(first.name) {
             bot.kit.hands.found = feet_of(mut bot, found)
@@ -369,17 +367,16 @@ fn cut_leaves(mut bot: Bot, c: Pos) -> bool needs { Body } {
     strike(mut bot).is_none()
 }
 
-/// Walks and remembers the tick, so that a jump on the way is steered to its end.
+/// Walks, and cuts the leaves that are in the way of the head.
 fn go(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
     if settled(bot) && stuff_at(mut bot, here_of(bot).up()) is .Leaves && cut_leaves(mut bot, here_of(bot).up()) { return .More { why: "cutting the leaves around my head" } }
-    bot.kit.hands.walked = bot.run.ticks
     walk(mut bot, to)
 }
 
 /// Why the hand has to wait: the body is in the air, or the world around was not read yet.
 fn not_yet(mut bot: Bot) -> Option<str> needs { Body } {
     if !settled(bot) {
-        if bot.kit.hands.walked + 1 < bot.run.ticks { return .Some("landing") }
+        if bot.kit.legs.ran + 1 < bot.run.ticks { return .Some("landing") }
         if bot.kit.legs.goal is .Some(goal) { let _ = go(mut bot, goal) }
         return .Some("on the way")
     }
@@ -422,11 +419,11 @@ fn come_close(mut bot: Bot, to: Pos) -> Option<Step<bool>> needs { Body } {
     .Some(.More { why: "stepping closer to ${to.text()}" })
 }
 
-/// Walks straight towards a point that is less than two blocks away.
+/// Walks straight towards a point that is less than two blocks away. The view need not turn to it.
 fn nudge(mut bot: Bot, to: marrow.Vec3d) {
     if flat(bot.tick.now.feet, to) < 0.1 { return }
     bot.tick.look(marrow.Vec3d { y: bot.tick.now.feet.y + EYE - 0.4, ..to })
-    if std.f32.abs(turn_to(bot, to).0) < 30.0 { bot.tick.press(marrow.ACTION_FORWARD) }
+    bot.tick.press(marrow.ACTION_FORWARD)
 }
 
 /// An item on the ground.

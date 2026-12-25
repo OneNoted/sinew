@@ -169,30 +169,6 @@ fn Atlas.sees(a: Atlas, eye: marrow.Vec3d, to: Pos) -> bool {
     true
 }
 
-/// Reads a section from the game into the atlas, and into the piece around the body when it belongs to that too.
-priv fn Ground.fetch(mut g: Ground, low: Pos) needs { Body } {
-    if g.slot(low).is_some() {
-        g.read(low)
-        g.held[section(low)] = .Some(low)
-        g.edition += 1
-        return
-    }
-    let raw: [u32; 4096] = [0; 4096]
-    let _ = Body.get_blocks(g.dim, low.x, low.y, low.z, 16, 16, 16, mut raw)
-    g.learn(low, raw)
-}
-
-/// Hands the states of a section over to the atlas.
-fn Ground.learn(mut g: Ground, low: Pos, raw: [u32]) needs { Body } {
-    let codes: [u8; 4096] = [0; 4096]
-    let (last, code): (u32, u8) = (0, FREE)
-    for i in 0..CUBE {
-        if raw[i] != last { last = raw[i]; code = g.shapes.of(last).code }
-        codes[i] = code
-    }
-    g.atlas.keep(low, codes)
-}
-
 @derive(Copy, Eq)
 enum Read { Yes, No, Later }
 
@@ -202,9 +178,8 @@ fn Ground.reads(mut g: Ground, c: Pos) -> Read needs { Body } {
     let i = sheet(c)
     if g.atlas.held[i].is_some() { return .Yes }
     if g.atlas.again[i] > g.tick { return .No }
-    if g.atlas.reads == 0 { return .Later }
+    if g.atlas.reads == 0 || Body.now_ns() > g.until { return .Later }
     if !Body.is_loaded(g.dim, c.x >> 4, c.z >> 4) { g.atlas.again[i] = g.tick + 20; return .No }
     g.atlas.reads -= 1
-    g.fetch(corner(c))
-    .Yes
+    if g.fetch(corner(c)) { .Yes } else { .Later }
 }

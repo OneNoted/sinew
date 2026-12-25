@@ -1,19 +1,92 @@
 namespace sinew
 
+/// What the bot is doing, as the sign and the route show it.
+@derive(Copy, Eq)
+priv enum Mood { Waits, Walks, Works, Paused, Asks, Done, Trouble }
+
+/// The text on the sign. It stays for a moment before it changes, so it can be read.
+priv struct Sign {
+    mood: Mood = .Waits
+    next: Mood = .Waits
+    /// Ticks the next mood has lasted, and the tick of the last change of the text.
+    for_ticks: u32 = 0
+    since: u64 = 0
+    reason: str = ""
+    /// The item in front of the text.
+    icon: str = ""
+    /// The block the hand works on.
+    block: Option<Pos> = .None
+    wide: f32 = 0.0
+    /// Red, green and blue from 0 to 255.
+    tint: [f32; 3] = [200.0; 3]
+    /// The time of the last frame in nanoseconds.
+    last: u64 = 0
+    /// Ticks since the end of the job.
+    age: u32 = 0
+}
+
+/// The frame of a tooltip in the game.
+const TOOLTIP: u32 = 23
+/// Ticks a reason stays on the sign.
+const READABLE: u64 = 8
+/// Ticks the sign stays after the end, longer when something went wrong.
+const DONE_STAYS: u32 = 120
+const TROUBLE_STAYS: u32 = 400
+/// How high the route floats over the ground, so that grass does not hide it.
+const FLOAT: f64 = 0.35
+
+priv fn Mood.color(m: Mood) -> u32 {
+    match m {
+        .Waits => 0xC8C8C8,
+        .Walks => 0x6FD3FF,
+        .Works => 0x8BE36B,
+        .Paused => 0xFFD75E,
+        .Asks => 0xFFD75E,
+        .Done => 0x8BE36B,
+        .Trouble => 0xFF6B5E,
+    }
+}
+
+/// Writes down what this tick looked like. The sign and the route are drawn from it until the next one.
+priv fn pose(mut bot: Bot) needs { Body } {
+    let hand = 1u32 << marrow.ACTION_ATTACK | 1u32 << marrow.ACTION_USE
+    let mood: Mood = if (bot.tick.hold | bot.tick.click) & hand != 0 || bot.tick.now.screen_open {
+        .Works
+    } else if bot.tick.hold & 0b1111 != 0 {
+        .Walks
+    } else if bot.tick.look.is_some() { .Works } else { .Waits }
+    if mood == bot.kit.sign.next { bot.kit.sign.for_ticks += 1 } else { bot.kit.sign.next = mood; bot.kit.sign.for_ticks = 0 }
+    let turns = mood != bot.kit.sign.mood && (bot.kit.sign.for_ticks >= 3 || bot.run.ticks < 3)
+    if turns { bot.kit.sign.mood = mood }
+    if turns || bot.run.ticks >= bot.kit.sign.since + READABLE {
+        if bot.kit.sign.reason != bot.status { bot.kit.sign.reason = bot.status.replace("reach of ", "").replace("column ", ""); bot.kit.sign.since = bot.run.ticks }
+    }
+    let block: Option<Pos> = if held(bot.tick.hold, marrow.ACTION_ATTACK) { bot.tick.now.target } else if bot.kit.legs.route.is_empty() { .None } else { bot.aims_for() }
+    if block is .Some(at) && block != bot.kit.sign.block { bot.kit.sign.icon = block_name(bot, at) }
+    if block.is_none() && turns { bot.kit.sign.icon = if mood is .Walks { "leather_boots" } else { bot.kit.sign.icon.clone() } }
+    let gone = bot.kit.sign.block is .Some(at) && bot.kit.ground.room(at) is .Open
+    if block.is_some() || gone || mood != .Waits { bot.kit.sign.block = block }
+}
+
+/// The block that the walk leads to, when there is work to do on it.
+priv fn Bot.aims_for(b: Bot) -> Option<Pos> {
+    if b.kit.legs.goal is .Some(.Reach { to }) { return .Some(to) }
+    if b.kit.hands.stand is .Some(s) && b.kit.legs.goal == .Some(.On { to: s.at }) { .Some(s.to) } else { .None }
+}
+
+/// The name of the step in the words of the script, such as "collect 16 oak_log".
+priv fn Bot.task(b: Bot) -> str {
+    if b.lane > 0 && b.lane < b.lanes.len() { return b.lanes[b.lane].name.clone() }
+    for group in b.groups { if group != "forever" { return group.clone() } }
+    if b.lanes.is_empty() { "" } else { b.lanes[0].step.clone() }
+}
+
 /// Turns the view a bit further and draws the sign: name, step and the key that stops it. Call it from `on_hud_2d`.
 pub fn frame() needs { marrow.Core, marrow.InputWrite, marrow.Ui } {
     let .Ready { lease } = marrow.state_try_claim<Bot>() else { return }
     defer marrow.state_release(move lease)
     lease.value.turn_a_bit()
-    let (top, low) = lease.value.sign()
-    if top == "" { return }
-    let w = std.num.max(marrow.Ui.measure_text(top, 0, 1.0, 0), marrow.Ui.measure_text(low, 0, 1.0, 0)) + 12.0
-    marrow.Ui.surface(marrow.rect(6.0, 6.0, w, 28.0), marrow.SurfaceStyle {
-        mode: marrow.SURF_SOLID_RECT, rgba0: 0x100A12D8, rgba1: 0x100A12D8, radius_px: 0, border_half_px: 2,
-        uv: (0, 0, 0, 0), aux: (0, 0, 0, 0), flags: marrow.SURF_FLAG_BORDER,
-    })
-    marrow.Ui.glyph_run("sinew.top", top, 12.0, 11.0, 0, 1.0, 0xFAFAFAFF, marrow.GLYPH_FLAG_SHADOW)
-    marrow.Ui.glyph_run("sinew.low", low, 12.0, 22.0, 0, 1.0, 0xB8B0BCFF, marrow.GLYPH_FLAG_SHADOW)
+    lease.value.draw_sign(marrow.Core.monotonic_ns())
 }
 
 priv fn Bot.turn_a_bit(mut bot: Bot) needs { marrow.InputWrite } {
@@ -25,31 +98,142 @@ priv fn Bot.turn_a_bit(mut bot: Bot) needs { marrow.InputWrite } {
     bot.kit.turn = Turn { yaw: t.yaw * (1.0 - share), pitch: t.pitch * (1.0 - share), frames: t.frames - 1 }
 }
 
-priv fn Bot.sign(b: Bot) -> (str, str) {
-    if b.run.name == "" { return ("", "") }
-    let key = std.text.from_utf8_lossy([b.run.key.to_u8()])
+/// Lets the colour drift to that of the mood and answers it, `0xRRGGBB`.
+priv fn Sign.drift(mut s: Sign, mood: Mood, now: u64) -> u32 {
+    let color = mood.color()
+    let step = if s.last == 0 { 1.0 } else { std.num.min(std.u64.saturating_sub(now, s.last).to_f32() / 120_000_000.0, 1.0) }
+    s.last = now
+    for i in 0..3u64 { s.tint[i] += ((color >> (16 - 8 * i.to_u32()) & 255).to_f32() - s.tint[i]) * step }
+    s.color()
+}
+
+priv fn Sign.color(s: Sign) -> u32 { std.f32.round(s.tint[0]).to_u32() << 16 | std.f32.round(s.tint[1]).to_u32() << 8 | std.f32.round(s.tint[2]).to_u32() }
+
+priv fn Bot.mood(b: Bot) -> Mood {
     match b.run.mode {
-        .Off => ("${b.run.name}: ${b.run.note}", ""),
-        .Paused => ("${b.run.name}: ${b.run.note}", "$key goes on, Shift $key stops"),
-        .Running => ("${b.run.name}: ${b.status}", "$key pauses, Shift $key stops"),
+        .Off => if b.run.failed { .Trouble } else { .Done },
+        .Asking => .Asks,
+        .Paused => .Paused,
+        .Running => b.kit.sign.mood,
     }
+}
+
+/// How much of the sign is still there: it fades within a second some time after the end of the job.
+priv fn Bot.presence(b: Bot) -> f32 {
+    if b.run.mode != .Off { return 1.0 }
+    let over = std.u32.saturating_sub(b.kit.sign.age, if b.run.failed { TROUBLE_STAYS } else { DONE_STAYS })
+    std.num.max(1.0 - over.to_f32() / 20.0, 0.0)
+}
+
+priv fn Bot.draw_sign(mut bot: Bot, now: u64) needs { marrow.Ui } {
+    if bot.run.name == "" { return }
+    let there = bot.presence()
+    if there == 0.0 { return }
+    let mood = bot.mood()
+    let color = bot.kit.sign.drift(mood, now)
+    let key = std.text.from_utf8_lossy([bot.run.key.to_u8()])
+    let (step, reason, keys, icon): (str, str, str, str) = match bot.run.mode {
+        .Off => ("", bot.run.note.clone(), "", if bot.run.failed { "barrier" } else { "emerald" }),
+        .Asking => ("on ${bot.run.note}?", "Many servers forbid this. Ask first.", "$key again starts it here", "oak_sign"),
+        .Paused => (bot.task(), bot.run.note.clone(), "$key goes on, Shift and $key ends it", "clock"),
+        .Running => (bot.task(), bot.kit.sign.reason.clone(), "$key pauses, Shift and $key ends it", bot.kit.sign.icon.clone()),
+    }
+    let first = marrow.Ui.measure_text(bot.run.name, 0, 1.0, 0)
+    let gap: f32 = if step == "" { 0.0 } else { 6.0 }
+    let lines = in_lines(reason, std.num.max(marrow.Ui.viewport().0 * 0.6 - 60.0, 120.0))
+    let wide = std.num.max(first + gap + marrow.Ui.measure_text(step, 0, 1.0, 0), marrow.Ui.measure_text(keys, 0, 1.0, 0))
+    for line in lines { wide = std.num.max(wide, marrow.Ui.measure_text(line, 0, 1.0, 0)) }
+    let before = bot.kit.sign.wide
+    bot.kit.sign.wide = if wide >= before { wide } else { std.num.max(before - 1.5, wide) }
+    let (x, y, w, h): (f32, f32, f32, f32) = (8.0, 8.0, std.f32.floor(bot.kit.sign.wide) + 35.0, lines.len().to_f32() * 10.0 + (if keys == "" { 18.0 } else { 28.0 }))
+    let alpha = (there * 255.0).to_u32()
+    marrow.Ui.nine_slice(TOOLTIP, marrow.rect(x, y, w, h), 1.0, false, 0xFFFFFF00 | alpha)
+    marrow.Ui.surface(marrow.rect(x + 3.0, y + 4.0, 2.0, h - 8.0), marrow.SurfaceStyle {
+        mode: marrow.SURF_SOLID_RECT, rgba0: color << 8 | alpha, rgba1: color << 8 | alpha, radius_px: 0, border_half_px: 0,
+        uv: (0, 0, 0, 0), aux: (0, 0, 0, 0), flags: 0,
+    })
+    if icon != "" && there == 1.0 { marrow.Ui.item("sinew.icon", marrow.ItemView { id: "minecraft:$icon", count: 1, ..marrow.item_view_empty() }, marrow.rect(x + 8.0, y + h / 2.0 - 8.0, 16.0, 16.0)) }
+    marrow.Ui.glyph_run("sinew.name", bot.run.name, x + 29.0, y + 5.0, 0, 1.0, 0xFFFFFF00 | alpha, marrow.GLYPH_FLAG_SHADOW)
+    if step != "" { marrow.Ui.glyph_run("sinew.step", step, x + 29.0 + first + gap, y + 5.0, 0, 1.0, 0xA8A8A800 | alpha, marrow.GLYPH_FLAG_SHADOW) }
+    for i in 0..lines.len() { marrow.Ui.glyph_run("sinew.reason$i", lines[i], x + 29.0, y + 15.0 + i.to_f32() * 10.0, 0, 1.0, color << 8 | alpha, marrow.GLYPH_FLAG_SHADOW) }
+    if keys != "" { marrow.Ui.glyph_run("sinew.keys", keys, x + 29.0, y + h - 13.0, 0, 1.0, 0x80808000 | alpha, marrow.GLYPH_FLAG_SHADOW) }
+}
+
+/// Breaks a long sentence between two words, so the sign fits a small window.
+priv fn in_lines(text: str, most: f32) -> Vec<str> needs { marrow.Ui } {
+    let lines: Vec<str> = []
+    let line: str = ""
+    for word in text.split(" ") {
+        let longer = if line == "" { word.clone() } else { "$line $word" }
+        if line != "" && marrow.Ui.measure_text(longer, 0, 1.0, 0) > most { lines.push(line.clone()); line = word.clone() } else { line = longer }
+    }
+    lines.push(line)
+    lines
 }
 
 /// Draws the route and the next block in the world. Call it from `on_world_render_instanced`.
 pub fn draw_plan() needs { marrow.Core, marrow.Gpu } {
     let .Ready { lease } = marrow.state_try_claim<Bot>() else { return }
     defer marrow.state_release(move lease)
+    if lease.value.run.mode is .Off | .Asking { return }
     let eye = marrow.Gpu.camera_pose()
-    let lines: Vec<marrow.BeamSegment> = []
-    for i in 1..lease.value.kit.legs.route.len() { lines.push(segment(eye, lease.value.kit.legs.route[i - 1], lease.value.kit.legs.route[i])) }
-    if lines.len() > 0 { marrow.Gpu.line_draw(lines, false) }
+    let pen = Pen { eye: marrow.Vec3d { x: eye.x, y: eye.y, z: eye.z }, color: lease.value.kit.sign.color() }
+    pen.route(lease.value.way(pen.eye))
+    if lease.value.kit.sign.block is .Some(at) { pen.frame(at) }
+    if pen.lines.len() > 0 { marrow.Gpu.line_draw(pen.lines, false) }
 }
 
-priv fn segment(eye: marrow.CameraPose, a: Pos, b: Pos) -> marrow.BeamSegment {
-    let (p, q) = (a.middle(), b.middle())
-    marrow.BeamSegment {
-        rel_start: [(p.x - eye.x).to_f32(), (p.y - eye.y).to_f32(), (p.z - eye.z).to_f32()], width: 0.05,
-        rel_end: [(q.x - eye.x).to_f32(), (q.y - eye.y).to_f32(), (q.z - eye.z).to_f32()], glow_or_dash: 0.0,
-        rgba_start: 0xFF66CCFF, rgba_end: 0xFF66CCFF, uv_flags: [0, 0, 0, 0],
+/// The rest of the route on the ground, from the feet on, with round corners.
+priv fn Bot.way(b: Bot, eye: marrow.Vec3d) -> Vec<marrow.Vec3d> {
+    let route = b.kit.legs.route.view_of()
+    if route.len() == 0 { return [] }
+    let line: Vec<marrow.Vec3d> = [marrow.Vec3d { x: eye.x, y: b.tick.now.feet.y + FLOAT, z: eye.z }]
+    for i in std.num.min(b.kit.legs.next, route.len())..std.num.min(b.kit.legs.next + 80, route.len()) { line.push(marrow.Vec3d { y: route[i].y.to_f64() + FLOAT, ..route[i].middle() }) }
+    for _ in 0..2 {
+        let round: Vec<marrow.Vec3d> = [line[0]]
+        for i in 1..line.len() { round.push(between(line[i - 1], line[i], 0.25)); round.push(between(line[i - 1], line[i], 0.75)) }
+        round.push(line[line.len() - 1])
+        line = round
+    }
+    line
+}
+
+priv fn between(a: marrow.Vec3d, b: marrow.Vec3d, t: f64) -> marrow.Vec3d { marrow.Vec3d { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t } }
+
+/// Collects the lines of one frame.
+priv struct Pen { eye: marrow.Vec3d, color: u32, lines: Vec<marrow.BeamSegment> = [] }
+
+priv fn Pen.line(mut p: Pen, a: marrow.Vec3d, b: marrow.Vec3d, width: f32, from: f32, to: f32) {
+    let e = p.eye
+    p.lines.push(marrow.BeamSegment {
+        rel_start: [(a.x - e.x).to_f32(), (a.y - e.y).to_f32(), (a.z - e.z).to_f32()], width
+        rel_end: [(b.x - e.x).to_f32(), (b.y - e.y).to_f32(), (b.z - e.z).to_f32()], glow_or_dash: 0.0
+        rgba_start: marrow.pack_rgba_le(p.color << 8 | (from * 255.0).to_u32()), rgba_end: marrow.pack_rgba_le(p.color << 8 | (to * 255.0).to_u32()), uv_flags: [0, 0, 0, 0],
+    })
+}
+
+/// Clear in front of the feet, weaker in the distance, and nothing right under the eye.
+priv fn Pen.weight(p: Pen, at: marrow.Vec3d) -> f32 {
+    let far = flat(at, p.eye)
+    (std.num.clamp((far - 1.5) / 2.5, 0.0, 1.0) * std.num.clamp(1.1 - far / 60.0, 0.3, 0.85)).to_f32()
+}
+
+priv fn Pen.route(mut p: Pen, line: [marrow.Vec3d]) {
+    if line.len() < 2 { return }
+    for i in 1..line.len() { p.line(line[i - 1], line[i], 0.06, p.weight(line[i - 1]), p.weight(line[i])) }
+    let end = line[line.len() - 1]
+    let near: [marrow.Vec3d; 4] = [end; 4]
+    for i in 0..4u64 { near[i] = marrow.Vec3d { x: end.x + (if i == 0 || i == 3 { -0.35 } else { 0.35 }), y: end.y, z: end.z + (if i < 2 { -0.35 } else { 0.35 }) } }
+    for i in 0..4u64 { p.line(near[i], near[(i + 1) % 4], 0.07, p.weight(end), p.weight(end)) }
+}
+
+/// The edges of a block.
+priv fn Pen.frame(mut p: Pen, at: Pos) {
+    let low = marrow.Vec3d { x: at.x.to_f64() - 0.004, y: at.y.to_f64() - 0.004, z: at.z.to_f64() - 0.004 }
+    for i in 0..4u64 {
+        let (u, v): (f64, f64) = ((i % 2).to_f64() * 1.008, (i / 2).to_f64() * 1.008)
+        p.line(marrow.Vec3d { x: low.x, y: low.y + u, z: low.z + v }, marrow.Vec3d { x: low.x + 1.008, y: low.y + u, z: low.z + v }, 0.025, 0.9, 0.9)
+        p.line(marrow.Vec3d { x: low.x + u, y: low.y, z: low.z + v }, marrow.Vec3d { x: low.x + u, y: low.y + 1.008, z: low.z + v }, 0.025, 0.9, 0.9)
+        p.line(marrow.Vec3d { x: low.x + u, y: low.y + v, z: low.z }, marrow.Vec3d { x: low.x + u, y: low.y + v, z: low.z + 1.008 }, 0.025, 0.9, 0.9)
     }
 }
