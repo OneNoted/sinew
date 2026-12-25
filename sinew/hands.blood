@@ -239,6 +239,7 @@ fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
             rests = rests || !(stuff_at(mut bot, c) is .Free)
             if far > 30 && stuff_at(mut bot, c) is .Leaves { bot.kit.hands.under = .Some(c); bot.kit.hands.stand = .None; bot.kit.hands.path = .None; return .More { why: "an item lies on leaves" } }
         }
+        if bot.kit.hands.path is .Some(c) && !bot.kit.ground.comes_back(c, stands(bot)) { return bot.lose(d, "there is no way back from it") }
         if bot.kit.hands.path is .None && !rests && bot.kit.hands.spent < 40 { return .More { why: "waiting for the item to fall" } }
         if bot.kit.hands.path is .None {
             let c = pos_of(d.pos)

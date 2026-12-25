@@ -141,8 +141,30 @@ fn Ground.walks(g: Ground, from: Pos, most: u64) -> Vec<(Pos, u32)> {
     out
 }
 
-/// The place from which the hand gets at the most of some blocks for the least walking and cutting.
+/// Cells that are looked at for a way back. An area as large as this has one.
+const LARGE: u64 = 1200
+
+/// True when the body gets back from a place. Nobody jumps into a pit for a log and stays there.
+fn Ground.comes_back(g: Ground, from: Pos, back: Pos) -> bool {
+    if from.y >= back.y - 1 { return true }
+    let around = g.walks(from, LARGE)
+    if around.len() >= LARGE { return true }
+    for (c, _) in around { if c == back { return true } }
+    false
+}
+
+/// The place from which the hand gets at the most of some blocks for the least walking and cutting, and from which he gets back.
 fn best_stand(mut bot: Bot, blocks: [Pos], wood: bool, avoid: Vec<Pos>) -> Option<Stand> needs { Body } {
+    let (here, pits) = (stands(bot), avoid.clone())
+    for _ in 0..3 {
+        let .Some(s) = nearest_stand(mut bot, blocks, wood, pits) else { return .None }
+        if bot.kit.ground.comes_back(s.at, here) { return .Some(s) }
+        pits.push(s.at)
+    }
+    .None
+}
+
+priv fn nearest_stand(mut bot: Bot, blocks: [Pos], wood: bool, avoid: Vec<Pos>) -> Option<Stand> needs { Body } {
     let (best, least): (Option<Stand>, u32) = (.None, std.u32.MAX)
     let here = stands(bot)
     for (c, ticks) in bot.kit.ground.walks(here, 600) {

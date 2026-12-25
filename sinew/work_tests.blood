@@ -148,6 +148,22 @@ test "he finds the way out of the leaves also when it leads away from the goal" 
     provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 900) { bot => try bot.goto(near(at(14, 64, 8))) } == "test: done" }
 }
 
+test "he does not jump into a pit for an item or a tree" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-12, 58, -12), at(12, 63, 20))
+    stage.build("air", at(3, 61, 3), at(9, 63, 9))
+    stage.lay("oak_log", at(4, 61, 4))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        plant(mut stage, at(8, 61, 8), 4)
+        plant(mut stage, at(-6, 64, 8), 5)
+        assert plays(mut stage, 300) { bot => try bot.pick_up(at(3, 63, 3)) } == "test: done"
+        assert stage.body.pos.y == 64.0
+        assert plays(mut stage, 1500) { bot => try bot.collect("oak_log", 5) } == "test: done"
+        assert plays(mut stage, 300) { bot => try bot.goto(at(0, 64, 0)) } == "test: done"
+    }
+}
+
 test "an item in a bush is picked up" {
     let stage = Stage.flat()
     defer stage.close()
