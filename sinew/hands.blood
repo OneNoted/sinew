@@ -345,6 +345,9 @@ priv fn no_tool(name: str) -> str {
     if first == 0 { "$name gives nothing without a $kind, and there is none in the bag" } else { "$name gives nothing without a ${TIERS[first]}_$kind or a better one" }
 }
 
+/// True when the body swims. Digging takes five times as long then, so a place on the ground is worth a walk.
+fn afloat(bot: Bot) -> bool { bot.tick.now.in_water && !bot.tick.now.on_ground }
+
 /// Breaks what the crosshair has to meet: first what is soft in front, then the block of `hands.aim`. Answers why when it cannot.
 fn strike(mut bot: Bot) -> Option<(Kind, str)> needs { Body } {
     let .Some(aim) = bot.kit.hands.aim else { return .None }
@@ -370,7 +373,7 @@ fn strike(mut bot: Bot) -> Option<(Kind, str)> needs { Body } {
     bot.kit.hands.busy += 1
     bot.tick.press(marrow.ACTION_ATTACK)
     let slow: u32 = if bot.tick.now.on_ground && !bot.tick.now.in_water { 1 } else { 5 }
-    if bot.kit.hands.busy > tool.1.to_u32() * slow * 2 + 30 { return .Some((.Refused, "digging does nothing, click into the game window")) }
+    if bot.kit.hands.busy > tool.1.to_u32() * slow * 2 + 30 { return .Some(if afloat(bot) { (.Blocked, "I get nothing done at ${work.text()} while I swim") } else { (.Refused, "digging does nothing, click into the game window") }) }
     .None
 }
 
@@ -427,7 +430,8 @@ fn come_close(mut bot: Bot, to: Pos) -> Option<Step<bool>> needs { Body } {
     if not_yet(mut bot) is .Some(why) { return .Some(.More { why }) }
     let here = stands(bot)
     let there = bot.kit.hands.stand is .Some(s) && s.at == here
-    if aim_at(mut bot, eye_of(bot.tick.now.feet), to, 4) is .Some(a) && (a.soft == 0 || there) { bot.kit.hands.aim = .Some(a); return .None }
+    let rests = there || !afloat(bot) || bot.kit.hands.wrong > 0
+    if rests && aim_at(mut bot, eye_of(bot.tick.now.feet), to, 4) is .Some(a) && (a.soft == 0 || there) { bot.kit.hands.aim = .Some(a); return .None }
     if bot.kit.hands.stand is .None && bot.run.ticks >= bot.kit.hands.again && apart(bot.tick.now.feet, to.middle()) < 16.0 {
         bot.kit.hands.again = bot.run.ticks + 20
         let avoid = bot.kit.hands.avoid.clone()

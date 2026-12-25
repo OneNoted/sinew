@@ -205,7 +205,7 @@ priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str) -> Step<u32> needs {
     }
     let here = stands(bot)
     let there = bot.kit.hands.stand is .Some(s) && s.at == here
-    if best_aim(mut bot, todo, if there { 4u32 } else { 0 }) is .Some(a) {
+    if (there || !afloat(bot)) && best_aim(mut bot, todo, if there { 4u32 } else { 0 }) is .Some(a) {
         bot.kit.hands.aim = .Some(a)
         let .Some(no) = strike(mut bot) else { return .More { why: "cutting ${todo.len()} logs" } }
         if no.0 is .Refused | .Missing { return .Failed { kind: no.0, why: no.1.clone() } }

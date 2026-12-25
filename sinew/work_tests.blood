@@ -70,6 +70,25 @@ test "a tree with branches and another one that touches it" {
     }
 }
 
+test "he leaves the water before he cuts a tree at the shore" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-8, 58, -8), at(8, 63, 12))
+    stage.build("water", at(-6, 60, -6), at(6, 63, 3))
+    stage.body.pos = marrow.Vec3d { x: 0.5, y: 62.2, z: 2.6 }
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        plant(mut stage, at(0, 64, 5), 6)
+        stage.tap('T')
+        let wet: u32 = 0
+        for _ in 0..1500 {
+            stage.run(1) { => play("test", key: 'T') { bot => try bot.collect("oak_log", 3) } }
+            if held(marrow.sim_mod_held_actions(stage.sim), marrow.ACTION_ATTACK) && !stage.body.grounded && stage.body.pos.y < 63.5 { wet += 1 }
+        }
+        assert wet < 5
+        assert stage.carries("oak_log") == 6
+    }
+}
+
 test "a tall tree is cut from a column of own blocks that is taken back" {
     let stage = Stage.flat()
     defer stage.close()

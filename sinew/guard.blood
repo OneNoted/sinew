@@ -20,10 +20,10 @@ priv fn foresee(mut bot: Bot, keys: u32, yaw: f64, on: u32) -> (f64, bool) needs
 /// Air that is left when a body under water has to go up, whatever it is doing.
 const SHORT: i32 = 120
 
-/// Nobody drowns, and nobody sinks while he thinks: without a key for the legs or the hands the body floats up.
+/// Nobody drowns, and nobody sinks while he thinks or works: without a key for the legs a body that swims floats up.
 priv fn breathe(mut bot: Bot) {
     if !bot.tick.now.in_water || bot.tick.now.screen_open { return }
-    let hands = 1u32 << marrow.ACTION_ATTACK | 1u32 << marrow.ACTION_USE
+    let hands: u32 = if bot.tick.now.on_ground { 1u32 << marrow.ACTION_ATTACK | 1u32 << marrow.ACTION_USE } else { 0 }
     if bot.tick.now.air < SHORT || bot.tick.hold & (MOVES | hands) == 0 { bot.tick.hold = bot.tick.hold & ~(1u32 << marrow.ACTION_SNEAK) | 1u32 << marrow.ACTION_JUMP }
 }
 
