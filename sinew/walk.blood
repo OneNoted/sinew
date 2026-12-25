@@ -455,10 +455,11 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     .More { why: "walking to ${goal.text()}, ${last - next} left" }
 }
 
-/// True when the way ends a step or two away on level ground and not in front of the eyes. Then the body steps aside and the view stays where it is.
+/// True when the way ends a step or two away on level ground all along and not in front of the eyes. Then the body steps aside and the view stays where it is.
 priv fn is_beside(bot: Bot, last: u64) -> bool {
     let (now, end) = (bot.tick.now, bot.kit.legs.route[last])
     if bot.kit.legs.partial || !now.on_ground || now.in_water || std.f64.abs(end.y.to_f64() - now.feet.y) > 0.6 || flat(now.feet, end.middle()) >= CLOSE { return false }
+    for i in bot.kit.legs.next..last { if bot.kit.legs.route[i].y != end.y { return false } }
     std.f32.abs(turn_to(bot, end.middle()).0) > 40.0 && straight(bot.kit.ground, now.feet, end, false, false)
 }
 

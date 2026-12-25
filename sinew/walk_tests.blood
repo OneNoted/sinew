@@ -88,6 +88,19 @@ test "he floats up while he waits under water" {
     assert stage.body.eye() > 63.0
 }
 
+test "a step to the side over a block is a jump" {
+    for (x, z) in [(0.5f64, 0.5f64), (0.3, 0.7), (0.3, 0.3)] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build("stone", at(-1, 64, -4), at(-1, 64, 4))
+        stage.body.pos = marrow.Vec3d { x, y: 64.0, z }
+        let trip = travel(mut stage, .On { to: at(-2, 64, 0) })
+        assert trip.said == "test: done"
+        assert trip.still < 6
+        assert trip.ticks < 40
+    }
+}
+
 test "he gets through a gap when he stands beside it at the wall" {
     for x in [0.02f64, 0.06, 0.1, 0.16, -0.2] {
         let stage = Stage.flat()
