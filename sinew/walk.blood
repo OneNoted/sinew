@@ -311,11 +311,13 @@ priv fn headed(keys: u32, mut aside: i32, yaw: f64, from: marrow.Vec3d, to: marr
 @derive(Copy)
 priv struct Trial { left: f64 = 1.0e9, off: f64 = 0.0, fall: f64 = 0.0, hurt: bool = false, sinks: bool = false, bumps: bool = false, end: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 } }
 
-/// The place to look at after `to`: the next one when the body is there already. It does not turn to a climb before it has a foothold.
-priv fn Legs.onward(l: Legs, to: u64, b: Moving) -> u64 {
-    let i = to
-    while i + 1 < l.route.len() && flat(b.pos, l.route[i].middle()) < 0.9 {
+/// The place to head for after `to`: the next one when the body is there already. It does not turn to a climb before it has a foothold,
+/// and over a hole it does not turn to a place that is only open from below. When a wall holds it back it goes to the very middle first.
+priv fn Legs.onward(l: Legs, g: Ground, to: u64, b: Moving) -> u64 {
+    let (i, close): (u64, f64) = (to, if b.bumped { 0.25 } else { 0.9 })
+    while i + 1 < l.route.len() && flat(b.pos, l.route[i].middle()) < close {
         if l.route[i + 1].y.to_f64() > b.pos.y + 0.1 && !(b.grounded && std.f64.abs(b.pos.y - l.route[i].y.to_f64()) < 0.6) { break }
+        if b.pos.y > l.route[i].y.to_f64() + 0.6 && !passes(g, Pos { y: std.f64.floor(b.pos.y + 0.01).to_i32(), ..l.route[i + 1] }) { break }
         i += 1
     }
     i
@@ -341,7 +343,7 @@ priv fn try_out(mut bot: Bot, keys: u32, first: u32 = 0, lets_go: bool = false) 
     let (out, to, aside) = (Trial {}, bot.kit.legs.aim, bot.kit.gaze.aside)
     for i in 0..FORESIGHT + 14 {
         if i >= FORESIGHT && (b.grounded || bot.kit.ground.room(pos_of(b.pos)) is .Water) { break }
-        to = bot.kit.legs.onward(to, b)
+        to = bot.kit.legs.onward(bot.kit.ground, to, b)
         let spot = bot.kit.legs.route[to].middle()
         turn = bot.kit.legs.steer(yaw, turn, aside, b.pos, to, bot.tick.now.in_water)
         yaw += turn
@@ -431,7 +433,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
         bot.kit.legs.careful = until
         return .More { why: "tries another way" }
     }
-    let near = bot.kit.legs.onward(bot.kit.legs.aim, bot.kit.body)
+    let near = bot.kit.legs.onward(bot.kit.ground, bot.kit.legs.aim, bot.kit.body)
     let spot = bot.kit.legs.route[near].middle()
     if is_beside(bot, last) {
         let end = bot.kit.legs.route[last].middle()
