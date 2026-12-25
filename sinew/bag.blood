@@ -83,7 +83,7 @@ priv fn Bot.at_boxes(mut bot: Bot, name: str, only: Option<Pos>, work: (mut Bot,
 
 /// The chests and barrels around, nearest first. A double chest counts once.
 priv fn Bot.boxes(mut bot: Bot) -> Vec<Pos> needs { Body } fails { Stop } {
-    let around = Search { count: 256 }
+    let around = Search { radius: 48, height: 32, count: 256 }
     bot.drive<Vec<Pos>>("find a chest", 200) { bot =>
         let .Some(found) = search(mut bot, ["*chest", "barrel"], around, around.count) else { return .More { why: "looking around for a chest" } }
         let all: Vec<Pos> = []

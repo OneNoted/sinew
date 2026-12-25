@@ -195,7 +195,7 @@ fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
     let .Some(d) = drop_near(bot, at, want) else {
         bot.tick.phase += 1
         let left = bot.kit.hands.lost.len().to_u32()
-        return if bot.tick.phase > 6 { .Done { value: left } } else { .More { why: "waiting for the item" } }
+        return if bot.tick.phase > (if bot.kit.hands.item == 0 { 6 } else { 2 }) { .Done { value: left } } else { .More { why: "waiting for the item" } }
     }
     bot.tick.phase = 0
     if bot.kit.hands.item != d.id { bot.kit.hands.item = d.id; bot.kit.hands.spent = 0; bot.kit.hands.path = .None; bot.kit.hands.under = .None }

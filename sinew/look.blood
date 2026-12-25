@@ -78,7 +78,7 @@ struct Scan {
 }
 
 /// Sections looked through in one tick.
-const PIECES: u32 = 10
+const PIECES: u32 = 20
 
 /// One tick of a search for blocks with one of these names. It begins with the step it belongs to. Answers when it is over.
 /// What is more than `beyond` blocks farther than the first hit is not waited for.

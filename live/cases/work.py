@@ -122,7 +122,7 @@ def failures(g):
     """Every way to fail ends with a true sentence."""
     c = Chores(g)
     c.expect("bedrock", c.ask("white", "setblock 3 151 2 bedrock"), "gave up, bedrock at 3 151 2 cannot be broken")
-    c.expect("no chest", c.ask("magenta", "give Dev dirt 10"), "gave up, no chest within 32 blocks")
+    c.expect("no chest", c.ask("magenta", "give Dev dirt 10"), "gave up, no chest within 48 blocks")
     c.expect("full chest", c.ask("magenta", "give Dev dirt 10", "setblock 3 151 0 chest", *full("3 151 0")), "gave up, no room for 7 dirt in the chests around")
     c.expect("covered chest", c.ask("magenta", "give Dev dirt 10", "setblock 3 151 0 chest", "setblock 3 152 0 stone"), "gave up, chest at 3 151 0 does not open, stone is on top")
     c.expect("full bag", c.ask("light_blue", "setblock 0 151 5 oak_log", *[f"item replace entity Dev {'hotbar' if i < 9 else 'inventory'}.{i % 9 if i < 9 else i - 9} with dirt 64" for i in range(36)]), "gave up, the bag is full, I have 0 of 4 oak_log")

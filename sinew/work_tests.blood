@@ -240,7 +240,7 @@ test "store without a chest and with a covered one" {
     defer stage.close()
     provide { marrow.SimHost(stage.sim), Body.Live } {
         stage.give(0, "dirt", 7)
-        assert plays(mut stage, 200) { bot => try bot.store("dirt") } == "test: gave up, no chest within 32 blocks"
+        assert plays(mut stage, 200) { bot => try bot.store("dirt") } == "test: gave up, no chest within 48 blocks"
         stage.put("chest", at(3, 64, 0))
         stage.put("stone", at(3, 65, 0))
         assert plays(mut stage, 400) { bot => try bot.store("dirt") } == "test: gave up, chest at 3 64 0 does not open, stone is on top"
