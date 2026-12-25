@@ -47,6 +47,8 @@ struct Legs {
     knocks: u32 = 0
     /// The last place of the route the body can walk to: its end, or the brink of the next gap.
     end: u64 = 1
+    /// It goes to the middle of the block first, because the leap does not work from where it stood.
+    centers: bool = false
     /// Where the last leap landed.
     over: u64 = 0
     /// Works out the next leap, also while the body is still in the air of the one before.

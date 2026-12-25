@@ -178,15 +178,19 @@ priv fn leaps(mut bot: Bot) -> bool needs { Body } {
     if from == bot.kit.legs.route.len() - 1 || !now.on_ground || now.in_water { return false }
     let (brink, to) = (bot.kit.legs.route[from], bot.kit.legs.route[from + 1])
     if flat(now.feet, brink.middle()) > NEAR || std.f64.abs(now.feet.y - brink.y.to_f64()) > 0.7 { return false }
+    let off = flat(now.feet, brink.middle())
+    if bot.kit.legs.centers && off > 0.1 { nudge(mut bot, brink.middle()); return true }
+    bot.kit.legs.centers = false
     let rests = std.f64.hypot(now.vel.x, now.vel.z) < 0.003
     if bot.kit.legs.leaper.to != to || apart(bot.kit.legs.leaper.from.pos, now.feet) > 0.001 { bot.kit.legs.leaper.begin(bot.kit.body, now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), to) }
     if !seeks_leap(mut bot, rests) { return rests }
     if !bot.kit.legs.leaper.best.is_empty() { bot.kit.legs.takes(from + 1); return plays_on(mut bot) }
     if !rests { bot.kit.legs.leaper.to.y = -999; return false }
+    bot.kit.legs.leaper.to.y = -999
+    if off > 0.15 { bot.kit.legs.centers = true; return true }
     bot.note("no leap from ${brink.text()} to ${to.text()}")
     blames(mut bot, brink)
     blames(mut bot, to)
-    bot.kit.legs.leaper.to.y = -999
     bot.kit.legs.route.clear()
     false
 }
