@@ -29,7 +29,7 @@ pub fn woodcutter(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } 
     let home = bot.here()?
     bot.whenever("low health", { now => now.health < 10.0 }) { bot => bot.goto(sinew.away_from(home, 24))? }?
     bot.forever { bot =>
-        bot.collect("oak_log", 16, radius: 48) catch { sinew.Stop.Trouble { kind: .Missing, why } => { bot.say(why)?; bot.wait(1200)? }, _ => ? }
+        bot.collect("oak_log", 16, radius: 48) catch { sinew.Stop.Trouble { kind: .Missing | .NoPath, why } => { bot.say(why)?; bot.wait(1200)? }, _ => ? }
         bot.goto(sinew.near(home))?
         bot.store("oak_log")?
     }?

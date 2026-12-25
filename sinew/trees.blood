@@ -298,17 +298,23 @@ priv fn give_up_tower(mut bot: Bot) {
     bot.note("could not take back all of my own blocks")
 }
 
-/// The column from which the lowest log can be reached with the fewest own blocks.
+/// The column from which a log can be reached with the fewest own blocks. The lowest log that has one comes first.
 priv fn plan_tower(mut bot: Bot, todo: [Pos]) -> Option<(Pos, i32)> needs { Body } {
-    let low = todo[0]
-    for c in todo { if c.y < low.y { low = c } }
+    let logs = [c for c in todo]
+    logs.sort_by { a, b => if a.y < b.y { .Less } else if a.y > b.y { .Greater } else { .Equal } }
+    let around = bot.kit.ground.walks(stands(bot), 600)
+    for i in 0..std.num.min(logs.len(), 12) { if column_to(mut bot, around, logs[i]) is .Some(plan) { return .Some(plan) } }
+    .None
+}
+
+priv fn column_to(mut bot: Bot, around: Vec<(Pos, u32)>, log: Pos) -> Option<(Pos, i32)> needs { Body } {
     let (best, least): (Option<(Pos, i32)>, u32) = (.None, std.u32.MAX)
-    for (c, ticks) in bot.kit.ground.walks(stands(bot), 600) {
-        if std.i32.abs(c.x - low.x) > 2 || std.i32.abs(c.z - low.z) > 2 || c.y >= low.y || ticks >= least || bot.kit.ground.atlas.foot(c).how is .Wet { continue }
+    for (c, ticks) in around {
+        if std.i32.abs(c.x - log.x) > 2 || std.i32.abs(c.z - log.z) > 2 || c.y >= log.y || ticks >= least || bot.kit.ground.atlas.foot(c).how is .Wet { continue }
         for h in 1..28i32 {
             if !(stuff_at(mut bot, c.up(h + 1)) is .Free | .Plant | .Leaves) { break }
             let eye = eye_of(marrow.Vec3d { y: (c.y + h).to_f64(), ..c.middle() })
-            let .Some(soft) = soft_before(mut bot, eye, low, true) else { continue }
+            let .Some(soft) = soft_before(mut bot, eye, log, true) else { continue }
             let cost = ticks + h.to_u32() * 14 + soft * SOFT_TICKS
             if soft < 4 && cost < least { least = cost; best = .Some((c, h)) }
             break

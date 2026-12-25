@@ -100,6 +100,18 @@ test "a tall tree is cut from a column of own blocks that is taken back" {
     }
 }
 
+test "a branch out of reach does not keep him from the rest of the trunk" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("air", at(1, 63, 6), at(9, 63, 14))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        plant(mut stage, at(0, 64, 5), 12)
+        for b in [at(1, 68, 6), at(2, 69, 7), at(3, 69, 8)] { stage.put("oak_log", b) }
+        let _ = plays(mut stage, 4000) { bot => try bot.collect("oak_log", 1) }
+        for y in 64..76i32 { assert stage.block(at(0, y, 5)) != "oak_log" }
+    }
+}
+
 test "leaves down to the ground are no reason to stand still" {
     let stage = Stage.flat()
     defer stage.close()

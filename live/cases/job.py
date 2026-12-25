@@ -9,7 +9,7 @@ MINUTES = 15
 
 def pauses(g):
     """Every time he did nothing for a second or longer: the seconds, and what the log says about it."""
-    found, still, before, why = [], 0, None, ""
+    found, still, before, why, since = [], 0, None, "", 0
     for mod, line in list(g.me.entries):
         if mod != "eyes":
             why = line.partition("stands still: ")[2] or why
@@ -23,7 +23,8 @@ def pauses(g):
         if not idle and still:
             if still >= 20:
                 found.append((round(still / 20, 1), why))
-            still, why = 0, ""
+            still, since = 0, now.n
+        why = why if idle or now.n < since + 40 else ""
         still, before = still + 1 if idle else 0, now
     return found
 
