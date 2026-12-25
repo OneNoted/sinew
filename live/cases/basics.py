@@ -28,7 +28,7 @@ def forest(g):
     g.check("16 logs in the chest of the saved world", logs.get("oak_log", 0) >= 16, logs)
 
 
-@case("live.roam", places=((300, 300), (-700, 450), (900, -600), (150, -350)))
+@case("live.roam", places=((300, 300), (-1500, 1200), (900, -600), (150, -350)))
 def roam(g):
     """Seventy blocks through the wild and back home."""
     g.stand()

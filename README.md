@@ -100,6 +100,7 @@ He walks, sprints, jumps on long straights, climbs one block and drops up to thr
 ```sh
 tools/live --list         # what can be played
 tools/live forest roam    # plays these and writes one table
+tools/live long-job       # lets the woodcutter work for fifteen minutes and lists every pause
 tools/live film           # makes one film with sixty pictures a second, this needs ffmpeg
 ```
 
@@ -108,7 +109,7 @@ It starts a real server and real games without a window, waits until the chunks 
 A new case is a script in any file of [`live/`](live) or the cookbook and a function in any file of [`live/cases/`](live/cases). What `g` can do is in [`live/rig.py`](live/rig.py).
 
 ```python
-@case("live.roam", places=((300, 300), (-700, 450)))
+@case("live.roam", places=((300, 300), (-1500, 1200)))
 def roam(g):
     """Seventy blocks through the wild and back home."""
     g.stand()
