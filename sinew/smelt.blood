@@ -2,6 +2,7 @@ namespace sinew
 
 const FURNACE: str = "furnace"
 
+/// What smelts into an item, when the bag holds enough of it.
 priv fn Book.smelts(mut book: Book, item: str, need: u32) -> Step<Vec<u64>> needs { Body } {
     book.read()
     let want = hash_of(item)
@@ -24,6 +25,8 @@ priv fn Book.smelts(mut book: Book, item: str, need: u32) -> Step<Vec<u64>> need
     .Done { value: sources }
 }
 
+/// Smelts until the bag holds `count` of the item. He uses an empty furnace that is near, or makes one and takes it along again.
+/// Coal burns first, then wood that is no tool and no furniture.
 pub fn Bot.smelt(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop } {
     let _ = bot.part<bool>("smelt $count $item") { bot =>
         let have = bot.count(item)?
@@ -65,6 +68,7 @@ pub fn Bot.smelt(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
     }?
 }
 
+/// One tick in front of the furnace. It puts in one piece at a time, so little is lost when somebody closes the screen.
 priv fn fire(mut bot: Bot, p: Pos, sources: Vec<u64>, item: str, count: u32) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
     let opened = open_at(mut bot, p)

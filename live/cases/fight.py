@@ -14,6 +14,15 @@ def night(g):
     g.give(4, "bread", 3)
 
 
+def forest_of_one(g):
+    """A tree and a chest at night, and a woodcutter who has just begun."""
+    night(g)
+    g.tell("setblock -3 151 0 chest", "setblock 0 150 6 dirt", "fill 0 151 6 0 154 6 oak_log",
+           "fill -2 153 4 2 155 8 oak_leaves keep")
+    g.play()
+    time.sleep(1)
+
+
 def result(g, kills):
     said = g.finish(40)
     g.check("the script finished", said.endswith(": done"), said)
@@ -55,11 +64,26 @@ def creeper(g):
 @case("live.night_shift")
 def night_shift(g):
     """Three zombies interrupt a woodcutter. He still puts the logs away."""
-    night(g)
-    g.tell("setblock -3 151 0 chest", "setblock 0 150 6 dirt", "fill 0 151 6 0 154 6 oak_log",
-           "fill -2 153 4 2 155 8 oak_leaves keep")
-    g.play()
-    time.sleep(1)
+    forest_of_one(g)
     g.tell(*(f"summon zombie {x} 151 4.5" for x in (6.5, 7.5, 8.5)))
     result(g, 3)
     g.check("four logs in the chest", g.saved().items((-3, 151, 0)).get("oak_log") == 4)
+
+
+@case("live.night_shift")
+def spider(g):
+    """A spider comes for a woodcutter at night."""
+    forest_of_one(g)
+    g.tell("summon spider 6.5 151 4.5")
+    result(g, 1)
+
+
+@case("live.night_shift")
+def grudge(g):
+    """A zombified piglin stands beside a woodcutter in peace until it hits him."""
+    forest_of_one(g)
+    g.tell('summon zombified_piglin 2.5 151 2.5')
+    time.sleep(1.5)
+    g.check("he left it alone", g.ask("scoreboard players get Dev kills", r"Dev has (\d+) ").group(1) == "0")
+    g.tell("damage Dev 1 minecraft:mob_attack by @e[type=zombified_piglin,limit=1,sort=nearest,x=0,y=151,z=0]")
+    result(g, 1)

@@ -564,3 +564,34 @@ test "seven doors in a row are no more trouble than one" {
     let trip = travel(mut stage, .On { to: at(12, 64, 0) }, 400)
     assert trip.said == "test: done"
 }
+
+test "he does not swim into a tunnel that is longer than his breath" {
+    for (long, gets_there) in [(30i32, true), (62, false)] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build("stone", at(-24, 56, -4), at(24, 72, 20 + long))
+        stage.build("air", at(-3, 64, -3), at(3, 68, 10))
+        stage.build("water", at(-1, 60, 6), at(1, 63, 10))
+        stage.build("water", at(0, 60, 11), at(0, 60, 10 + long))
+        stage.build("air", at(-3, 64, 11 + long), at(3, 68, 16 + long))
+        stage.build("water", at(-1, 60, 11 + long), at(1, 63, 14 + long))
+        let trip = travel(mut stage, at(0, 64, 16 + long).goal())
+        dbg("$long long: ${trip.said} in ${trip.ticks} ticks, at ${trip.end.z}")
+        assert (trip.said == "test: done") == gets_there
+        assert gets_there || trip.end.z < 12.0
+    }
+}
+
+test "he dives through a hole in the wall under water and comes up behind it" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-24, 54, -4), at(24, 70, 40))
+    stage.build("air", at(-6, 64, -3), at(6, 69, 34))
+    stage.build("water", at(-6, 56, 5), at(6, 63, 28))
+    stage.build("stone", at(-6, 56, 16), at(6, 69, 17))
+    stage.build("water", at(-4, 58, 16), at(-4, 59, 17))
+    let trip = travel(mut stage, at(0, 64, 32).goal())
+    dbg("hole: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said == "test: done"
+    assert trip.ticks < 230
+}

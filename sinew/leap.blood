@@ -61,6 +61,6 @@ priv fn is_gap(g: Ground, c: Pos) -> bool {
 
 /// The last place of the route that the body can walk to: its end, or the brink of the next gap. It has crossed a gap when it can go straight to the landing.
 fn Legs.brink(l: Legs, g: Ground, feet: marrow.Vec3d) -> u64 {
-    for i in l.next..l.route.len() { if is_leap(l.route[i - 1], l.route[i]) && !(i == l.next && straight(g, feet, l.route[i], false, false)) { return i - 1 } }
+    for i in l.next..l.route.len() { if g.is_narrow(l.route[i - 1], l.route[i]) || g.is_plunge(l.route[i - 1], l.route[i]) && feet.y > l.route[i].y.to_f64() + 3.0 { return i - 1 } else if is_leap(l.route[i - 1], l.route[i]) && !(i == l.next && straight(g, feet, l.route[i], false, false)) { return i - 1 } }
     l.route.len() - 1
 }

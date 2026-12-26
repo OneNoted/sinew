@@ -114,7 +114,7 @@ def measure(goal, way, answer):
 
 @case("live.trek", places=((280, 344), (2792, 1384), (-3159, -15), (1080, -6696), (4137, 162), (-1526, -1527)), seconds=400)
 def trek(g):
-    """Five walks of 60 to 190 blocks through the wild end with an answer, without harm and without spinning."""
+    """Five walks of 60 to 190 blocks through the wild end where they should, without harm and without spinning."""
     g.stand()
     g.tell("clear Dev")
     g.play()
@@ -127,7 +127,7 @@ def trek(g):
     g.check("the script says it is done", said == "Trek: done", said)
     g.check("every walk has an answer", len(found) == 5, len(found))
     for walk in found:
-        g.check(f"it stands at {walk['to']}", walk["off"] <= 2.6 or walk["answer"] != "there", walk)
+        g.check(f"it stands at {walk['to']}", walk["off"] <= 2.6, walk)
         g.check(f"nothing hurt it on the way to {walk['to']}", walk["health"] >= 20, walk["health"])
     land, turned = sum(w["land"] for w in found), sum(w["land"] * w["degrees on land"] for w in found)
     g.check("it turns less than 15 degrees a block on land", land and turned / land < 15, round(turned / max(land, 1), 1))

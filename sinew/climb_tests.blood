@@ -1,0 +1,136 @@
+namespace sinew
+
+/// A tower of stone from z 10 to 16, with something to climb on the side of the player.
+priv fn tower(mut stage: Stage, high: i32, hold: str) {
+    stage.build("stone", at(-3, 64, 10), at(3, 63 + high, 16))
+    stage.build(hold, at(0, 64, 9), at(0, 63 + high, 9))
+}
+
+const RUNGS: str = "ladder[facing=north,waterlogged=false]"
+
+test "he climbs a ladder onto a tower and comes down again" {
+    let stage = Stage.flat()
+    defer stage.close()
+    tower(mut stage, 9, RUNGS)
+    let trip = travel(mut stage, at(0, 73, 13).goal())
+    dbg("up: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said == "test: done"
+    assert trip.ticks < 140
+    trip = travel(mut stage, at(0, 64, 0).goal())
+    dbg("down: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}")
+    assert trip.said == "test: done"
+    assert trip.ticks < 150
+    assert trip.fell < 1.4
+}
+
+test "he climbs a vine, also from the side" {
+    let stage = Stage.flat()
+    defer stage.close()
+    tower(mut stage, 6, "vine[south=true]")
+    let trip = travel(mut stage, at(2, 70, 14).goal())
+    dbg("vine: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said == "test: done"
+    assert trip.ticks < 130
+}
+
+test "a ladder down a shaft leads to what is below" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-24, 44, -24), at(24, 62, 24))
+    stage.build("air", at(-2, 50, 4), at(2, 52, 14))
+    stage.build("air", at(0, 53, 10), at(0, 63, 10))
+    stage.build(RUNGS, at(0, 50, 10), at(0, 63, 10))
+    let trip = travel(mut stage, at(1, 50, 5).goal())
+    dbg("shaft: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}")
+    assert trip.said == "test: done"
+    assert trip.fell < 1.4
+    trip = travel(mut stage, at(0, 64, 0).goal())
+    dbg("out: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said == "test: done"
+}
+
+test "he gets onto a ladder that begins a block above the ground, and off one that ends above it" {
+    let stage = Stage.flat()
+    defer stage.close()
+    tower(mut stage, 7, RUNGS)
+    stage.put("air", at(0, 64, 9))
+    let trip = travel(mut stage, at(0, 71, 13).goal())
+    dbg("up: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said == "test: done"
+    stage.put("air", at(0, 65, 9))
+    trip = travel(mut stage, at(0, 64, 0).goal())
+    dbg("down: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}")
+    assert trip.said == "test: done"
+    assert trip.fell < 3.0
+}
+
+test "he climbs out of the water where the shore is too high" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-10, 56, 4), at(10, 67, 30))
+    stage.build("air", at(-8, 61, 6), at(8, 67, 24))
+    stage.build("water", at(-8, 57, 6), at(8, 60, 24))
+    stage.build(RUNGS, at(5, 61, 24), at(5, 67, 24))
+    stage.body.pos = marrow.Vec3d { x: 0.5, y: 60.0, z: 12.5 }
+    let trip = travel(mut stage, at(0, 68, 28).goal())
+    dbg("water: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said == "test: done"
+    assert trip.ticks < 260
+}
+
+test "he does not climb where a short way round leads up as well" {
+    let stage = Stage.flat()
+    defer stage.close()
+    tower(mut stage, 3, RUNGS)
+    for i in 0..3i32 { stage.build("stone", at(4, 64, 10 + i), at(4, 66 - i, 10 + i)) }
+    let trip = travel(mut stage, at(0, 67, 13).goal())
+    dbg("stairs: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said == "test: done"
+    assert trip.ticks < 90
+}
+
+test "he does not try to walk through a ladder that stands in a doorway" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-24, 64, 8), at(24, 66, 8))
+    stage.build("air", at(0, 64, 8), at(0, 65, 8))
+    stage.build(RUNGS, at(0, 64, 7), at(0, 65, 7))
+    let trip = travel(mut stage, at(0, 64, 14).goal())
+    dbg("doorway: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said != "test: done"
+    assert trip.ticks < 200
+    stage.put("air", at(1, 64, 8))
+    stage.put("air", at(1, 65, 8))
+    assert travel(mut stage, at(0, 64, 14).goal()).said == "test: done"
+}
+
+test "a ladder that begins on a ledge is reached with a step up" {
+    let stage = Stage.flat()
+    defer stage.close()
+    tower(mut stage, 8, RUNGS)
+    stage.build("stone", at(-3, 64, 8), at(3, 64, 9))
+    let trip = travel(mut stage, at(0, 72, 13).goal())
+    dbg("ledge: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said == "test: done"
+    assert trip.ticks < 130
+}
+
+test "he finds another way when the ladder breaks under him" {
+    let stage = Stage.flat()
+    defer stage.close()
+    tower(mut stage, 9, RUNGS)
+    for i in 0..9i32 { stage.build("stone", at(5 + i, 64, 10), at(5 + i, 72 - i, 11)) }
+    stage.build("stone", at(4, 72, 10), at(4, 72, 11))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        let broken = false
+        for _ in 0..900 {
+            stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, at(0, 73, 13).goal()) } }
+            if stage.body.pos.y > 68.0 && !broken { broken = true; stage.build("air", at(0, 64, 9), at(0, 72, 9)) }
+        }
+        assert broken
+    }
+    let lines = stage.log()
+    dbg("broken: ${lines[lines.len() - 1]}, at ${stage.body.pos.y}")
+    assert lines[lines.len() - 1] == "test: done"
+}

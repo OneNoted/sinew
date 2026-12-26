@@ -1,20 +1,34 @@
 namespace sinew
 
+/// What a fight has to remember.
 @derive(Copy)
 struct Combat {
+    /// The tick until which the script itself fights, so the habit keeps out of it.
     manual: u64 = 0
+    /// The tick in which the weapon has its full strength again.
     ready: u64 = 0
     weapon: u64 = 0
     equipped: Option<Weapon> = .None
+    /// The next tick in which the shield may change hands.
     swap: u64 = 0
+    /// Whom he runs from, and where the fight began.
     retreat: Option<Pos> = .None
     home: Option<Pos> = .None
+    /// The eyes of the nearest enderman. He does not look into them.
     eyes: Option<marrow.Vec3d> = .None
+    /// The health in the last tick, and the tick in which something last hurt him.
+    health: f32 = 20.0
+    struck: u64 = 0
 }
 
+/// Ticks in which he hits back at somebody who is peaceful otherwise.
+const GRUDGE: u64 = 100
+
+/// A slot of the bag, what a hit with it does and the ticks until the next one counts in full.
 @derive(Copy)
 priv struct Weapon { slot: u32, damage: f64, ticks: u64 }
 
+/// The weapon in the bag that does the most damage in the same time.
 priv fn weapon() -> Weapon needs { Body } {
     let best = Weapon { slot: Body.player_selected_slot(ME.to_u64()), damage: 1.0, ticks: 5 }
     let attack = hash_of("attack_damage")
@@ -38,6 +52,7 @@ priv fn weapon() -> Weapon needs { Body } {
 
 priv fn shield() -> bool needs { Body } { Body.player_slot_get(ME, 40).key.bits == hash_of("shield") }
 
+/// Takes the shield into the other hand when that is empty, then the best weapon. Answers nothing while that lasts.
 priv fn arm(mut bot: Bot) -> Option<Weapon> needs { Body } {
     let tick = bot.run.ticks
     if !bot.fresh && bot.kit.combat.equipped is .Some(w) {
@@ -58,6 +73,7 @@ priv fn arm(mut bot: Bot) -> Option<Weapon> needs { Body } {
     .Some(w)
 }
 
+/// How far it is from the eye to the nearest point of a body. The game measures a hit like that.
 priv fn distance_to(eye: marrow.Vec3d, e: marrow.EntityInfo) -> f64 {
     apart(eye, marrow.Vec3d {
         x: std.num.clamp(eye.x, e.bb_min.x, e.bb_max.x)
@@ -81,6 +97,7 @@ priv fn alive(e: marrow.EntityInfo) -> bool { e.health > 0.0 && e.flags & marrow
 
 priv fn archer(e: marrow.EntityInfo) -> bool { e.type_hash == hash_of("skeleton") || e.type_hash == hash_of("stray") || e.type_hash == hash_of("bogged") }
 
+/// Fights until this one is dead or gone. He walks up to it, takes the best weapon in the bag and holds a shield up between the hits.
 pub fn Bot.fight(mut bot: Bot, who: Entity) needs { Body } fails { Stop } {
     let _ = bot.work<bool>("fight ${who.id}", 1200) { bot =>
         let .Some(e) = Body.entity_get(ai.EntityId { bits: who.id }) else { return .Done { value: true } }
@@ -90,6 +107,7 @@ pub fn Bot.fight(mut bot: Bot, who: Entity) needs { Body } fails { Stop } {
     }?
 }
 
+/// One tick of a fight: get into reach, hit with full strength, step back, block.
 priv fn engage(mut bot: Bot, id: u64, e: marrow.EntityInfo) -> Step<bool> needs { Body } {
     let .Some(w) = arm(mut bot) else { return .More { why: "taking up arms" } }
     let now = bot.tick.now
@@ -140,6 +158,7 @@ priv fn engage(mut bot: Bot, id: u64, e: marrow.EntityInfo) -> Step<bool> needs 
     .More { why: "fighting" }
 }
 
+/// Whether somebody stands in the way of the blow, and whether a sweep would hit somebody who does no harm.
 priv fn bystanders(p: marrow.Vec3d, target: u64, e: marrow.EntityInfo) -> (bool, bool) needs { Body } {
     let ids: [ai.EntityId; 32] = [ai.ENTITY_NULL; 32]
     let low = marrow.Vec3d { x: p.x - 5.0, y: p.y - 3.0, z: p.z - 5.0 }
@@ -161,18 +180,27 @@ priv fn bystanders(p: marrow.Vec3d, target: u64, e: marrow.EntityInfo) -> (bool,
     (n.to_u64() == ids.len(), sweep)
 }
 
+/// The nearest one who is after him, and how many there are.
 @derive(Copy)
 priv struct Danger { id: u64, enemy: marrow.EntityInfo, count: u32 }
 
+/// True for monsters that attack on sight. One with a name belongs to somebody.
 priv fn hostile(id: ai.EntityId, e: marrow.EntityInfo) -> bool needs { Body } {
     if !alive(e) || e.flags & marrow.ENTITY_FLAG_HOSTILE == 0 || e.flags & (marrow.ENTITY_FLAG_PLAYER | marrow.ENTITY_FLAG_TAMED) != 0 { return false }
-    for neutral in ["enderman", "zombified_piglin", "piglin", "spider", "cave_spider", "iron_golem", "villager", "wolf", "bee", "polar_bear", "dolphin", "llama", "panda"] {
+    for neutral in ["enderman", "zombified_piglin", "piglin"] {
         if e.type_hash == hash_of(neutral) { return false }
     }
     let buf: [u8; 1] = [0]
     Body.entity_custom_name(id, mut buf) < 0
 }
 
+/// True for somebody who is peaceful until he is angry, stands close and has just hurt him.
+priv fn angry(bot: Bot, e: marrow.EntityInfo, d: f64) -> bool {
+    let harmless = e.flags & marrow.ENTITY_FLAG_MOB == 0 || e.flags & (marrow.ENTITY_FLAG_PLAYER | marrow.ENTITY_FLAG_TAMED) != 0 || e.type_hash == hash_of("villager")
+    bot.kit.combat.struck > 0 && bot.run.ticks < bot.kit.combat.struck + GRUDGE && d < 3.5 && alive(e) && !harmless
+}
+
+/// The nearest one around who is after him: close, on his level, in sight and turned towards him.
 priv fn threats(mut bot: Bot) -> Option<Danger> needs { Body } {
     let p = bot.tick.now.feet
     let ids: [ai.EntityId; 64] = [ai.ENTITY_NULL; 64]
@@ -181,14 +209,15 @@ priv fn threats(mut bot: Bot) -> Option<Danger> needs { Body } {
     let (near, best, crowd): (f64, Option<Danger>, u32) = (11.0, .None, 0)
     for i in 0..n.to_u64() {
         let .Some(e) = Body.entity_get(ids[i]) else { continue }
-        if e.type_hash == hash_of("enderman") {
+        let d = flat(p, e.pos)
+        let strikes = angry(bot, e, d)
+        if e.type_hash == hash_of("enderman") && !strikes {
             if bot.kit.combat.eyes is .None || bot.kit.combat.eyes is .Some(other) && apart(p, e.pos) < apart(p, other) {
                 bot.kit.combat.eyes = .Some(marrow.Vec3d { y: e.bb_max.y - 0.3, ..e.pos })
             }
             continue
         }
-        if !hostile(ids[i], e) || std.f64.abs(p.y - e.pos.y) > 2.5 { continue }
-        let d = flat(p, e.pos)
+        if !(strikes || hostile(ids[i], e)) || std.f64.abs(p.y - e.pos.y) > 2.5 { continue }
         if d > (if archer(e) { 10.0 } else { 6.0 }) { continue }
         let (sin, cos) = std.f64.sin_cos(e.yaw.to_f64() * std.f64.PI / 180.0)
         if d > 2.5 && (p.z - e.pos.z) * cos - (p.x - e.pos.x) * sin < d * 0.6 { continue }
@@ -199,8 +228,10 @@ priv fn threats(mut bot: Bot) -> Option<Danger> needs { Body } {
     if best is .Some(b) { .Some(Danger { count: crowd, ..b }) } else { .None }
 }
 
+/// Watches out while the script does its work. Whoever comes too close is fought, and when that goes badly he runs, eats and comes back.
 priv fn defend(mut bot: Bot) needs { Body } fails { Stop } {
     let tick = bot.run.ticks
+    if bot.tick.now.health < std.mem.replace(mut bot.kit.combat.health, bot.tick.now.health) - 0.4 { bot.kit.combat.struck = tick }
     if bot.kit.combat.manual >= tick { return }
     let busy = bot.lanes.len() > 1 && bot.lanes[bot.lanes.len() - 1].name == "defence"
     if !busy && tick != 1 && tick % 4 != 0 { return }
@@ -238,6 +269,7 @@ priv fn defend(mut bot: Bot) needs { Body } fails { Stop } {
     }?
 }
 
+/// Looks past the eyes of an enderman, down to its feet.
 fn lower_eyes(mut bot: Bot) {
     let .Some(eyes) = bot.kit.combat.eyes else { return }
     let (yaw, pitch) = turn_to(bot, eyes)

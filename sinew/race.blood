@@ -421,11 +421,8 @@ priv fn plays_beat(mut bot: Bot) {
     let beat = bot.kit.racer.beats[bot.kit.racer.beat]
     bot.kit.racer.beat += 1
     bot.kit.racer.played = bot.run.ticks
-    let (sin, cos) = std.f64.sin_cos(beat.yaw * std.f64.PI / 180.0)
-    let feet = bot.tick.now.feet
     bot.tick.hold |= beat.keys
-    bot.tick.look(marrow.Vec3d { x: feet.x - sin * 10.0, y: feet.y + EYE - 1.4, z: feet.z + cos * 10.0 })
-    bot.tick.steady = true
+    bot.faces(beat.yaw, 1.4)
     bot.kit.legs.sure = bot.run.ticks
 }
 

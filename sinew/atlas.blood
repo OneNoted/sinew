@@ -152,12 +152,12 @@ struct Foot {
     high: i32 = 0
     /// The lowest height at which a body fits in there. Only shallow water makes a difference.
     low: i32 = 0
-    /// The byte of the door in this cell, or 0.
+    /// The byte of the door or the ladder in this cell, or 0.
     gate: u8 = 0
 }
 
-/// True when a straight step fits through the door of a cell, or there is none.
-fn Foot.lets(f: Foot, dx: i32, dz: i32) -> bool { f.gate == 0 || (if f.gate & ALONG_Z != 0 { dx } else { dz }) == 0 }
+/// True when a straight step out of a cell fits through its door and past its ladder, or there is none. A step into it is one out of it backwards.
+fn Foot.lets(f: Foot, dx: i32, dz: i32) -> bool { f.gate == 0 || if f.gate & GATE != GATE { !is_railed(f.gate, dx, dz) } else { (if f.gate & ALONG_Z != 0 { dx } else { dz }) == 0 } }
 
 /// What a body finds under it when its feet are in this cell.
 fn Atlas.foot(a: Atlas, c: Pos) -> Foot {
@@ -175,7 +175,7 @@ fn Atlas.foot(a: Atlas, c: Pos) -> Foot {
     if kind == SOLID { return if top > 9 || top > 3 && a.kind(c.up(2)) != FREE { Foot {} } else { Foot { how: .Dry, high: c.y * 16 + top, low: c.y * 16 + top } } }
     let below = a.near(c.down())
     let high = c.y * 16 - 16 + (below >> 3).to_i32()
-    if below & 7 == SOLID && below >> 3 > 9 || below & 7 == FIELD { Foot { how: .Dry, high, low: high } } else { Foot {} }
+    if below & 7 == SOLID && below >> 3 > 9 || below & 7 == FIELD { Foot { how: .Dry, high, low: high, gate: if feet & RAIL != 0 { feet } else { 0 } } } else { Foot {} }
 }
 
 /// The floor in a doorway. The upper half of a door belongs to it, a fence gate has none.

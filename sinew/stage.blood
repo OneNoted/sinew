@@ -135,10 +135,35 @@ fn Stage.state(mut g: Stage, name: str) -> u32 {
     let bare = planted(plain) && !name.contains("layers=") || plain.contains("torch") || (plain.contains("door") || plain.ends_with("_gate")) && name.contains("open=true")
     let top: f32 = if name.ends_with("_slab") { 0.5 } else if name == "soul_sand" { 0.875 } else if name == "snow[layers=4]" { 0.375 } else { 1.0 }
     let flags: u32 = (if drops_down(plain) { marrow.BLOCK_FALLS } else { 0 }) | (if plain.contains("obsidian") || plain.ends_with("_ore") { marrow.BLOCK_NEEDS_TOOL } else { 0 }) | (if plain == "short_grass" { marrow.BLOCK_REPLACEABLE } else { 0 })
-    let boxes: Vec<f32> = if bare { [] } else { [0.0, 0.0, 0.0, 1.0, top, 1.0] }
+    let boxes: Vec<f32> = if bare { [] } else if plain == "ladder" { rungs(name) } else { [0.0, 0.0, 0.0, 1.0, top, 1.0] }
     marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, flags, if plain == "bedrock" { -1.0 } else { 2.0 }, boxes)
     if bare { marrow.sim_set_block_outline_boxes(g.sim, id, if plain.contains("torch") { [0.4, 0.0, 0.4, 0.6, 0.6, 0.6] } else if plain.contains("door") { [0.0, 0.0, 0.0, 0.1875, 1.0, 1.0] } else { [0.1, 0.0, 0.1, 0.9, 0.8, 0.9] }) }
     id
+}
+
+/// A click with a bucket. The game does this before it moves the body. The stage knows only the look straight down.
+priv fn Stage.pours(mut g: Stage, pitch: f64) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let slot = g.slot.to_u64()
+    let item = g.sim.with_mutex { st => st.players[0].inv[slot].key.bits }
+    let full = item == hash_of("water_bucket")
+    if pitch < 1.4 || !full && item != hash_of("bucket") { return }
+    let c = pos_of(marrow.Vec3d { y: g.body.eye(), ..g.body.pos })
+    let low = g.body.eye() - 4.5
+    while c.y.to_f64() + 1.0 > low && !g.solid(c) && !(g.block(c) == "water" && !full) { c = c.down() }
+    if c.y.to_f64() + 1.0 <= low { return }
+    if full && g.names[(marrow.WorldRead.get_block(0, c.x, c.y, c.z) - 1).to_u64()].contains("waterlogged=") { return }
+    let to = if full { c.up() } else { c }
+    if !full && g.block(c) != "water" { return }
+    marrow.WorldWrite.set_block(0, to.x, to.y, to.z, if full { g.state("water") } else { 0 })
+    g.sim.with_mutex { st => st.players[0].inv[slot] = marrow.StackHandle { key: resource.ResourceKey { bits: hash_of(if full { "bucket" } else { "water_bucket" }) }, amount: 1, aux_val: 0 } }
+}
+
+/// The thin box of a ladder at the side of the wall that carries it.
+priv fn rungs(name: str) -> Vec<f32> {
+    if name.contains("north") { return [0.0, 0.0, 0.8125, 1.0, 1.0, 1.0] }
+    if name.contains("south") { return [0.0, 0.0, 0.0, 1.0, 1.0, 0.1875] }
+    if name.contains("west") { return [0.8125, 0.0, 0.0, 1.0, 1.0, 1.0] }
+    [0.0, 0.0, 0.0, 0.1875, 1.0, 1.0]
 }
 
 /// Lets an item fall from a place until something stops it. One that falls out of the world is gone.
@@ -163,6 +188,7 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     if menu_open(g.sim) { keys = 0; clicks = 0 }
     for i in 0..9u32 { if held(clicks, marrow.ACTION_HOTBAR_1 + i) { g.slot = i } }
     g.ground.follow(0, pos_of(g.body.pos))
+    if held(clicks, marrow.ACTION_USE) { g.pours(pitch) }
     g.body.step(keys, yaw, mut g.ground, mut g.near, pitch * 180.0 / std.f64.PI)
     let (body, here, wet) = (g.body, g.body.pos, g.ground.pool(g.body).wet)
     let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)

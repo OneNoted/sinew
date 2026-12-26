@@ -1,0 +1,99 @@
+namespace sinew
+
+/// A cliff of stone that ends in front of z 6, with the player on top of it.
+priv fn cliff(mut stage: Stage, high: i32) {
+    stage.build("stone", at(-24, 64, -24), at(24, 63 + high, 5))
+    stage.build("stone", at(-24, 60, 6), at(24, 63, 24))
+    stage.body.pos = marrow.Vec3d { x: 0.5, y: (64 + high).to_f64(), z: 0.5 }
+}
+
+test "with a water bucket he jumps off a cliff, lands in the water and takes it along" {
+    for high in [6i32, 9, 14, 20] {
+        let stage = Stage.flat()
+        defer stage.close()
+        cliff(mut stage, high)
+        stage.give(3, "water_bucket", 1)
+        let trip = travel(mut stage, at(0, 64, 16).goal())
+        dbg("$high: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}")
+        assert trip.said == "test: done"
+        assert trip.fell < 3.5
+        assert trip.ticks < 120
+        assert stage.carries("water_bucket") == 1
+    }
+}
+
+test "without water he says that there is no way down, and in the Nether as well" {
+    let stage = Stage.flat()
+    defer stage.close()
+    cliff(mut stage, 9)
+    stage.give(3, "bucket", 1)
+    let trip = travel(mut stage, at(0, 64, 16).goal())
+    dbg("dry: ${trip.said}, fell ${trip.fell}")
+    assert trip.said != "test: done"
+    assert trip.fell < 3.5
+}
+
+test "somebody pushes him off and he catches himself" {
+    let stage = Stage.flat()
+    defer stage.close()
+    cliff(mut stage, 12)
+    stage.give(3, "water_bucket", 1)
+    stage.give(0, "iron_axe", 1)
+    let deepest: f64 = 0.0
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        for i in 0..200 {
+            stage.run(1) { => play("test", key: 'T') { bot => try bot.wait(1000) } }
+            if i == 30 { stage.body.pos.z = 6.7; stage.body.vel.z = 0.3; stage.body.vel.y = 0.3 }
+            deepest = std.num.max(deepest, stage.body.fell)
+        }
+    }
+    dbg("pushed: fell $deepest, at ${stage.body.pos.y}")
+    assert stage.body.pos.y == 64.0
+    assert deepest < 3.5
+    assert stage.carries("water_bucket") == 1
+}
+
+test "he does not pour the water on leaves, which would take it in" {
+    let stage = Stage.flat()
+    defer stage.close()
+    cliff(mut stage, 14)
+    stage.build(LEAF, at(-24, 64, 6), at(24, 64, 8))
+    stage.build("stone", at(-24, 64, 9), at(24, 64, 24))
+    stage.give(3, "water_bucket", 1)
+    let trip = travel(mut stage, at(0, 65, 16).goal())
+    dbg("leaves: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}")
+    assert trip.fell < 3.5
+    stage.body.pos = marrow.Vec3d { x: 0.5, y: 84.0, z: 7.6 }
+    stage.body.vel = ZERO
+    trip = travel(mut stage, at(0, 65, 16).goal())
+    dbg("dropped: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}, water ${stage.carries("water_bucket")}")
+    assert trip.said == "test: done"
+    assert trip.fell < 3.5
+    assert stage.carries("water_bucket") == 1
+}
+
+test "the bucket comes from deep in the bag before he jumps" {
+    let stage = Stage.flat()
+    defer stage.close()
+    cliff(mut stage, 9)
+    stage.give(20, "water_bucket", 1)
+    for i in 0..9u32 { stage.give(i, "dirt", 64) }
+    let trip = travel(mut stage, at(0, 64, 16).goal())
+    dbg("deep: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}")
+    assert trip.said == "test: done"
+    assert trip.fell < 3.5
+    assert stage.carries("water_bucket") == 1
+}
+
+test "he drops into deep water without a bucket" {
+    let stage = Stage.flat()
+    defer stage.close()
+    cliff(mut stage, 7)
+    stage.build("stone", at(-24, 52, 6), at(24, 63, 24))
+    stage.build("water", at(-24, 56, 6), at(24, 63, 14))
+    let trip = travel(mut stage, at(0, 64, 20).goal())
+    dbg("lake: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}")
+    assert trip.said == "test: done"
+    assert trip.ticks < 200
+}

@@ -284,7 +284,7 @@ fn Moving.step(mut b: Moving, keys: u32, yaw: f64, mut g: Ground, mut near: Vec<
     }
     b.top = if pool.wet || hangs { b.pos.y } else { std.num.max(b.top, b.pos.y) }
     b.fell = 0.0
-    if b.grounded { b.fell = b.top - b.pos.y; b.top = b.pos.y }
+    if b.grounded { b.fell = if b.top > b.pos.y + STEP && g.pool(b).wet { 0.0 } else { b.top - b.pos.y }; b.top = b.pos.y }
     let tall = if b.swims { LYING } else if sneak { DUCKING } else { STANDING }
     if tall > b.tall {
         g.walls(b.cube(STANDING), ZERO, mut near)

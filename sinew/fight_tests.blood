@@ -165,3 +165,38 @@ test "fight takes the target the script chose before a nearby enemy" {
         assert Body.entity_get(g.mobs[1]) is .Some(e) && e.health == 20.0
     }
 }
+
+/// Takes health from the player as a hit does.
+fn hurts_by(mut g: Stage, much: f32) { g.sim.with_mutex { st => { let v = st.local_player_vitals ?? marrow.player_vitals_empty(); v.health -= much; st.local_player_vitals = .Some(v) } } }
+
+test "somebody peaceful who hits him gets hit back, and one who does not is left alone" {
+    for (kind, hits) in [("zombified_piglin", true), ("zombified_piglin", false), ("wolf", true)] {
+        let g = Stage.flat()
+        defer g.close()
+        armed(mut g)
+        provide { marrow.SimHost(g.sim), Body.Live } {
+            let _ = monster(mut g, kind, at(0, 64, 3))
+            g.build("glass", at(-1, 64, 2), at(1, 64, 2))
+            marrow.sim_set_entity_flags(g.sim, g.mobs[0], marrow.ENTITY_FLAG_LIVING | marrow.ENTITY_FLAG_MOB | (if kind == "wolf" { 0 } else { marrow.ENTITY_FLAG_HOSTILE }))
+            g.tap('T')
+            for i in 0..160 {
+                if hits && i == 20 { hurts_by(mut g, 3.0) }
+                g.run(1) { => play("test", key: 'T') { bot => try bot.wait(120) } }
+            }
+            dbg("$kind hits $hits: ${g.blows.len()} blows")
+            assert (g.blows.len() > 0) == hits
+        }
+    }
+}
+
+test "a spider is no friend" {
+    let g = Stage.flat()
+    defer g.close()
+    armed(mut g)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let _ = monster(mut g, "spider", at(0, 64, 4))
+        g.tap('T')
+        g.run(160) { => play("test", key: 'T') { bot => try bot.wait(100) } }
+        assert g.blows.len() > 0
+    }
+}

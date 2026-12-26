@@ -9,6 +9,8 @@ pub struct Rules {
     pub stop_at_health: f32 = 6.0
     /// Longest planned fall.
     pub most_fall: u32 = 3
+    /// The deepest planned fall with a water bucket in the bag. He lands in the water and takes it along again. 0 turns it off.
+    pub clutch: u32 = 20
     /// Most degrees the view turns in one tick.
     pub turn: f32 = 30.0
     /// Dig blocks that did not grow there by nature.
@@ -92,6 +94,7 @@ struct Kit {
     /// The frames of the tick before that.
     frames_before: u32 = 0
     gaze: Gaze = Gaze {}
+    splash: Splash = Splash {}
     idle: u32 = 0
     hand: Hand = Hand {}
     sign: Sign = Sign {}
@@ -331,6 +334,7 @@ priv fn Bot.settle(mut bot: Bot, end: Result<(), Stop>) needs { Body } {
 priv fn Bot.send(mut bot: Bot) needs { Body } {
     breathe(mut bot)
     if bot.rules.defends { lower_eyes(mut bot) }
+    clutches(mut bot)
     let (dy, dp) = turn_head(mut bot)
     guard(mut bot)
     predict(mut bot)

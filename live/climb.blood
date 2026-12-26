@@ -1,0 +1,40 @@
+namespace live
+
+/// Over two towers and through a tunnel, with ladders and vines, and back again.
+pub fn ladders(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.goto(sinew.at(0, 151, 56))?
+    bot.log("half way")?
+    bot.goto(sinew.at(0, 151, 0))?
+}
+
+/// Jumps down from four towers with a water bucket, climbs up again each time and is dropped twice from high up.
+pub fn clutches(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    for i in 0..4i32 {
+        let high = [6i32, 10, 15, 20][i.to_u64()]
+        bot.goto(sinew.at(0, 151 + high, 12 + i * 12))?
+        bot.goto(sinew.at(0, 151, 7 + i * 12))?
+        bot.log("down from $high")?
+    }
+    for i in 0..2i32 {
+        bot.log("waits for a fall")?
+        bot.until("a fall", 400) { now => now.feet.y > 160.0 }?
+        bot.until("the floor", 400) { now => now.on_ground && now.feet.y < 152.0 }?
+        bot.wait(40)?
+    }
+}
+
+/// Through a hole in a wall under water and a flooded tunnel, and back again.
+pub fn divers(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.goto(sinew.at(0, 151, 70))?
+    bot.log("half way")?
+    bot.goto(sinew.at(0, 151, 0))?
+}
+
+/// Everything in one go: up a ladder, down a tower into the water of the bucket, through a hole under water and up a vine.
+pub fn moves(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.goto(sinew.at(0, 169, 14))?
+    bot.goto(sinew.at(0, 151, 24))?
+    bot.goto(sinew.at(0, 151, 52))?
+    bot.goto(sinew.at(0, 158, 60))?
+    bot.goto(sinew.at(0, 151, 68))?
+}
