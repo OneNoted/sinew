@@ -7,6 +7,7 @@
 - When a block ahead of him is gone or somebody pushes him in the middle of a jump, he plans anew in the air.
 - He stops at the end of a sheet of ice and does not slide off.
 - When he is too hungry to sprint he does not try leaps that need it.
+- Built and tried with Marrow 0.3.12. Scripts of your own need Blood 0.0.23 now, as that Marrow does.
 
 ## 0.0.1
 
