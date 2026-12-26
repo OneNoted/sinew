@@ -29,3 +29,12 @@ pub fn divers(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
     bot.log("half way")?
     bot.goto(sinew.at(0, 151, 0))?
 }
+
+/// Everything in one go: up a ladder, down a tower into the water of the bucket, through a hole under water and up a vine.
+pub fn moves(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.goto(sinew.at(0, 169, 14))?
+    bot.goto(sinew.at(0, 151, 24))?
+    bot.goto(sinew.at(0, 151, 52))?
+    bot.goto(sinew.at(0, 158, 60))?
+    bot.goto(sinew.at(0, 151, 68))?
+}

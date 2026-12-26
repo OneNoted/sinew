@@ -114,3 +114,23 @@ test "a ladder that begins on a ledge is reached with a step up" {
     assert trip.said == "test: done"
     assert trip.ticks < 130
 }
+
+test "he finds another way when the ladder breaks under him" {
+    let stage = Stage.flat()
+    defer stage.close()
+    tower(mut stage, 9, RUNGS)
+    for i in 0..9i32 { stage.build("stone", at(5 + i, 64, 10), at(5 + i, 72 - i, 11)) }
+    stage.build("stone", at(4, 72, 10), at(4, 72, 11))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        let broken = false
+        for _ in 0..900 {
+            stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, at(0, 73, 13).goal()) } }
+            if stage.body.pos.y > 68.0 && !broken { broken = true; stage.build("air", at(0, 64, 9), at(0, 72, 9)) }
+        }
+        assert broken
+    }
+    let lines = stage.log()
+    dbg("broken: ${lines[lines.len() - 1]}, at ${stage.body.pos.y}")
+    assert lines[lines.len() - 1] == "test: done"
+}

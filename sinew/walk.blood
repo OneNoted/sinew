@@ -193,6 +193,7 @@ priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } 
     bot.kit.legs.route = bot.kit.plan.route.clone()
     bot.kit.legs.next = 1
     bot.kit.legs.aim = 1
+    bot.kit.legs.rung = 0
     bot.kit.legs.best = 1.0e9
     bot.kit.legs.measure()
     bot.kit.legs.since = bot.run.ticks
