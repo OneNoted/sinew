@@ -28,7 +28,9 @@ struct Planner {
     /// Too hungry to sprint. Then it leaps over four blocks only when it lands two lower.
     tired: bool = false
     /// The deepest fall into the own water, 0 when there is none.
-    dives: i32 = 0
+    plunges: i32 = 0
+    /// The way it found leads too far without air. Now it looks for one that stays at the surface.
+    gasps: bool = false
     state: Hunt = .Idle
     goal: Goal = .Column { x: 0, z: 0 }
     /// Where the atlas was when the search began.
@@ -98,6 +100,7 @@ priv fn Planner.look_behind(mut p: Planner) {
 fn Planner.forget(mut p: Planner) {
     p.state = .Idle
     p.learned = Map.new()
+    p.gasps = false
     p.look_behind()
 }
 
@@ -231,18 +234,11 @@ priv fn grudge_of(grudges: [Grudge], at: Pos) -> f64 {
 priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32, grudges: [Grudge]) {
     let foot = g.atlas.foot(at)
     p.climb_off(g, slot, at, base, grudge_of(grudges, at))
+    p.swim_off(g, slot, at, base)
     if foot.how is .No {
         if g.atlas.holds(at) { return }
-        if g.atlas.is_wet(at) {
-            for (x, y, z) in [(0i32, 1i32, 0i32), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)] {
-                let c = at.plus(x, y, z)
-                if y > 0 && !g.atlas.is_wet(c.up()) && g.atlas.kind(c.up()) != FREE { continue }
-                if g.atlas.is_wet(c) || y == 0 && !(g.atlas.foot(c).how is .No) { p.offer(slot, c, base, SWIM + (if y < 0 { 2.0 } else { 0.0 })) }
-            }
-            return
-        } else {
-            for d in 1..4i32 { if !(g.atlas.foot(at.down(d)).how is .No) { p.offer(slot, at.down(d), base, 6.0); return } }
-        }
+        if g.atlas.is_wet(at) { return }
+        for d in 1..4i32 { if !(g.atlas.foot(at.down(d)).how is .No) { p.offer(slot, at.down(d), base, 6.0); return } }
     }
     let extra = grudge_of(grudges, at)
     for (dx, dz) in SIDES[0..4] {
@@ -331,7 +327,8 @@ priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
         }
         p.leaps_behind(g, c)
         p.climbs_behind(g, c)
-        p.dives_behind(g, c)
+        p.swims_behind(g, c)
+        p.plunges_behind(g, c)
     }
     false
 }
@@ -360,9 +357,9 @@ fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -
         let (ticks, slot) = (NONE - (next >> 32).to_u32(), (next & 0xFFFF_FFFF).to_u32())
         if ticks.to_f64() / FINE >= p.edge_rank || slot == NONE || p.seen >= MOST { return p.give_in(g) }
         if slot & LEAPING != 0 {
-            if !leaps_over(mut g, numbered(p.lo, slot & ~LEAPING)) || p.dives > 0 && !sees_down(mut g, numbered(p.lo, slot & ~LEAPING), p.dives) { p.open.push(next); return .Busy }
+            if !leaps_over(mut g, numbered(p.lo, slot & ~LEAPING)) || p.plunges > 0 && !sees_down(mut g, numbered(p.lo, slot & ~LEAPING), p.plunges) { p.open.push(next); return .Busy }
             p.leap_off(g, slot & ~LEAPING, grudges)
-            if p.dives > 0 { let (page, i) = p.place(slot & ~LEAPING); p.dive_off(g, slot & ~LEAPING, numbered(p.lo, slot & ~LEAPING), p.nodes[page][i].cost) }
+            if p.plunges > 0 { let (page, i) = p.place(slot & ~LEAPING); p.plunge_off(g, slot & ~LEAPING, numbered(p.lo, slot & ~LEAPING), p.nodes[page][i].cost) }
             continue
         }
         let (page, i) = p.place(slot)

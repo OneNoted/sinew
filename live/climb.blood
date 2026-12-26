@@ -6,3 +6,19 @@ pub fn ladders(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
     bot.log("half way")?
     bot.goto(sinew.at(0, 151, 0))?
 }
+
+/// Jumps down from four towers with a water bucket, climbs up again each time and is dropped twice from high up.
+pub fn clutches(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    for i in 0..4i32 {
+        let high = [6i32, 10, 15, 20][i.to_u64()]
+        bot.goto(sinew.at(0, 151 + high, 12 + i * 12))?
+        bot.goto(sinew.at(0, 151, 7 + i * 12))?
+        bot.log("down from $high")?
+    }
+    for i in 0..2i32 {
+        bot.log("waits for a fall")?
+        bot.until("a fall", 400) { now => now.feet.y > 160.0 }?
+        bot.until("the floor", 400) { now => now.on_ground && now.feet.y < 152.0 }?
+        bot.wait(40)?
+    }
+}

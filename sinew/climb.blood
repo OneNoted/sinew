@@ -101,29 +101,39 @@ priv fn Ground.clear_of_wall(g: Ground, c: Pos) -> marrow.Vec3d {
     spot
 }
 
-/// One tick on a ladder or a vine. Answers nothing when the way goes on without one.
-priv fn climbs_on(mut bot: Bot, goal: Goal) -> Option<Step<bool>> {
+/// True when a step of a route has to be followed exactly: on a ladder, on a vine or under water.
+fn Ground.is_narrow(g: Ground, a: Pos, b: Pos) -> bool { g.is_climb(a, b) || g.atlas.drowned(a) || g.atlas.drowned(b) }
+
+/// True when the body has done the step of the route that leads from `a` to `b`.
+priv fn has_done(bot: Bot, a: Pos, b: Pos) -> bool {
+    let feet = bot.tick.now.feet
+    let up = feet.y - b.y.to_f64()
+    if bot.kit.ground.atlas.is_wet(b) && b.y > a.y && bot.kit.ground.atlas.airy(b) && bot.kit.ground.atlas.airy(pos_of(feet)) { return flat(feet, b.middle()) < 3.0 }
+    if bot.kit.ground.atlas.is_wet(b) { return flat(feet, b.middle()) < 0.6 && up > -0.4 && up < 0.9 }
+    flat(feet, b.middle()) < 0.5 && (if b.y > a.y { up > -0.01 } else { up > -0.6 && up < 0.5 }) && (bot.kit.ground.atlas.holds(b) || settled(bot))
+}
+
+/// One tick on a part of the way that has to be followed place by place. Answers nothing when the body is not on one.
+priv fn threads(mut bot: Bot, goal: Goal) -> Option<Step<bool>> {
     let feet = bot.tick.now.feet
     while bot.kit.legs.rung > 0 {
-        let i = bot.kit.legs.rung
-        if i >= bot.kit.legs.route.len() || !bot.kit.ground.is_climb(bot.kit.legs.route[i - 1], bot.kit.legs.route[i]) { bot.kit.legs.rung = 0; bot.kit.legs.next = std.num.min(i, bot.kit.legs.route.len() - 1); return .None }
-        let (a, b) = (bot.kit.legs.route[i - 1], bot.kit.legs.route[i])
-        let up = feet.y - b.y.to_f64()
-        let there = flat(feet, b.middle()) < 0.5 && (if b.y > a.y { up > -0.01 } else { up > -0.6 && up < 0.5 }) && (bot.kit.ground.atlas.holds(b) || settled(bot))
-        if !there { break }
+        let (i, whole) = (bot.kit.legs.rung, bot.kit.legs.route.len())
+        if i >= whole || !bot.kit.ground.is_narrow(bot.kit.legs.route[i - 1], bot.kit.legs.route[i]) { bot.kit.legs.rung = 0; bot.kit.legs.next = std.num.min(i, whole - 1); return .None }
+        if !has_done(bot, bot.kit.legs.route[i - 1], bot.kit.legs.route[i]) { break }
         bot.kit.legs.rung += 1
         bot.kit.legs.since = bot.run.ticks
     }
-    if bot.kit.legs.rung == 0 { return .None }
     let i = bot.kit.legs.rung
+    if i == 0 { return .None }
     bot.kit.legs.next = i
     if bot.run.ticks - bot.kit.legs.since > PATIENCE { bot.kit.legs.rung = 0; return .Some(tries_again(mut bot, here_of(bot), i, goal)) }
     let (a, b, k) = (bot.kit.legs.route[i - 1], bot.kit.legs.route[i], i)
     while k < bot.kit.legs.route.len() - 1 && flat(bot.kit.legs.route[k].middle(), feet) < 0.9 { k += 1 }
     let yaw = bot.tick.now.yaw.to_f64()
     yaw += glide(off_course(yaw, feet, bot.kit.legs.route[k].middle()), 0.0, Gaze { yaw: bot.kit.gaze.yaw }, swift(bot), BRISK).0.to_f64()
+    if !bot.kit.ground.is_climb(a, b) { return .Some(dives(mut bot, b, yaw, goal)) }
     bot.faces(yaw, (a.y - b.y).to_f64() * 8.0)
-    let spot = if b.y < a.y && bot.kit.ground.atlas.holds(b) { bot.kit.ground.clear_of_wall(b) } else { b.middle() }
+    let spot = if b.y < a.y { bot.kit.ground.clear_of_wall(b) } else { b.middle() }
     spot.y = b.y.to_f64()
     bot.tick.hold |= bot.kit.body.grips(spot, yaw)
     let body = bot.kit.body

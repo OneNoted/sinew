@@ -2,7 +2,7 @@ import math
 import time
 
 from cases.walks import LANE, lane, misses
-from rig import case
+from rig import case, until
 
 
 @case("live.ladders")
@@ -31,3 +31,31 @@ def ladders(g):
     off, late = misses(g)
     g.note("turns that came a tick late", late)
     g.check("the look-ahead fits the game", not off, off[:5])
+
+
+@case("live.clutches")
+def clutches(g):
+    """Jumps from towers of 6, 10, 15 and 20 blocks into the water of his bucket, and is dropped twice while he waits."""
+    parts = []
+    for i, high in enumerate((6, 10, 15, 20)):
+        z = 10 + i * 12
+        parts += [("stone", -2, 0, z, 2, high - 1, z + 4), ("ladder[facing=south]", 1, 0, z + 5, 1, high - 1, z + 5)]
+    lane(g, *parts)
+    g.tell("clear Dev")
+    g.give(4, "water_bucket")
+    g.give(0, "iron_axe")
+    g.play()
+    for i, high in enumerate((22, 35)):
+        until(lambda: sum("waits for a fall" in line for line in g.lines()) > i, 120, "the script to wait")
+        time.sleep(1)
+        g.tell(f"tp Dev 3.5 {LANE + high} 2.5")
+        time.sleep(1)
+    said = g.finish(60)
+    way = [t for t in g.me.ticks() if t.n >= g.first]
+    g.note("ticks", way[-1].n - way[0].n)
+    g.note("health", min(t.health for t in way))
+    g.check("the script says it is done", said == "Clutches: done", said)
+    g.check("nothing hurt it", min(t.health for t in way) >= 20, min(t.health for t in way))
+    g.check("he still has the water", g.bag().get("water_bucket") == 1, g.bag())
+    wet = g.saved().find("water", (0, LANE, 25), 40)
+    g.check("no water is left where he landed", not wet, wet)
