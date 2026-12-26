@@ -95,6 +95,12 @@ priv fn Ground.clear_of_wall(g: Ground, c: Pos) -> marrow.Vec3d {
 /// True when a step of a route has to be followed exactly: on a ladder, on a vine or under water.
 fn Ground.is_narrow(g: Ground, a: Pos, b: Pos) -> bool { g.is_climb(a, b) || g.atlas.drowned(a) || g.atlas.drowned(b) }
 
+/// The place `to`, or the end of the first exact step on the way there. Only `threads` gets past one of those, also when the body is close to what comes after it.
+fn Legs.before_narrow(l: Legs, g: Ground, to: u64) -> u64 {
+    for i in l.next..to { if g.is_narrow(l.route[i - 1], l.route[i]) { return i } }
+    to
+}
+
 /// True when the body has done the step of the route that leads from `a` to `b`.
 priv fn has_done(bot: Bot, a: Pos, b: Pos) -> bool {
     let feet = bot.tick.now.feet
@@ -112,6 +118,7 @@ priv fn threads(mut bot: Bot, goal: Goal) -> Option<Step<bool>> {
         if i >= whole || !bot.kit.ground.is_narrow(bot.kit.legs.route[i - 1], bot.kit.legs.route[i]) { bot.kit.legs.rung = 0; bot.kit.legs.next = std.num.min(i, whole - 1); return .None }
         if !has_done(bot, bot.kit.legs.route[i - 1], bot.kit.legs.route[i]) { break }
         bot.kit.legs.rung += 1
+        bot.kit.legs.breath = 0
         bot.kit.legs.since = bot.run.ticks
     }
     let i = bot.kit.legs.rung
@@ -122,7 +129,7 @@ priv fn threads(mut bot: Bot, goal: Goal) -> Option<Step<bool>> {
     while k < bot.kit.legs.route.len() - 1 && flat(bot.kit.legs.route[k].middle(), feet) < 0.9 { k += 1 }
     let yaw = bot.tick.now.yaw.to_f64()
     yaw += glide(off_course(yaw, feet, bot.kit.legs.route[k].middle()), 0.0, Gaze { yaw: bot.kit.gaze.yaw }, swift(bot), BRISK).0.to_f64()
-    if !bot.kit.ground.is_climb(a, b) { return .Some(dives(mut bot, b, yaw, goal)) }
+    if !bot.kit.ground.is_climb(a, b) { return .Some(if fills_lungs(mut bot, a, b) { .More { why: "taking a breath" } } else { dives(mut bot, b, yaw, goal) }) }
     bot.faces(yaw, (a.y - b.y).to_f64() * 8.0)
     let spot = if b.y < a.y { bot.kit.ground.clear_of_wall(b) } else { b.middle() }
     spot.y = b.y.to_f64()

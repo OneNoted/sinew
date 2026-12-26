@@ -368,3 +368,19 @@ fn signs(mut stage: Stage) -> Vec<str> needs { marrow.Core, marrow.InputWrite, m
     frame()
     stage.sim.with_mutex { st => [g.content.clone() for g in st.glyphs] }
 }
+
+test "a script goes on also when the state was saved by the version before" {
+    let stage = Stage.flat()
+    defer stage.close()
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        stage.run(20) { => play("test", key: 'T') { bot => try bot.wait(160) } }
+        let text = std.text.from_utf8_lossy(save())
+        let old = "${text[..text.find(",\"top\":") ?? 0]}}"
+        assert text.contains("\"splash\":") && !old.contains("splash")
+        close()
+        load(std.bytes.of_str(old))
+        stage.run(5) { => play("test", key: 'T') { bot => try bot.wait(160) } }
+        assert save().len() > 0
+    }
+}

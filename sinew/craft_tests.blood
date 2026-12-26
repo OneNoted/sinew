@@ -219,3 +219,16 @@ test "smelt leaves a busy furnace alone and does not burn the player's tools" {
         }
     }
 }
+
+test "craft saves the planks that only one recipe takes when two kinds are equally many" {
+    let g = Stage.flat()
+    defer g.close()
+    teach(mut g, 1, TABLE, 1, 2, Vec.filled(4, "oak_planks|birch_planks"))
+    teach(mut g, 2, "oak_boat", 1, 3, ["oak_planks", "", "oak_planks", "oak_planks", "oak_planks", "oak_planks"])
+    g.give(0, "oak_planks", 5)
+    g.give(1, "birch_planks", 5)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 500) { bot => try bot.craft("oak_boat") } == "test: done"
+        assert g.carries("oak_boat") == 1 && g.carries("oak_planks") == 0
+    }
+}

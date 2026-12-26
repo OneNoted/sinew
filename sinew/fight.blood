@@ -16,9 +16,13 @@ struct Combat {
     home: Option<Pos> = .None
     /// The eyes of the nearest enderman. He does not look into them.
     eyes: Option<marrow.Vec3d> = .None
-    /// The health in the last tick, and the tick in which something last hurt him.
+    /// The health in the last tick, and the ticks in which something last hurt him and threw him, and where to.
     health: f32 = 20.0
     struck: u64 = 0
+    thrown: u64 = 0
+    kick: marrow.Vec3d = ZERO
+    /// Somebody peaceful who hit him.
+    foe: u64 = 0
 }
 
 /// Ticks in which he hits back at somebody who is peaceful otherwise.
@@ -187,16 +191,35 @@ priv struct Danger { id: u64, enemy: marrow.EntityInfo, count: u32 }
 /// True for monsters that attack on sight. One with a name belongs to somebody.
 priv fn hostile(id: ai.EntityId, e: marrow.EntityInfo) -> bool needs { Body } {
     if !alive(e) || e.flags & marrow.ENTITY_FLAG_HOSTILE == 0 || e.flags & (marrow.ENTITY_FLAG_PLAYER | marrow.ENTITY_FLAG_TAMED) != 0 { return false }
-    for kind in TOUCHY { if e.type_hash == hash_of(kind) { return false } }
-    !is_named(id)
+    !is_touchy(e) && !is_named(id)
 }
 
 /// Those who are peaceful until somebody makes them angry.
 const TOUCHY: [str; 7] = ["enderman", "zombified_piglin", "piglin", "wolf", "bee", "polar_bear", "panda"]
 
-/// True for one of them who is close and looks at him right after something has hurt him. One with a name or an owner is never meant.
-priv fn angry(bot: Bot, id: ai.EntityId, e: marrow.EntityInfo, d: f64) -> bool needs { Body } {
-    if bot.kit.combat.struck == 0 || bot.run.ticks > bot.kit.combat.struck + GRUDGE || d > 3.5 || !alive(e) || e.flags & marrow.ENTITY_FLAG_TAMED != 0 || !faces_him(bot, e, d) || is_named(id) { return false }
+/// Notices who hits him. A blow costs health and throws him back, and one of the touchy ones stands where he is thrown away from.
+/// A fall, hunger or a fire do not throw him anywhere, so nobody is blamed for those. One with a name or an owner is never meant.
+priv fn feels_blows(mut bot: Bot) needs { Body } {
+    let (now, tick) = (bot.tick.now, bot.run.ticks)
+    if bot.kit.expect is .Some(e) && std.f64.hypot(now.vel.x - e.vel.x, now.vel.z - e.vel.z) > 0.15 {
+        bot.kit.combat.thrown = tick
+        bot.kit.combat.kick = marrow.Vec3d { x: now.vel.x - e.vel.x, y: 0.0, z: now.vel.z - e.vel.z }
+    }
+    if now.health < std.mem.replace(mut bot.kit.combat.health, now.health) - 0.4 { bot.kit.combat.struck = tick }
+    let (hurt, kick) = (bot.kit.combat.struck, bot.kit.combat.kick)
+    if hurt == 0 || bot.kit.combat.thrown == 0 || tick > hurt + 3 || tick > bot.kit.combat.thrown + 3 { return }
+    let ids: [ai.EntityId; 16] = [ai.ENTITY_NULL; 16]
+    let (p, near) = (now.feet, 4.0f64)
+    let n = Body.entity_query_box(bot.kit.dim, marrow.Vec3d { x: p.x - 4.0, y: p.y - 2.0, z: p.z - 4.0 }, marrow.Vec3d { x: p.x + 4.0, y: p.y + 3.0, z: p.z + 4.0 }, mut ids)
+    for i in 0..n.to_u64() {
+        let .Some(e) = Body.entity_get(ids[i]) else { continue }
+        let d = flat(p, e.pos)
+        let away = (p.x - e.pos.x) * kick.x + (p.z - e.pos.z) * kick.z > d * std.f64.hypot(kick.x, kick.z) * 0.7
+        if d < near && away && is_touchy(e) && alive(e) && e.flags & marrow.ENTITY_FLAG_TAMED == 0 && !is_named(ids[i]) { near = d; bot.kit.combat.foe = ids[i].bits }
+    }
+}
+
+priv fn is_touchy(e: marrow.EntityInfo) -> bool {
     for kind in TOUCHY { if e.type_hash == hash_of(kind) { return true } }
     false
 }
@@ -219,7 +242,7 @@ priv fn threats(mut bot: Bot) -> Option<Danger> needs { Body } {
     for i in 0..n.to_u64() {
         let .Some(e) = Body.entity_get(ids[i]) else { continue }
         let d = flat(p, e.pos)
-        let strikes = angry(bot, ids[i], e, d)
+        let strikes = ids[i].bits == bot.kit.combat.foe && bot.run.ticks < bot.kit.combat.struck + GRUDGE && alive(e)
         if e.type_hash == hash_of("enderman") && !strikes {
             if bot.kit.combat.eyes is .None || bot.kit.combat.eyes is .Some(other) && apart(p, e.pos) < apart(p, other) {
                 bot.kit.combat.eyes = .Some(marrow.Vec3d { y: e.bb_max.y - 0.3, ..e.pos })
@@ -239,7 +262,7 @@ priv fn threats(mut bot: Bot) -> Option<Danger> needs { Body } {
 /// Watches out while the script does its work. Whoever comes too close is fought, and when that goes badly he runs, eats and comes back.
 priv fn defend(mut bot: Bot) needs { Body } fails { Stop } {
     let tick = bot.run.ticks
-    if bot.tick.now.health < std.mem.replace(mut bot.kit.combat.health, bot.tick.now.health) - 0.4 { bot.kit.combat.struck = tick }
+    feels_blows(mut bot)
     if bot.kit.combat.manual >= tick { return }
     let busy = bot.lanes.len() > 1 && bot.lanes[bot.lanes.len() - 1].name == "defence"
     if !busy && tick != 1 && tick % 4 != 0 { return }

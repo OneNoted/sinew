@@ -127,7 +127,7 @@ test "a goal at the foot of the cliff is reached with the water back in the buck
 }
 
 test "he catches himself also after a reload in the middle of a fall and in front of an open chest" {
-    for (name, high) in [("reload", 9i32), ("reload", 14), ("chest", 14)] {
+    for (name, high, z, late) in [("reload", 9i32, 6.6f64, 68.5f64), ("reload", 14, 6.6, 68.5), ("reload", 14, 16.5, 66.8), ("chest", 14, 6.6, 0.0)] {
         let stage = Stage.flat()
         defer stage.close()
         cliff(mut stage, high)
@@ -139,8 +139,8 @@ test "he catches himself also after a reload in the middle of a fall and in fron
             stage.tap('T')
             for i in 0..260 {
                 stage.run(1) { => play("test", key: 'T') { bot => try waits(mut bot, name == "chest", at(2, 64 + high, 0)) } }
-                if i == 60 { stage.body.pos = marrow.Vec3d { x: 0.5, y: (64 + high).to_f64(), z: 6.6 }; stage.body.vel = ZERO }
-                if name == "reload" && i > 60 && !loaded && stage.body.pos.y < 68.5 { loaded = true; let kept = save(); marrow.state_drop<Bot>(); load(kept) }
+                if i == 60 { stage.body.pos = marrow.Vec3d { x: 0.5, y: (64 + high).to_f64(), z }; stage.body.vel = ZERO }
+                if name == "reload" && i > 60 && !loaded && stage.body.pos.y < late { loaded = true; let kept = save(); marrow.state_drop<Bot>(); load(kept) }
                 deepest = std.num.max(deepest, stage.body.fell)
             }
         }

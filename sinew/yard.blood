@@ -328,12 +328,13 @@ fn Stage.skirmish(mut g: Stage, keys: u32, clicks: u32, eye: marrow.Vec3d, dir: 
         let z = e.pos.z + (eye.z - e.pos.z) * step
         let yaw = (std.f64.atan2(x - eye.x, eye.z - z) * 180.0 / std.f64.PI).to_f32()
         if !g.solid(pos_of(marrow.Vec3d { x, y: e.pos.y, z })) { let _ = marrow.WorldWrite.entity_set_pose(id, x, e.pos.y, z, yaw, 0.0) }
-        if d < 1.7 && !blocks && g.ticks % 20 == 0 {
+        if d < 1.7 && std.f64.abs(eye.y - EYE - e.pos.y) < 2.0 && !blocks && g.ticks % 20 == 0 {
             g.sim.with_mutex { st =>
                 let v = st.local_player_vitals ?? marrow.player_vitals_empty()
                 v.health -= 3.0
                 st.local_player_vitals = .Some(v)
             }
+            g.body.vel = marrow.Vec3d { x: (eye.x - e.pos.x) / std.num.max(d, 0.1) * 0.4, y: 0.36, z: (eye.z - e.pos.z) / std.num.max(d, 0.1) * 0.4 }
         }
         let (lo, hi): (f64, f64) = (0.0, near)
         for (start, delta, low, high) in [(eye.x, dir.x, e.bb_min.x, e.bb_max.x), (eye.y, dir.y, e.bb_min.y, e.bb_max.y), (eye.z, dir.z, e.bb_min.z, e.bb_max.z)] {

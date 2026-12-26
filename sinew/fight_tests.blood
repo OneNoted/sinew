@@ -171,7 +171,7 @@ test "fight takes the target the script chose before a nearby enemy" {
 fn hurts_by(mut g: Stage, much: f32) { g.sim.with_mutex { st => { let v = st.local_player_vitals ?? marrow.player_vitals_empty(); v.health -= much; st.local_player_vitals = .Some(v) } } }
 
 test "somebody peaceful who hits him gets hit back, and one who does not is left alone" {
-    for (kind, hits) in [("zombified_piglin", true), ("zombified_piglin", false), ("wolf", true)] {
+    for (kind, hits, thrown) in [("zombified_piglin", true, true), ("zombified_piglin", false, false), ("wolf", true, true), ("wolf", true, false)] {
         let g = Stage.flat()
         defer g.close()
         armed(mut g)
@@ -181,11 +181,11 @@ test "somebody peaceful who hits him gets hit back, and one who does not is left
             marrow.sim_set_entity_flags(g.sim, g.mobs[0], marrow.ENTITY_FLAG_LIVING | marrow.ENTITY_FLAG_MOB | (if kind == "wolf" { 0 } else { marrow.ENTITY_FLAG_HOSTILE }))
             g.tap('T')
             for i in 0..160 {
-                if hits && i == 20 { hurts_by(mut g, 3.0) }
+                if hits && i == 20 { hurts_by(mut g, 3.0); if thrown { g.body.vel.z -= 0.4; g.body.vel.y = 0.36 } }
                 g.run(1) { => play("test", key: 'T') { bot => try bot.wait(120) } }
             }
-            dbg("$kind hits $hits: ${g.blows.len()} blows")
-            assert (g.blows.len() > 0) == hits
+            dbg("$kind hits $hits, thrown $thrown: ${g.blows.len()} blows")
+            assert (g.blows.len() > 0) == thrown
         }
     }
 }

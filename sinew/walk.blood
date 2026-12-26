@@ -50,6 +50,8 @@ struct Legs {
     end: u64 = 1
     /// The last tick in which the hand needed the water bucket for the next step.
     wets: u64 = 0
+    /// Ticks it has waited for air before this dive.
+    breath: u32 = 0
     /// The place of the route it climbs or dives to now, or 0.
     rung: u64 = 0
     /// It goes to the middle of the block and turns to the landing first, because the leap does not work from where it stood.
@@ -149,6 +151,7 @@ priv fn walk_on(mut bot: Bot, goal: Goal) -> Step<bool> needs { Body } {
 priv fn begins(mut bot: Bot, from: Pos, goal: Goal) needs { Body } {
     bot.kit.plan.tired = bot.tick.now.food <= 6
     bot.kit.plan.plunges = plunges(bot)
+    bot.kit.plan.bend = 5.0 + 90.0 / std.num.max(swift(bot), 0.1).to_f64()
     bot.kit.plan.begin(bot.kit.ground, from, goal)
 }
 
@@ -448,7 +451,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     if threads(mut bot, goal) is .Some(step) { return step }
     let whole = bot.kit.legs.route.len() - 1
     let (far, off) = bot.kit.legs.along(now.feet, bot.kit.legs.next, whole)
-    bot.kit.legs.next = std.num.clamp(far.to_u64() + 1, 1, whole)
+    bot.kit.legs.next = bot.kit.legs.before_narrow(bot.kit.ground, std.num.clamp(far.to_u64() + 1, 1, whole))
     let last = bot.kit.legs.brink(bot.kit.ground, now.feet)
     bot.kit.legs.end = last
     let ends = last == whole
@@ -462,7 +465,6 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
         }
     }
     if !ends && flat(now.feet, bot.kit.legs.route[last].middle()) < 1.0 && std.f64.abs(now.feet.y - bot.kit.legs.route[last].y.to_f64()) < 1.0 && bot.kit.ground.is_narrow(bot.kit.legs.route[last], bot.kit.legs.route[last + 1]) {
-        if fills_lungs(mut bot, bot.kit.legs.route[last + 1]) { return .More { why: "taking a breath" } }
         bot.kit.legs.rung = last + 1
         bot.kit.legs.since = bot.run.ticks
         bot.kit.racer.stops()

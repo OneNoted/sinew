@@ -462,7 +462,7 @@ priv fn turn_to(bot: Bot, to: marrow.Vec3d) -> (f32, f32) {
 fn Bot.note(mut bot: Bot, line: str) { bot.notes.push(line.clone()) }
 
 @derive(std.Json)
-priv struct Saved { name: str, key: u32, mode: Mode, note: str, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos>, box: Option<Pos>, placed: Vec<Placed>, agreed: Vec<str>, top: f64, splash: Splash }
+priv struct Saved { name: str, key: u32, mode: Mode, note: str, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos>, box: Option<Pos>, placed: Vec<Placed>, agreed: Vec<str>, top: f64 = -1.0e9, splash: Splash = Splash {} }
 
 /// Most bytes that Marrow carries over a reload, with a little room.
 const LUGGAGE: u64 = 65_000

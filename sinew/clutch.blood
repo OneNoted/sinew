@@ -137,7 +137,8 @@ fn clutches(mut bot: Bot) needs { Body } {
     bot.tick.click = if Body.player_selected_slot(0) == slot { 0 } else { 1u32 << (marrow.ACTION_HOTBAR_1 + slot) }
     bot.tick.hold = bot.kit.body.grips(spot, yaw) & ~LEAP
     bot.faces(yaw, 1000.0)
-    if now.feet.y - spot.y > POURS || now.pitch < 80.0 || flat(now.feet, spot) > 0.6 || !holds_item("water_bucket") { return }
+    let seen = now.target is .Some(c) && c.x == to.x && c.z == to.z
+    if now.feet.y - spot.y > POURS && !seen || now.pitch < 80.0 || flat(now.feet, spot) > 0.6 || !holds_item("water_bucket") { return }
     bot.tick.tap(marrow.ACTION_USE)
     bot.kit.splash.poured = bot.run.ticks
 }

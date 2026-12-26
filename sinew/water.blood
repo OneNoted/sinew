@@ -1,8 +1,7 @@
 namespace sinew
 
-/// Ticks under water that one breath is enough for, with some to spare, and what a bend costs.
+/// Ticks under water that one breath is enough for, with some to spare.
 const BREATH: f64 = 270.0
-const BEND: f64 = 9.0
 /// How deep under the surface he looks for a way on.
 const DEEPEST: i32 = 24
 
@@ -73,7 +72,7 @@ fn Planner.chokes(p: Planner, g: Ground) -> bool {
         if !g.atlas.drowned(b) { spent = 0.0; caught = false; continue }
         let (x, y, z) = (b.x - a.x, b.y - a.y, b.z - a.z)
         let to = at(std.num.clamp(x, -1, 1), std.num.clamp(y, -1, 1), std.num.clamp(z, -1, 1))
-        spent += (std.i32.abs(x) + std.i32.abs(y) + std.i32.abs(z)).to_f64() * SWIM + (if to == was { 0.0 } else { BEND })
+        spent += (std.i32.abs(x) + std.i32.abs(y) + std.i32.abs(z)).to_f64() * SWIM + (if to == was { 0.0 } else { p.bend })
         was = to
         if spent > BREATH && !caught { return true }
     }
@@ -83,9 +82,10 @@ fn Planner.chokes(p: Planner, g: Ground) -> bool {
 /// True while his eyes are under water. Nothing that can wait may stop him then.
 fn Now.dives(n: Now) -> bool { n.in_water && n.air < 300 }
 
-/// Waits at the surface until the lungs are full before a way leads down.
-fn fills_lungs(mut bot: Bot, next: Pos) -> bool {
-    if !bot.kit.ground.atlas.drowned(next) || bot.tick.now.air >= 290 { return false }
+/// Waits at the surface until the lungs are full before a way leads down. Under a roof there is nothing to wait for.
+fn fills_lungs(mut bot: Bot, here: Pos, next: Pos) -> bool {
+    if !bot.kit.ground.atlas.drowned(next) || bot.kit.ground.atlas.drowned(here) || bot.tick.now.air >= 290 || bot.kit.legs.breath > 160 { return false }
+    bot.kit.legs.breath += 1
     bot.tick.press(marrow.ACTION_JUMP)
     bot.kit.legs.since = bot.run.ticks
     true

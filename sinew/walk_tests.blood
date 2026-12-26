@@ -597,12 +597,12 @@ test "he dives through a hole in the wall under water and comes up behind it" {
 }
 
 /// Swims through a flooded tunnel to the other side and answers the least air he had, 300 when he did not go.
-fn dives_through(mut stage: Stage, to: Goal, food: u32) -> (str, i32) {
+fn dives_through(mut stage: Stage, to: Goal, food: u32, turn: f32 = 30.0) -> (str, i32) {
     let (least, said): (i32, str) = (300, "")
     provide { marrow.SimHost(stage.sim), Body.Live } {
         stage.tap('T')
         for _ in 0..900 {
-            stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, to) } }
+            stage.run(1) { => play("test", key: 'T', rules: Rules { turn }) { bot => try goes(mut bot, to) } }
             let air = stage.sim.with_mutex { st => { let v = st.local_player_vitals ?? marrow.player_vitals_empty(); if v.air < 250 { v.food = std.num.min(v.food, food); st.local_player_vitals = .Some(v) }; v.air } }
             least = std.num.min(least, air)
             said = last(stage)
@@ -630,14 +630,39 @@ priv fn siphon(mut stage: Stage, long: i32, bends: i32) {
 }
 
 test "he comes up with air left, also from a tunnel with bends and when he gets hungry in it" {
-    for (long, bends, food) in [(20i32, 0i32, 20u32), (28, 3, 20), (34, 0, 12), (40, 0, 20)] {
+    for (long, bends, food, turn) in [(20i32, 0i32, 20u32, 30.0f32), (28, 3, 20, 30.0), (34, 0, 12, 30.0), (40, 0, 20, 30.0), (18, 2, 20, 30.0), (18, 2, 20, 1.0)] {
         let stage = Stage.flat()
         defer stage.close()
         siphon(mut stage, long, bends)
         stage.give(2, "bread", 8)
-        let (said, least) = dives_through(mut stage, at(0, 64, 16 + long).goal(), food)
-        dbg("$long long, $bends bends: $said, least air $least")
+        let (said, least) = dives_through(mut stage, at(0, 64, 16 + long).goal(), food, turn)
+        dbg("$long long, $bends bends, turn $turn: $said, least air $least")
         assert least > 20
         assert long > 34 || bends > 0 || said == "test: done"
+    }
+}
+
+test "he takes no breath under a roof, and between two tunnels he does" {
+    for name in ["reload", "pool"] {
+        let stage = Stage.flat()
+        defer stage.close()
+        let long = if name == "pool" { 64i32 } else { 10 }
+        siphon(mut stage, long, 0)
+        if name == "pool" { stage.build("water", at(-1, 60, 41), at(1, 63, 44)); stage.build("air", at(-1, 64, 41), at(1, 68, 44)) }
+        let (least, loaded, said): (i32, bool, str) = (300, false, "")
+        let ticks: u32 = 0
+        provide { marrow.SimHost(stage.sim), Body.Live } {
+            stage.tap('T')
+            while ticks < 1200 && !said.starts_with("test: ") {
+                stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, at(0, 64, 16 + long).goal()) } }
+                ticks += 1
+                if name == "reload" && !loaded && stage.body.pos.z > 14.0 { loaded = true; let raw = save(); close(); load(raw) }
+                least = std.num.min(least, stage.sim.with_mutex { st => (st.local_player_vitals ?? marrow.player_vitals_empty()).air })
+                said = last(stage)
+            }
+        }
+        dbg("$name: $said in $ticks ticks, least air $least, at ${stage.body.pos.y} ${stage.body.pos.z}")
+        assert said == "test: done"
+        assert least > 20
     }
 }

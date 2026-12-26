@@ -31,6 +31,8 @@ struct Planner {
     plunges: i32 = 0
     /// The way it found leads too far without air. Now it looks for one that stays at the surface.
     gasps: bool = false
+    /// Ticks for a bend under water. They depend on how fast the view may turn.
+    bend: f64 = 9.0
     state: Hunt = .Idle
     goal: Goal = .Column { x: 0, z: 0 }
     /// Where the atlas was when the search began.
