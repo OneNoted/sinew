@@ -140,6 +140,10 @@ That keeps his speed. He may land on a block much too fast to stand there, becau
 
 ![Twenty-five leaps from block to block, high above a snowy hill](https://raw.githubusercontent.com/OneNoted/sinew/media/parkour.webp)
 
+A ladder, a vine and a way under water are followed place by place. For a fall into the water of his bucket he works out when he hits the ground, turns the view down and pours at the last moment.
+
+![Up a ladder, off a tower with a water bucket, through a hole in a wall under water and up a vine](https://raw.githubusercontent.com/OneNoted/sinew/media/moves.webp)
+
 The way itself comes from a search over what the game has loaded, about a hundred blocks around him. It needs less than half a microsecond for each place it looks at: a way of a hundred blocks over wooded hills takes less than a millisecond, and one through a maze takes two and a half. Both searches share about 0.8 milliseconds of a tick and go on in the next one, so the game does not stutter. In the real game a normal tick of Sinew takes about a tenth of a millisecond.
 
 These are numbers of one desktop computer. `blood bench sinew` measures them on yours.
