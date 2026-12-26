@@ -74,6 +74,7 @@ struct Kit {
     legs: Legs = Legs {}
     racer: Racer = Racer {}
     hands: Hands = Hands {}
+    book: Book = Book {}
     scan: Scan = Scan {}
     grudges: Vec<Grudge> = []
     shunned: Vec<Pos> = []
@@ -234,10 +235,10 @@ priv fn Bot.begin(mut bot: Bot, name: str, o: Play) needs { Body } {
 /// Forgets the job. What stays are the big arrays, the servers the player agreed to and the blocks `clean_up` has to take back.
 priv fn Bot.clear(mut bot: Bot, move run: Run) {
     let Bot { agreed, keys, kit, .. } = std.mem.replace(mut bot, Bot {})
-    let Kit { ground, plan, hands, .. } = move kit
+    let Kit { ground, plan, book, hands, .. } = move kit
     let Hands { kinds, placed, .. } = move hands
     for p in mut placed { p.tower = false }
-    bot = Bot { run, agreed, keys, kit: Kit { ground, plan, hands: Hands { kinds, placed } } }
+    bot = Bot { run, agreed, keys, kit: Kit { ground, plan, book, hands: Hands { kinds, placed } } }
     bot.kit.ground.reread()
     bot.kit.ground.seq = 0
     bot.kit.plan.forget()

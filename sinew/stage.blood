@@ -20,6 +20,8 @@ pub struct Stage {
     priv drops: Vec<Drop> = []
     priv names: Vec<str> = []
     priv crates: Vec<Crate> = []
+    priv grid: Vec<marrow.StackHandle> = []
+    priv table: bool = false
     /// The box whose screen is open.
     priv open: Option<u64> = .None
     priv repairs: Vec<Repair> = []

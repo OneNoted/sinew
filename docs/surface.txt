@@ -19,6 +19,9 @@ body:
 pub service Body
 pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead }
 
+craft:
+pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop }
+
 hands:
 pub fn Bot.dig<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
 pub struct Gather {

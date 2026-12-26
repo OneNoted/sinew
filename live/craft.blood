@@ -1,0 +1,6 @@
+namespace live
+
+pub fn make_pick(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let iron = bot.find_all("crafting_table", radius: 5)?
+    bot.craft(if iron.is_empty() { "wooden_pickaxe" } else { "iron_pickaxe" })?
+}
