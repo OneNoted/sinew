@@ -59,3 +59,27 @@ def clutches(g):
     g.check("he still has the water", g.bag().get("water_bucket") == 1, g.bag())
     wet = g.saved().find("water", (0, LANE, 25), 40)
     g.check("no water is left where he landed", not wet, wet)
+
+
+@case("live.divers")
+def divers(g):
+    """Through a hole in a wall under water and a tunnel of 20 blocks full of water, there and back."""
+    lane(
+        g, ("water", -5, -8, 6, 5, -1, 24), ("stone", -6, -8, 14, 6, 8, 15), ("water", -3, -6, 14, -3, -5, 15),
+        ("water", -1, -6, 32, 1, -1, 36), ("water", 0, -6, 37, 0, -6, 56), ("water", -1, -6, 57, 1, -1, 61), ("stone", -6, 0, 46, 6, 8, 46),
+    )
+    g.tell("clear Dev")
+    g.play()
+    for name, after in (("under water", 6), ("in the tunnel", 8)):
+        time.sleep(after)
+        g.picture(name)
+    said = g.finish(120)
+    way = [t for t in g.me.ticks() if t.n >= g.first]
+    g.note("ticks", way[-1].n - way[0].n)
+    g.check("the script says it is done", said == "Divers: done", said)
+    g.check("it went to the other end", max(t.z for t in way) > 69.5, max(t.z for t in way))
+    g.check("it came back", math.dist(way[-1][1:4], (0.5, LANE, 0.5)) < 0.7, way[-1][1:4])
+    g.check("nothing hurt it", min(t.health for t in way) >= 20, min(t.health for t in way))
+    off, late = misses(g)
+    g.note("turns that came a tick late", late)
+    g.check("the look-ahead fits the game", not off, off[:5])

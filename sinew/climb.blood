@@ -7,26 +7,25 @@ const UP: f64 = 8.6
 const DOWN: f64 = 6.7
 const GRAB: f64 = 5.0
 
-/// Where the wall is that carries a ladder. Its thin box closes that side of the cell.
+/// Marks a ladder. Its thin box closes the side of the cell where the wall is that carries it, one of the `WALLS`.
+const RAIL: u8 = 128
 const WALLS: [(str, i32, i32); 4] = [("facing=north", 0, 1), ("facing=south", 0, -1), ("facing=west", 1, 0), ("facing=east", -1, 0)]
 
 /// The byte of a ladder or a vine.
 fn hold_code(name: str, raw: str) -> u8 {
-    if name == "ladder" { for i in 0..4u64 { if raw.contains(WALLS[i].0) { return FREE | HOLD | ((i.to_u8() + 1) << 3) } } }
+    if name == "ladder" { for i in 0..4u64 { if raw.contains(WALLS[i].0) { return FREE | HOLD | RAIL | (i << 3).to_u8() } } }
     FREE | HOLD
 }
 
-/// The side of a cell that a ladder closes, or nothing.
-fn Atlas.wall_of(a: Atlas, c: Pos) -> Option<(i32, i32)> {
-    if !a.holds(c) || a.near(c) >> 3 & 7 == 0 { return .None }
-    let w = WALLS[((a.near(c) >> 3 & 7) - 1).to_u64()]
+/// The side of a cell that its byte closes with a ladder, or nothing.
+fn wall_of(code: u8) -> Option<(i32, i32)> {
+    if code & (RAIL | 7) != RAIL | FREE { return .None }
+    let w = WALLS[(code >> 3 & 3).to_u64()]
     .Some((w.1, w.2))
 }
 
-/// True when a ladder is in the way of a level step.
-fn Atlas.railed(a: Atlas, from: Pos, dx: i32, dz: i32) -> bool {
-    a.wall_of(from) is .Some(w) && w.0 * dx + w.1 * dz > 0 || a.wall_of(from.plus(dx, 0, dz)) is .Some(w) && w.0 * dx + w.1 * dz < 0
-}
+/// True when the ladder of this byte is in the way of a step out of its cell.
+fn is_railed(code: u8, dx: i32, dz: i32) -> bool { wall_of(code) is .Some(w) && w.0 * dx + w.1 * dz > 0 }
 
 /// True when a body can hold on in a cell.
 fn Atlas.holds(a: Atlas, c: Pos) -> bool { a.near(c) & (HOLD | 7) == HOLD | FREE }
@@ -36,7 +35,7 @@ priv fn Ground.climbs_from(g: Ground, at: Pos, mut out: Vec<(Pos, f64)>) {
     out.clear()
     let (foot, holds, roof) = (g.atlas.foot(at), g.atlas.holds(at), g.atlas.kind(at.up(2)) == FREE)
     let hangs = holds && foot.how is .No
-    if !hangs && foot.how is .No || foot.gate != 0 { return }
+    if !hangs && foot.how is .No || foot.gate & GATE == GATE { return }
     if g.atlas.holds(at.up()) && roof { out.push((at.up(), UP + (if foot.how is .Wet { UP } else { 0.0 }))) }
     if hangs {
         for d in 1..4i32 {
@@ -47,13 +46,13 @@ priv fn Ground.climbs_from(g: Ground, at: Pos, mut out: Vec<(Pos, f64)>) {
     }
     for (dx, dz) in SIDES[0..4] {
         let side = at.plus(dx, 0, dz)
-        if g.atlas.railed(at, dx, dz) && passes(g, side) { continue }
+        if passes(g, side) && (is_railed(g.atlas.near(at), dx, dz) || is_railed(g.atlas.near(side), - dx, - dz)) { continue }
         let next = g.atlas.foot(side)
         if !passes(g, side) {
             let top = g.atlas.foot(side.up())
-            if hangs && roof && top.how is .Dry && top.gate == 0 { out.push((side.up(), UP + GRAB)) }
+            if hangs && roof && top.how is .Dry && top.gate & GATE != GATE { out.push((side.up(), UP + GRAB)) }
         } else if !(next.how is .No) {
-            if hangs && next.gate == 0 { out.push((side, GRAB)) }
+            if hangs && next.gate & GATE != GATE { out.push((side, GRAB)) }
         } else if g.atlas.holds(side) {
             out.push((side, GRAB))
         } else if g.atlas.holds(side.down()) {
@@ -68,16 +67,8 @@ fn Ground.is_climb(g: Ground, a: Pos, b: Pos) -> bool {
     a.x == b.x && a.z == b.z || g.atlas.holds(a) && g.atlas.foot(a).how is .No || g.atlas.holds(b) && g.atlas.foot(b).how is .No
 }
 
-/// True when some cell around a place holds a body.
-priv fn Ground.near_hold(g: Ground, at: Pos) -> bool {
-    if g.atlas.holds(at) || g.atlas.holds(at.up()) { return true }
-    for (dx, dz) in SIDES[0..4] { if g.atlas.holds(at.plus(dx, 0, dz)) || g.atlas.holds(at.plus(dx, -1, dz)) { return true } }
-    false
-}
-
 /// Offers the climbs from a place.
 fn Planner.climb_off(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32, extra: f64) {
-    if !g.near_hold(at) { return }
     let ways: Vec<(Pos, f64)> = []
     g.climbs_from(at, mut ways)
     for way in ways { p.offer(slot, way.0, base, way.1 + extra) }
@@ -97,7 +88,7 @@ fn Planner.climbs_behind(mut p: Planner, g: Ground, c: Pos) {
 /// The spot in a cell where a body slides down without rubbing on the ladder: a little away from the wall that carries it.
 priv fn Ground.clear_of_wall(g: Ground, c: Pos) -> marrow.Vec3d {
     let spot = c.middle()
-    if g.atlas.wall_of(c) is .Some(w) { spot.x -= w.0.to_f64() * 0.12; spot.z -= w.1.to_f64() * 0.12 }
+    if wall_of(g.atlas.near(c)) is .Some(w) { spot.x -= w.0.to_f64() * 0.12; spot.z -= w.1.to_f64() * 0.12 }
     spot
 }
 

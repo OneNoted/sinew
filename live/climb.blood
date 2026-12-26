@@ -22,3 +22,10 @@ pub fn clutches(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
         bot.wait(40)?
     }
 }
+
+/// Through a hole in a wall under water and a flooded tunnel, and back again.
+pub fn divers(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.goto(sinew.at(0, 151, 70))?
+    bot.log("half way")?
+    bot.goto(sinew.at(0, 151, 0))?
+}

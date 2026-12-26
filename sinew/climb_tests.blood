@@ -103,3 +103,14 @@ test "he does not try to walk through a ladder that stands in a doorway" {
     stage.put("air", at(1, 65, 8))
     assert travel(mut stage, at(0, 64, 14).goal()).said == "test: done"
 }
+
+test "a ladder that begins on a ledge is reached with a step up" {
+    let stage = Stage.flat()
+    defer stage.close()
+    tower(mut stage, 8, RUNGS)
+    stage.build("stone", at(-3, 64, 8), at(3, 64, 9))
+    let trip = travel(mut stage, at(0, 72, 13).goal())
+    dbg("ledge: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said == "test: done"
+    assert trip.ticks < 130
+}

@@ -167,14 +167,13 @@ priv const SIDES: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (
 /// Ticks for one step from a place, or nothing when there is no way. The place below or above is found here too.
 priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(Pos, f64)> {
     let to = from.plus(dx, 0, dz)
-    if g.atlas.railed(from, dx, dz) { return .None }
     let slant = dx != 0 && dz != 0
     let far: f64 = if slant { ROOT2 } else { 1.0 }
     let wet = foot.how is .Wet
     let beside = !slant || passes(g, from.plus(dx, 0, 0)) && passes(g, from.plus(0, 0, dz))
     if !beside && !wet && around_corner(g, from, foot, dx, dz) is .Some(way) { return .Some(way) }
     let level = g.atlas.foot(to)
-    if foot.gate | level.gate != 0 && (slant || !foot.lets(dx, dz) || !level.lets(dx, dz)) { return .None }
+    if foot.gate | level.gate != 0 && (slant || !foot.lets(dx, dz) || !level.lets(- dx, - dz)) { return .None }
     if !(level.how is .No) {
         if !beside { return .None }
         let rise = level.low - foot.high
@@ -183,7 +182,7 @@ priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(P
         return .None
     }
     let above = g.atlas.foot(to.up())
-    if above.gate != 0 { return .None }
+    if above.gate != 0 && (above.gate & GATE == GATE || slant || !above.lets(- dx, - dz)) { return .None }
     if !(above.how is .No) {
         let rise = above.low - foot.high
         if rise > (if wet { 4 } else { 20 }) || g.atlas.kind(from.up(2)) != FREE { return .None }
@@ -233,17 +232,17 @@ priv fn grudge_of(grudges: [Grudge], at: Pos) -> f64 {
 
 priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32, grudges: [Grudge]) {
     let foot = g.atlas.foot(at)
-    p.climb_off(g, slot, at, base, grudge_of(grudges, at))
-    p.swim_off(g, slot, at, base)
     if foot.how is .No {
-        if g.atlas.holds(at) { return }
-        if g.atlas.is_wet(at) { return }
+        if g.atlas.holds(at) { p.climb_off(g, slot, at, base, grudge_of(grudges, at)); return }
+        if g.atlas.is_wet(at) { p.swim_off(g, slot, at, base); return }
         for d in 1..4i32 { if !(g.atlas.foot(at.down(d)).how is .No) { p.offer(slot, at.down(d), base, 6.0); return } }
     }
-    let extra = grudge_of(grudges, at)
+    let (extra, holds) = (grudge_of(grudges, at), g.atlas.holds(at.up()))
     for (dx, dz) in SIDES[0..4] {
-        let kind = g.atlas.kind(at.plus(dx, 0, dz))
-        if kind == HARM || g.atlas.kind(at.plus(dx, -1, dz)) == HARM { extra += 4.0 }
+        let (side, low) = (g.atlas.near(at.plus(dx, 0, dz)), g.atlas.near(at.plus(dx, -1, dz)))
+        let kind = side & 7
+        if kind == HARM || low & 7 == HARM { extra += 4.0 }
+        holds = holds || side & (HOLD | 7) == HOLD | FREE || low & (HOLD | 7) == HOLD | FREE
         if kind == UNREAD {
             let rank = base.to_f64() / FINE + p.goal.left(at) * 1.2 + 10.0 + p.learned_of(at)
             if rank < p.edge_rank { p.edge = .Some(at); p.edge_rank = rank }
@@ -256,6 +255,8 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
         } } }
     }
     if foot.how is .No { return }
+    if holds { p.climb_off(g, slot, at, base, extra) }
+    if foot.how is .Wet { p.swim_off(g, slot, at, base) }
     for (dx, dz) in SIDES {
         if step_to(g, at, foot, dx, dz) is .Some(way) { p.offer(slot, way.0, base, way.1 + extra) }
     }
