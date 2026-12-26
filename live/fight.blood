@@ -1,0 +1,14 @@
+namespace live
+
+pub fn duel(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    for kind in ["zombie", "skeleton", "creeper"] {
+        let found = bot.find_entities(kind, radius: 16, height: 4)?
+        if found.get_view(0) is .Some(e) { bot.fight(e)?; return }
+    }
+    fail sinew.trouble("nobody to fight")
+}
+
+pub fn night_shift(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.collect("oak_log", 4)?
+    bot.store("oak_log")?
+}

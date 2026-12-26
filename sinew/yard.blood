@@ -305,3 +305,55 @@ priv fn lay_out(mut slots: Vec<marrow.StackHandle>, first: u64, r: marrow.SimRec
     next[0] = marrow.StackHandle { key: resource.ResourceKey { bits: r.info.result_hash }, amount: r.info.result_count.to_i64(), aux_val: 0 }
     slots = move next
 }
+
+fn Stage.skirmish(mut g: Stage, keys: u32, clicks: u32, eye: marrow.Vec3d, dir: marrow.Vec3d, wall: f64) -> ai.EntityId needs { Body, marrow.WorldRead, marrow.WorldWrite } {
+    if held(clicks, marrow.ACTION_SWAP_HANDS) {
+        let i = g.slot.to_u64()
+        g.sim.with_mutex { st =>
+            let hand = st.players[0].inv[i]
+            st.players[0].inv[i] = st.players[0].inv[40]
+            st.players[0].inv[40] = hand
+        }
+    }
+    if g.mobs.is_empty() { return ai.ENTITY_NULL }
+    let (near, hit) = (std.num.min(wall, 3.0), ai.ENTITY_NULL)
+    let blocks = held(keys, marrow.ACTION_USE) && shield()
+    if blocks { g.blocked += 1 }
+    for id in g.mobs {
+        let .Some(e) = Body.entity_get(id) else { continue }
+        if e.health <= 0.0 { continue }
+        let d = flat(eye, e.pos)
+        let step = (if d > 1.4 { 0.105f64 } else { 0.0 }) / std.num.max(0.1, d)
+        let x = e.pos.x + (eye.x - e.pos.x) * step
+        let z = e.pos.z + (eye.z - e.pos.z) * step
+        let yaw = (std.f64.atan2(x - eye.x, eye.z - z) * 180.0 / std.f64.PI).to_f32()
+        if !g.solid(pos_of(marrow.Vec3d { x, y: e.pos.y, z })) { let _ = marrow.WorldWrite.entity_set_pose(id, x, e.pos.y, z, yaw, 0.0) }
+        if d < 1.7 && !blocks && g.ticks % 20 == 0 {
+            g.sim.with_mutex { st =>
+                let v = st.local_player_vitals ?? marrow.player_vitals_empty()
+                v.health -= 3.0
+                st.local_player_vitals = .Some(v)
+            }
+        }
+        let (lo, hi): (f64, f64) = (0.0, near)
+        for (start, delta, low, high) in [(eye.x, dir.x, e.bb_min.x, e.bb_max.x), (eye.y, dir.y, e.bb_min.y, e.bb_max.y), (eye.z, dir.z, e.bb_min.z, e.bb_max.z)] {
+            if std.f64.abs(delta) < 1.0e-8 {
+                if start < low || start > high { hi = -1.0 }
+                continue
+            }
+            let (a, b) = ((low - start) / delta, (high - start) / delta)
+            lo = std.num.max(lo, std.num.min(a, b))
+            hi = std.num.min(hi, std.num.max(a, b))
+        }
+        if lo <= hi { near = lo; hit = id }
+    }
+    if held(clicks, marrow.ACTION_ATTACK) {
+        g.blows.push(g.ticks)
+        if hit.bits != 0 {
+            let item = Body.player_slot_get(ME, g.slot.to_u16())
+            let damage = Body.item_attribute_modifier(item.key.bits, 0, hash_of("attack_damage"), 0) ?? 0.0
+            let _ = marrow.WorldWrite.apply_damage(hit, hash_of("player_attack"), 1.0 + damage.to_f32(), ai.ENTITY_NULL)
+        }
+    }
+    hit
+}

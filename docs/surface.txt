@@ -22,6 +22,9 @@ pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, 
 craft:
 pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop }
 
+fight:
+pub fn Bot.fight(mut bot: Bot, who: Entity) needs { Body } fails { Stop }
+
 hands:
 pub fn Bot.dig<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
 pub struct Gather {
@@ -61,6 +64,7 @@ pub struct Rules {
     pub most_fall: u32 = 3
     pub turn: f32 = 30.0
     pub break_builds: bool = false
+    pub defends: bool = true
 }
 pub struct Play {
     pub key: u32 = 'K'

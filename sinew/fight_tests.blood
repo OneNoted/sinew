@@ -1,0 +1,152 @@
+namespace sinew
+
+fn monster(mut g: Stage, kind: str, spot: Pos) -> Entity needs { marrow.WorldWrite } {
+    let code = g.mobs.len().to_u32() + 3
+    marrow.sim_register_def(g.sim, 4, hash_of(kind), code)
+    let id = marrow.WorldWrite.spawn_entity(code, 0, marrow.Vec3d { y: spot.y.to_f64(), ..spot.middle() }, 0.3, 1.95, 20.0)
+    marrow.sim_set_entity_flags(g.sim, id, marrow.ENTITY_FLAG_HOSTILE | marrow.ENTITY_FLAG_LIVING)
+    g.mobs.push(id)
+    Entity { id: id.bits, at: spot, health: 20.0 }
+}
+
+fn armed(mut g: Stage) {
+    g.give(0, "wooden_sword", 1)
+    g.give(2, "shield", 1)
+    g.give(14, "diamond_sword", 1)
+    for (name, damage) in [("wooden_sword", 3.0f64), ("diamond_sword", 6.0)] {
+        marrow.sim_set_item_attribute_modifier(g.sim, hash_of(name), 0, hash_of("attack_damage"), 0, damage)
+        marrow.sim_set_item_attribute_modifier(g.sim, hash_of(name), 0, hash_of("attack_speed"), 0, -2.4)
+    }
+}
+
+test "fight takes the better sword, blocks and waits between blows" {
+    let g = Stage.flat()
+    defer g.close()
+    armed(mut g)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let who = monster(mut g, "zombie", at(6, 64, 5))
+        assert plays(mut g, 250) { bot => try bot.fight(who) } == "test: done"
+        assert g.blows.len() == 3 && g.blocked > 0
+        assert g.blows[1] >= g.blows[0] + 13 && g.blows[2] >= g.blows[1] + 13
+        assert shield()
+        assert Body.player_slot_get(ME, g.slot.to_u16()).key.bits == hash_of("diamond_sword")
+    }
+}
+
+test "fight only the named one the script chose and keep a full other hand" {
+    let g = Stage.flat()
+    defer g.close()
+    armed(mut g)
+    g.give(40, "totem_of_undying", 1)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let who = monster(mut g, "zombie", at(-2, 64, 3))
+        marrow.sim_set_entity_custom_name(g.sim, g.mobs[0], .Some("Joe"))
+        assert plays(mut g, 150) { bot => try bot.fight(who) } == "test: done"
+        assert g.blows.len() == 3
+        assert Body.player_slot_get(ME, 40).key.bits == hash_of("totem_of_undying")
+    }
+}
+
+test "defence interrupts work and gives it back" {
+    let g = Stage.flat()
+    defer g.close()
+    armed(mut g)
+    g.give(7, "dirt", 5)
+    let box = at(0, 64, 3)
+    g.put("chest", box)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let _ = monster(mut g, "zombie", at(5, 64, 0))
+        assert plays(mut g, 300) { bot => try bot.store("dirt", keep: 2) } == "test: done"
+        assert g.blows.len() == 3 && g.holds(box, "dirt") == 3 && g.carries("dirt") == 2
+        assert g.log().contains("goes on after defence")
+    }
+}
+
+test "defence leaves a neutral, a pet, a named monster and one behind a wall alone" {
+    for kind in ["enderman", "zombified_piglin", "wolf", "named", "wall", "below", "off"] {
+        let g = Stage.flat()
+        defer g.close()
+        armed(mut g)
+        provide { marrow.SimHost(g.sim), Body.Live } {
+            let _ = monster(mut g, if kind == "enderman" || kind == "zombified_piglin" || kind == "wolf" { kind.clone() } else { "zombie" }, at(0, if kind == "below" { 56 } else { 64 }, 5))
+            if kind == "wall" { g.build("stone", at(-1, 64, 2), at(1, 66, 2)) }
+            if kind == "named" { marrow.sim_set_entity_custom_name(g.sim, g.mobs[0], .Some("Sue")) }
+            if kind == "wolf" { marrow.sim_set_entity_flags(g.sim, g.mobs[0], marrow.ENTITY_FLAG_HOSTILE | marrow.ENTITY_FLAG_TAMED) }
+            g.tap('T')
+            g.run(60) { => play("test", key: 'T', rules: Rules { defends: kind != "off" }) { bot => try bot.wait(50) } }
+            assert last(g) == "test: done"
+            assert g.blows.is_empty() && !g.log().contains("breaks in: defence")
+        }
+    }
+}
+
+test "defence takes a way around a wall and eats before giving up" {
+    let g = Stage.flat()
+    defer g.close()
+    g.give(3, "bread", 2)
+    g.build("stone", at(-2, 64, -3), at(2, 66, -3))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let _ = monster(mut g, "zombie", at(0, 64, 5))
+        marrow.sim_set_player_vitals(g.sim, ME, .Some(marrow.PlayerVitals { food: 16, health: 9.0, air: 300, flags: marrow.PLAYER_FLAG_ON_GROUND, ..marrow.player_vitals_empty() }))
+        assert plays(mut g, 250) { bot => try bot.wait(100) } == "test: gave up, I am too hurt to go back"
+        assert g.carries("bread") == 1
+        assert flat(g.body.pos, at(0, 64, 5).middle()) >= 12.0
+        assert g.blows.is_empty()
+    }
+}
+
+test "defence does not stare into the eyes of an enderman" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let _ = monster(mut g, "enderman", at(0, 64, 5))
+        assert plays(mut g, 24) { bot => try bot.wait(20) } == "test: done"
+        assert g.view[1] > 4.0
+        assert g.blows.is_empty()
+    }
+}
+
+test "fight waits while the target falls and ends when it is gone" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let who = monster(mut g, "skeleton", at(0, 52, 4))
+        g.tap('T')
+        g.run(18) { => play("test", key: 'T') { bot => try bot.fight(who) } }
+        assert last(g) == "test started"
+        let _ = marrow.WorldWrite.entity_despawn(g.mobs[0])
+        g.run(2) { => play("test", key: 'T') { bot => try bot.fight(who) } }
+        assert last(g) == "test: done" && g.blows.is_empty()
+    }
+}
+
+test "fight avoids a sweeping hit beside a named bystander" {
+    let g = Stage.flat()
+    defer g.close()
+    armed(mut g)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let who = monster(mut g, "zombie", at(0, 64, 3))
+        let _ = monster(mut g, "zombie", at(1, 64, 3))
+        marrow.sim_set_entity_custom_name(g.sim, g.mobs[1], .Some("Sue"))
+        g.tap('T')
+        let count = g.blows.len()
+        for _ in 0..180 {
+            g.run(1) { => play("test", key: 'T') { bot => try bot.fight(who) } }
+            if g.blows.len() > count { assert !g.body.grounded; count += 1 }
+        }
+        assert last(g) == "test: done" && count == 3
+        assert Body.entity_get(g.mobs[1]) is .Some(e) && e.health == 20.0
+    }
+}
+
+test "defence takes the script away from a crowd" {
+    let g = Stage.flat()
+    defer g.close()
+    armed(mut g)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        for x in -2..2i32 { let _ = monster(mut g, "zombie", at(x, 64, 4)) }
+        assert plays(mut g, 250) { bot => try bot.wait(15) } == "test: done"
+        assert g.blows.is_empty() && flat(g.body.pos, at(0, 64, 4).middle()) >= 12.0
+        assert g.log().contains("goes on after defence")
+    }
+}
