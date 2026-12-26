@@ -6,7 +6,8 @@
 - `fight` fights somebody. With the rule `defends`, which is on, he also fights back on his own when a monster comes for him, and then goes on with the script.
 - He climbs ladders and vines, up and down, also out of the water.
 - With a water bucket he jumps off cliffs up to twenty blocks high, lands in his own water and takes it along again. The rule `clutch` sets how deep. A fall that he did not plan is caught the same way when the bucket is in the hotbar.
-- He dives through openings and tunnels under water, and does not begin one that is longer than his breath.
+- He dives through openings and tunnels under water, breathes before each of them, and does not begin one that is longer than his breath.
+- Built and tried with Marrow 0.3.14.
 
 ## 0.0.2
 
