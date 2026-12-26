@@ -85,3 +85,15 @@ test "the bucket comes from deep in the bag before he jumps" {
     assert trip.fell < 3.5
     assert stage.carries("water_bucket") == 1
 }
+
+test "he drops into deep water without a bucket" {
+    let stage = Stage.flat()
+    defer stage.close()
+    cliff(mut stage, 7)
+    stage.build("stone", at(-24, 52, 6), at(24, 63, 24))
+    stage.build("water", at(-24, 56, 6), at(24, 63, 14))
+    let trip = travel(mut stage, at(0, 64, 20).goal())
+    dbg("lake: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}")
+    assert trip.said == "test: done"
+    assert trip.ticks < 200
+}

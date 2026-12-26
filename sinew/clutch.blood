@@ -30,8 +30,8 @@ fn plunges(bot: Bot) -> i32 needs { Body } {
     std.num.min(bot.rules.clutch.to_i32(), bot.tick.now.health.to_i32())
 }
 
-/// True when a step of a route is a fall into the own water.
-priv fn is_plunge(a: Pos, b: Pos) -> bool { a.y - b.y > 3 && !is_leap(a, b) }
+/// True when a step of a route is a fall into the own water. Where there is water already he just drops.
+fn Ground.is_plunge(g: Ground, a: Pos, b: Pos) -> bool { a.y - b.y > 3 && !is_leap(a, b) && !g.atlas.is_wet(b) }
 
 /// Where a body lands that steps off a place to one side, when a fall into water makes sense there.
 priv fn Ground.plunge_to(g: Ground, from: Pos, side: (i32, i32), most: i32) -> Option<(Pos, f64)> {
@@ -94,7 +94,7 @@ fn Planner.plunges_behind(mut p: Planner, g: Ground, c: Pos) {
 
 /// Takes the water into the hand and steps off the edge. The rest is the reflex. Answers nothing when the next step is no fall.
 priv fn steps_off(mut bot: Bot, last: u64) -> Option<Step<bool>> needs { Body } {
-    if last + 1 >= bot.kit.legs.route.len() || !is_plunge(bot.kit.legs.route[last], bot.kit.legs.route[last + 1]) { return .None }
+    if last + 1 >= bot.kit.legs.route.len() || !bot.kit.ground.is_plunge(bot.kit.legs.route[last], bot.kit.legs.route[last + 1]) { return .None }
     let (a, b, feet) = (bot.kit.legs.route[last], bot.kit.legs.route[last + 1], bot.tick.now.feet)
     if flat(feet, a.middle()) > 1.2 || std.f64.abs(feet.y - a.y.to_f64()) > 0.7 || !bot.tick.now.on_ground { return .None }
     bot.kit.racer.stops()
