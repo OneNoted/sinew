@@ -164,6 +164,9 @@ show:
 pub fn frame() needs { marrow.Core, marrow.InputWrite, marrow.Ui }
 pub fn draw_plan() needs { marrow.Core, marrow.Gpu }
 
+smelt:
+pub fn Bot.smelt(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop }
+
 stage:
 pub struct Stage {
     pub sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>

@@ -142,3 +142,80 @@ test "craft chooses the cheaper recipe and stops at the requested total" {
         assert g.carries("stick") == 5 && g.carries("bamboo") == 4 && g.carries("oak_planks") == 2
     }
 }
+
+fn kiln(mut g: Stage) {
+    let p = at(3, 64, 0)
+    g.put(FURNACE, p)
+    g.crates.push(Crate { at: p, slots: Vec.filled(3, marrow.stack_handle_empty()) })
+    let r = marrow.RecipeInfo { id: 8, station_hash: hash_of(FURNACE), kind: marrow.RECIPE_KIND_FURNACE, result_hash: hash_of("iron_ingot"), result_count: 1, ..marrow.recipe_info_empty() }
+    assert marrow.sim_put_recipe(g.sim, r, [[hash_of("raw_iron")]])
+    g.give(0, "raw_iron", 3)
+    g.give(1, "iron_ingot", 1)
+}
+
+fn heat(mut g: Stage, mut burn: i32, mut done: i32) {
+    if burn > 0 { burn -= 1 }
+    if g.crates[0].slots[0].amount > 0 {
+        if burn == 0 && g.crates[0].slots[1].key.bits == hash_of("coal") {
+            burn = 1600
+            g.crates[0].slots[1] = marrow.stack_handle_empty()
+        }
+        if burn > 0 { done += 1 }
+        if done == 200 {
+            g.crates[0].slots[0] = marrow.stack_handle_empty()
+            g.crates[0].slots[2] = marrow.StackHandle { key: resource.ResourceKey { bits: hash_of("iron_ingot") }, amount: 1, aux_val: 0 }
+            done = 0
+        }
+    }
+    g.sim.with_mutex { st =>
+        if st.menu_info is .Some(m) {
+            st.menu_info = .Some(marrow.MenuInfo { slot_count: 39, ..m })
+            st.menu_slots[0] = g.crates[0].slots[0]
+            st.menu_slots[1] = g.crates[0].slots[1]
+            st.menu_slots[2] = g.crates[0].slots[2]
+            st.menu_data = [burn, 1600, done, 200]
+            marrow.sim_set_menu_slot_meta_ex(mut st, Vec.filled(39, marrow.menu_slot_meta_ex_empty()))
+        }
+    }
+}
+
+test "smelt uses the rest of the fire after a reload and a closed screen" {
+    let g = Stage.flat()
+    defer g.close()
+    kiln(mut g)
+    g.give(2, "coal", 3)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        let (burn, done, closed) = (0i32, 0i32, false)
+        for _ in 0..600 {
+            heat(mut g, mut burn, mut done)
+            if !closed && done == 100 { closed = Body.close_local_screen(); let raw = save(); close(); load(raw) }
+            g.run(1) { => play("test", key: 'T') { bot => try bot.smelt("iron_ingot", 3) } }
+        }
+        assert last(g) == "test: done" && closed
+        assert g.carries("iron_ingot") == 3 && g.carries("raw_iron") == 1 && g.carries("coal") == 2
+        assert !menu_open(g.sim) && Body.menu_carried().amount == 0
+        for s in g.crates[0].slots { assert s.amount == 0 }
+    }
+}
+
+test "smelt leaves a busy furnace alone and does not burn the player's tools" {
+    for busy in [true, false] {
+        let g = Stage.flat()
+        defer g.close()
+        kiln(mut g)
+        if busy { g.fill(at(3, 64, 0), "sand", 5) }
+        g.give(2, "wooden_pickaxe", 1)
+        provide { marrow.SimHost(g.sim), Body.Live } {
+            g.tap('T')
+            let (burn, done) = (0i32, 0i32)
+            for _ in 0..100 {
+                heat(mut g, mut burn, mut done)
+                g.run(1) { => play("test", key: 'T') { bot => try bot.smelt("iron_ingot", 3) } }
+            }
+            if busy { assert last(g) == "test: gave up, the furnace is already in use" && g.crates[0].slots[0].amount == 5 }
+            else { assert last(g) == "test: gave up, there is no fuel for iron_ingot" }
+            assert g.carries("wooden_pickaxe") == 1 && g.carries("raw_iron") == 3 && !menu_open(g.sim)
+        }
+    }
+}

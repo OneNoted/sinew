@@ -51,6 +51,8 @@ pub service Body {
     priv fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64>
     priv fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64
     priv fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32
+    priv fn menu_data(mut out: [i32]) -> u32
+    priv fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool
     priv fn send_chat(text: str) -> bool
     priv fn server_address(mut out: [u8]) -> u32
     priv fn turn_view(delta_yaw: f32, delta_pitch: f32)
@@ -106,6 +108,8 @@ pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, 
     fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64> { marrow.WorldRead.item_attribute_modifier(item_hash, meta_id, attr_hash, slot) }
     fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64 { marrow.WorldRead.entity_custom_name(entity, mut out) }
     fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32 { marrow.WorldRead.player_item_enchantments(player_id, slot, mut out) }
+    fn menu_data(mut out: [i32]) -> u32 { marrow.Ui.menu_data(mut out) }
+    fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool { marrow.Ui.menu_slot_may_place(dst_slot, src_slot) }
     fn send_chat(text: str) -> bool { marrow.Ui.send_chat(text) }
     fn server_address(mut out: [u8]) -> u32 { marrow.Ui.server_address(mut out) }
     fn turn_view(delta_yaw: f32, delta_pitch: f32) { marrow.InputWrite.turn_view(delta_yaw, delta_pitch) }

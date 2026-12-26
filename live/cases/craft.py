@@ -36,3 +36,29 @@ def missing_iron(g):
     g.check("three ingots short", said == "Make pick: gave up, 3 iron_ingot are missing for iron_pickaxe", said)
     bag = g.bag()
     g.check("nothing spent", bag == {"stick": 2}, bag)
+
+
+@case("live.smelt_iron")
+def smelt(g):
+    """Smelts two ingots from one piece of coal and takes the furnace back."""
+    g.flat()
+    g.tell("clear Dev", "give Dev raw_iron 3", "give Dev coal 2", "give Dev furnace", "give Dev iron_pickaxe")
+    g.play()
+    said = g.finish(50)
+    g.check("smelted", said == "Smelt iron: done", said)
+    bag = g.bag()
+    g.check("the furnace and the change came back", bag == {"iron_ingot": 2, "raw_iron": 1, "coal": 1, "furnace": 1, "iron_pickaxe": 1}, bag)
+
+
+@case("live.smelt_iron")
+def make_furnace(g):
+    """Makes a furnace at a table and feeds it planks as the fire goes out."""
+    g.flat()
+    g.tell("clear Dev", "setblock 3 151 0 crafting_table", "give Dev cobblestone 8",
+           "give Dev raw_iron 3", "give Dev oak_planks 4", "give Dev iron_pickaxe")
+    g.play()
+    said = g.finish(50)
+    g.check("smelted", said == "Smelt iron: done", said)
+    bag = g.bag()
+    g.check("two planks burned and the furnace came back", bag == {"iron_ingot": 2, "raw_iron": 1, "oak_planks": 2, "furnace": 1, "iron_pickaxe": 1}, bag)
+    g.check("the table is still there", g.ask("execute if block 3 151 0 crafting_table", "Test (passed|failed)").group(1) == "passed")

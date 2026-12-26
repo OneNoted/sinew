@@ -5,10 +5,11 @@ const TABLE: str = "crafting_table"
 struct Book {
     revision: u64 = 0
     by_item: Map<u64, Vec<marrow.RecipeInfo>> = Map.new<u64, Vec<marrow.RecipeInfo>>()
+    furnace: Map<u64, Vec<marrow.RecipeInfo>> = Map.new<u64, Vec<marrow.RecipeInfo>>()
     cells: Map<u32, Vec<Vec<u64>>> = Map.new<u32, Vec<Vec<u64>>>()
 }
 
-priv fn Book.read(mut b: Book) needs { Body } {
+fn Book.read(mut b: Book) needs { Body } {
     let revision = Body.recipes_revision()
     if revision == b.revision { return }
     b = Book { revision }
@@ -17,15 +18,16 @@ priv fn Book.read(mut b: Book) needs { Body } {
     loop {
         let n = Body.recipes(at, mut page)
         for r in page[..n.to_u64()] {
-            if r.kind > marrow.RECIPE_KIND_SHAPELESS || r.result_hash == 0 || r.result_count == 0 || r.ingredient_count > 9 { continue }
-            b.by_item.push_entry(r.result_hash, r)
+            if r.result_hash == 0 || r.result_count == 0 || r.ingredient_count > 9 { continue }
+            if r.kind <= marrow.RECIPE_KIND_SHAPELESS { b.by_item.push_entry(r.result_hash, r) }
+            if r.kind == marrow.RECIPE_KIND_FURNACE && r.station_hash == hash_of(FURNACE) { b.furnace.push_entry(r.result_hash, r) }
         }
         if n < page.len().to_u32() { break }
         at += n
     }
 }
 
-priv fn Book.inputs(mut b: Book, r: marrow.RecipeInfo) -> Vec<Vec<u64>> needs { Body } {
+fn Book.inputs(mut b: Book, r: marrow.RecipeInfo) -> Vec<Vec<u64>> needs { Body } {
     if b.cells.get_view(r.id) is .Some(known) { return known.to_owned() }
     let all: Vec<Vec<u64>> = []
     for i in 0..r.ingredient_count {
@@ -234,7 +236,7 @@ pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
             }
             for job in jobs {
                 if job.table && table.is_none() {
-                    let p = bot.set_table()?
+                    let p = bot.set_station(TABLE)?
                     table = .Some(p)
                     own = bot.drive<bool>("did I put it there", 1) { bot => .Done { value: is_mine(bot, p) } }?
                 }
@@ -242,7 +244,7 @@ pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
                 let _ = bot.attend<bool>("make $goal of ${job.result}", 2400) { bot => assemble(mut bot, job, table, goal) } catch {
                     Stop.Trouble { kind, why } => {
                         bot.close_screen()?
-                        if own && table is .Some(p) { bot.take_table(p)? }
+                        if own && table is .Some(p) { bot.take_station(TABLE, p)? }
                         fail .Trouble { kind, why }
                     },
                     _ => ?,
@@ -250,29 +252,29 @@ pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
             }
             bot.close_screen()?
         }
-        if own && table is .Some(p) { bot.take_table(p)? }
+        if own && table is .Some(p) { bot.take_station(TABLE, p)? }
         true
     }?
 }
 
-priv fn Bot.set_table(mut bot: Bot) -> Pos needs { Body } fails { Stop } {
-    let spot = bot.work<Pos>("room for the table", 100) { bot =>
+fn Bot.set_station(mut bot: Bot, name: str) -> Pos needs { Body } fails { Stop } {
+    let spot = bot.work<Pos>("room for $name", 100) { bot =>
         if not_yet(mut bot) is .Some(why) { return .More { why } }
         for (c, _) in bot.kit.ground.walks(stands(bot), 50) {
             if c != stands(bot) && state_at(bot, c) == 0 && bot.kit.ground.room(c.down()) is .Floor { return .Done { value: c } }
         }
-        .Failed { kind: .Blocked, why: "no room for a crafting table here" }
+        .Failed { kind: .Blocked, why: "no room for $name here" }
     }?
-    bot.place(TABLE, spot)?
+    bot.place(name, spot)?
     spot
 }
 
-priv fn Bot.take_table(mut bot: Bot, p: Pos) needs { Body } fails { Stop } {
+fn Bot.take_station(mut bot: Bot, name: str, p: Pos) needs { Body } fails { Stop } {
     bot.wait(SURE)?
-    let before = bot.count(TABLE)?
-    if bot.block(p)? == TABLE { bot.dig(p)? }
-    let _ = bot.pick(TABLE, p)?
-    if bot.count(TABLE)? <= before { fail .Trouble { kind: .Missing, why: "I could not get my table back at ${p.text()}" } }
+    let before = bot.count(name)?
+    if bot.block(p)? == name { bot.dig(p)? }
+    let _ = bot.pick(name, p)?
+    if bot.count(name)? <= before { fail .Trouble { kind: .Missing, why: "I could not get my $name back at ${p.text()}" } }
 }
 
 priv fn fits_batch(job: Batch) -> bool needs { Body } {
@@ -342,11 +344,15 @@ priv fn correct_grid(mut bot: Bot, menu: i32, slots: [marrow.StackHandle], grid:
             if slots[j].key.bits != job.paid[i] || slots[j].amount <= 0 { continue }
             bot.tick.phase = cell.to_u32() + 2
             if !Body.menu_click(menu, cell.to_i32(), 0, marrow.MENU_CLICK_QUICK_MOVE) { return false }
-            if !Body.menu_click(menu, j.to_i32(), 0, marrow.MENU_CLICK_PICKUP) { return false }
-            let _ = Body.menu_click(menu, cell.to_i32(), 1, marrow.MENU_CLICK_PICKUP)
-            if slots[j].amount > 1 { let _ = Body.menu_click(menu, j.to_i32(), 0, marrow.MENU_CLICK_PICKUP) }
+            put_one(menu, slots, j, cell.to_i32())
             return false
         }
     }
     false
+}
+
+priv fn put_one(menu: i32, slots: [marrow.StackHandle], from: u64, to: i32) needs { Body } {
+    if !Body.menu_click(menu, from.to_i32(), 0, marrow.MENU_CLICK_PICKUP) { return }
+    let placed = Body.menu_click(menu, to, 1, marrow.MENU_CLICK_PICKUP)
+    if !placed || slots[from].amount > 1 { let _ = Body.menu_click(menu, from.to_i32(), 0, marrow.MENU_CLICK_PICKUP) }
 }

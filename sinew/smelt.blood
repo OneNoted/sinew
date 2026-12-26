@@ -1,0 +1,115 @@
+namespace sinew
+
+const FURNACE: str = "furnace"
+
+priv fn Book.smelts(mut book: Book, item: str, need: u32) -> Step<Vec<u64>> needs { Body } {
+    book.read()
+    let want = hash_of(item)
+    let sources: Vec<u64> = []
+    let have: u32 = 0
+    if book.furnace.get_cloned(want) is .Some(page) {
+        for r in page {
+            for cell in book.inputs(r) {
+                for key in cell {
+                    if sources.contains(key) { continue }
+                    sources.push(key)
+                    have += bag_count(key) * r.result_count
+                }
+            }
+        }
+    }
+    if sources.is_empty() { return .Failed { kind: .Missing, why: "there is no furnace recipe for $item in the book" } }
+    if have < need { return .Failed { kind: .Missing, why: "I need ${need - have} more ${ingredient(sources[0])} to smelt $item" } }
+    if !room_for(want) { return .Failed { kind: .Full, why: "the bag is full, no room for $item" } }
+    .Done { value: sources }
+}
+
+pub fn Bot.smelt(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("smelt $count $item") { bot =>
+        let have = bot.count(item)?
+        if have >= count { return true }
+        let sources = bot.drive<Vec<u64>>("what smelts into $item", 1) { bot => bot.kit.book.smelts(item, count - have) }?
+        let found = bot.find_all(FURNACE, count: 1)?
+        let p = if found.get_view(0) is .Some(b) { b.at } else {
+            let _ = bot.drive<bool>("can I take it back", 1) { _ =>
+                for slot in 0..36u32 { if harvests(slot, FURNACE) && !worn(slot) { return .Done { value: true } } }
+                .Failed { kind: .Missing, why: "I need a pickaxe to get my furnace back" }
+            }?
+            bot.craft(FURNACE)?
+            bot.set_station(FURNACE)?
+        }
+        let own = bot.drive<bool>("my furnace", 1) { bot => .Done { value: found.is_empty() && is_mine(bot, p) } }?
+        let _ = bot.attend<bool>("empty furnace", 2400) { bot =>
+            if bot.fresh { bot.kit.hands.start() }
+            let opened = open_at(mut bot, p)
+            if !(opened is .Done { .. }) { return opened }
+            let slots: [marrow.StackHandle; 3] = [marrow.stack_handle_empty(); 3]
+            let _ = Body.menu_slots(mut slots)
+            for s in slots { if s.amount > 0 { return .Failed { kind: .Blocked, why: "the furnace is already in use" } } }
+            .Done { value: true }
+        } catch {
+            Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
+            _ => ?,
+        }
+        let _ = bot.drive<bool>("smelting $item", 500 * (count - have) + 600) { bot => fire(mut bot, p, sources, item, count) } catch {
+            Stop.Trouble { kind, why } => {
+                bot.close_screen()?
+                if own && kind == Kind.Missing { bot.take_station(FURNACE, p)? }
+                fail .Trouble { kind, why }
+            },
+            _ => ?,
+        }
+        bot.close_screen()?
+        if own { bot.take_station(FURNACE, p)? }
+        true
+    }?
+}
+
+priv fn fire(mut bot: Bot, p: Pos, sources: Vec<u64>, item: str, count: u32) -> Step<bool> needs { Body } {
+    if bot.fresh { bot.kit.hands.start() }
+    let opened = open_at(mut bot, p)
+    if !(opened is .Done { .. }) { return opened }
+    if bot.tick.count > 0 { bot.tick.count -= 1; return .More { why: "waiting for the furnace" } }
+    let slots: [marrow.StackHandle; 39] = [marrow.stack_handle_empty(); 39]
+    let data: [i32; 4] = [0; 4]
+    let .Some(m) = Body.menu_info() else { return .More { why: "opening the furnace" } }
+    if m.slot_count != 39 || Body.menu_slots(mut slots) != 39 || Body.menu_data(mut data) < 4 || bot.kit.hand.open < SURE { return .More { why: "checking the fire" } }
+    let want = hash_of(item)
+    if bag_count(want) >= count { return .Done { value: true } }
+    if !room_for(want) { return .Failed { kind: .Full, why: "the bag is full, no room for $item" } }
+    if Body.menu_carried().amount > 0 { shut(mut bot); return .More { why: "putting the stack back" } }
+    bot.tick.count = 5
+    if slots[2].amount > 0 {
+        if slots[2].key.bits != want { return .Failed { kind: .Blocked, why: "somebody else is using the furnace" } }
+        let _ = Body.menu_click(m.container_id, 2, 0, marrow.MENU_CLICK_QUICK_MOVE)
+        return .More { why: "taking $item" }
+    }
+    if slots[0].amount > 0 && !sources.contains(slots[0].key.bits) { return .Failed { kind: .Blocked, why: "somebody else is using the furnace" } }
+    let cold = data[0] == 0 && slots[1].amount == 0
+    if !cold && slots[0].amount > 0 { return .More { why: "waiting for $item" } }
+    let (source, fuel): (Option<u64>, Option<u64>) = (.None, .None)
+    for i in 3..39u64 {
+        let s = slots[i]
+        if s.amount <= 0 { continue }
+        if sources.contains(s.key.bits) { source = .Some(i); continue }
+        if !cold || !Body.menu_slot_may_place(1, i.to_u32()) { continue }
+        if s.key.bits == hash_of("coal") || s.key.bits == hash_of("charcoal") { fuel = .Some(i) }
+        if fuel.is_none() {
+            let name = ingredient(s.key.bits)
+            if s.key.bits == hash_of("coal_block") || s.key.bits == hash_of("stick") || s.key.bits == hash_of("bamboo") || name.ends_with("_planks") || is_log(name) { fuel = .Some(i) }
+        }
+    }
+    if cold && fuel.is_none() {
+        if slots[0].amount > 0 {
+            let _ = Body.menu_click(m.container_id, 0, 0, marrow.MENU_CLICK_QUICK_MOVE)
+            return .More { why: "taking back the last piece" }
+        }
+        return .Failed { kind: .Missing, why: "there is no fuel for $item" }
+    }
+    if slots[0].amount == 0 {
+        let .Some(i) = source else { return .Failed { kind: .Missing, why: "nothing left to smelt into $item" } }
+        put_one(m.container_id, slots, i, 0)
+    }
+    if cold && fuel is .Some(i) { put_one(m.container_id, slots, i, 1) }
+    .More { why: "smelting $item" }
+}
