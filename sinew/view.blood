@@ -28,6 +28,14 @@ priv fn glide(yaw: f32, pitch: f32, was: Gaze, most: f32, ease: f32 = EASE) -> (
     (was.yaw + dy * ease / push, was.pitch + dp * ease / push)
 }
 
+/// Turns the view in this tick as a move worked it out itself, `drop` lower than level in ten blocks. The keys fit the view then.
+fn Bot.faces(mut bot: Bot, yaw: f64, drop: f64) {
+    let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)
+    let feet = bot.tick.now.feet
+    bot.tick.look(marrow.Vec3d { x: feet.x - sin * 10.0, y: feet.y + EYE - drop, z: feet.z + cos * 10.0 })
+    bot.tick.steady = true
+}
+
 /// True when the view rests, so that a click in this tick hits what the crosshair is on now. A view that still turns could carry it to the next block.
 priv fn calm(bot: Bot) -> bool { bot.kit.gaze.yaw == 0.0 && bot.kit.gaze.pitch == 0.0 }
 

@@ -48,6 +48,8 @@ struct Legs {
     knocks: u32 = 0
     /// The last place of the route the body can walk to: its end, or the brink of the next gap.
     end: u64 = 1
+    /// The place of the route it climbs to now, or 0.
+    rung: u64 = 0
     /// It goes to the middle of the block and turns to the landing first, because the leap does not work from where it stood.
     centers: bool = false
 }
@@ -431,6 +433,7 @@ priv fn Trial.fine(t: Trial, most: f64) -> bool { !t.hurt && !t.sinks && t.fall 
 
 priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } {
     let now = bot.tick.now
+    if climbs_on(mut bot, goal) is .Some(step) { return step }
     let whole = bot.kit.legs.route.len() - 1
     let (far, off) = bot.kit.legs.along(now.feet, bot.kit.legs.next, whole)
     bot.kit.legs.next = std.num.clamp(far.to_u64() + 1, 1, whole)
@@ -441,10 +444,16 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
         bot.kit.legs.edition = bot.kit.ground.edition
         for i in bot.kit.legs.next..std.num.min(bot.kit.legs.next + 12, whole + 1) {
             let c = bot.kit.legs.route[i]
-            if !(bot.kit.ground.reads(c) is .Yes) || !(bot.kit.ground.atlas.foot(c).how is .No) || bot.kit.ground.atlas.is_wet(c) { continue }
+            if !(bot.kit.ground.reads(c) is .Yes) || !(bot.kit.ground.atlas.foot(c).how is .No) || bot.kit.ground.atlas.is_wet(c) || bot.kit.ground.atlas.holds(c) { continue }
             bot.kit.legs.route.clear()
             return .More { why: "the way changed" }
         }
+    }
+    if !ends && flat(now.feet, bot.kit.legs.route[last].middle()) < 1.0 && std.f64.abs(now.feet.y - bot.kit.legs.route[last].y.to_f64()) < 0.7 && bot.kit.ground.is_climb(bot.kit.legs.route[last], bot.kit.legs.route[last + 1]) {
+        bot.kit.legs.rung = last + 1
+        bot.kit.legs.since = bot.run.ticks
+        bot.kit.racer.stops()
+        if climbs_on(mut bot, goal) is .Some(step) { return step }
     }
     let next = std.num.min(bot.kit.legs.next, last)
     if next == 0 {
@@ -481,11 +490,9 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     if fine { bot.kit.legs.sure = bot.run.ticks }
     let yaw = now.yaw.to_f64() + bot.kit.legs.steer(now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), swift(bot), now.feet, near, now.in_water)
     bot.tick.hold |= if now.in_water { keys } else { headed(keys, mut bot.kit.gaze.aside, yaw, now.feet, spot) }
-    let (sin, cos) = std.f64.sin_cos(yaw * std.f64.PI / 180.0)
     let short = !bot.kit.legs.partial && bot.kit.legs.rest[next] < 4.0
     let drop: f64 = if now.in_water { 0.1 } else if short { std.f64.tan(std.num.clamp(now.pitch, -80.0, 80.0).to_f64() * std.f64.PI / 180.0) * 10.0 } else { 1.4 }
-    bot.tick.look(marrow.Vec3d { x: now.feet.x - sin * 10.0, y: now.feet.y + EYE - drop, z: now.feet.z + cos * 10.0 })
-    bot.tick.steady = true
+    bot.faces(yaw, drop)
     .More { why: "walking to ${goal.text()}, ${last - next} left" }
 }
 

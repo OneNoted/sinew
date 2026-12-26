@@ -110,6 +110,7 @@ priv fn code_of(k: Shape, name: str, raw: str) -> u8 {
     if name.ends_with("_door") && name != "iron_door" || name.ends_with("_fence_gate") && k.boxes > 0 {
         return GATE | (if raw.contains("facing=north") || raw.contains("facing=south") { ALONG_Z } else { 0 }) | (if raw.contains("open=false") { SHUT } else { 0 })
     }
+    if k.climbs && name != "scaffolding" && !(k.room is .Water) { return FREE | HOLD }
     match k.room {
         .Open => FREE,
         .Water => if raw.starts_with("minecraft:water[") && !raw.contains("level=0]") { STREAM } else { POOL },

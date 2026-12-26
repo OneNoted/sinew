@@ -130,10 +130,18 @@ fn Stage.state(mut g: Stage, name: str) -> u32 {
     let bare = planted(plain) && !name.contains("layers=") || plain.contains("torch") || (plain.contains("door") || plain.ends_with("_gate")) && name.contains("open=true")
     let top: f32 = if name.ends_with("_slab") { 0.5 } else if name == "soul_sand" { 0.875 } else if name == "snow[layers=4]" { 0.375 } else { 1.0 }
     let flags: u32 = (if drops_down(plain) { marrow.BLOCK_FALLS } else { 0 }) | (if plain.contains("obsidian") || plain.ends_with("_ore") { marrow.BLOCK_NEEDS_TOOL } else { 0 }) | (if plain == "short_grass" { marrow.BLOCK_REPLACEABLE } else { 0 })
-    let boxes: Vec<f32> = if bare { [] } else { [0.0, 0.0, 0.0, 1.0, top, 1.0] }
+    let boxes: Vec<f32> = if bare { [] } else if plain == "ladder" { rungs(name) } else { [0.0, 0.0, 0.0, 1.0, top, 1.0] }
     marrow.sim_register_block_state(g.sim, id, "minecraft:$name", true, flags, if plain == "bedrock" { -1.0 } else { 2.0 }, boxes)
     if bare { marrow.sim_set_block_outline_boxes(g.sim, id, if plain.contains("torch") { [0.4, 0.0, 0.4, 0.6, 0.6, 0.6] } else if plain.contains("door") { [0.0, 0.0, 0.0, 0.1875, 1.0, 1.0] } else { [0.1, 0.0, 0.1, 0.9, 0.8, 0.9] }) }
     id
+}
+
+/// The thin box of a ladder at the side of the wall that carries it.
+priv fn rungs(name: str) -> Vec<f32> {
+    if name.contains("north") { return [0.0, 0.0, 0.8125, 1.0, 1.0, 1.0] }
+    if name.contains("south") { return [0.0, 0.0, 0.0, 1.0, 1.0, 0.1875] }
+    if name.contains("west") { return [0.8125, 0.0, 0.0, 1.0, 1.0, 1.0] }
+    [0.0, 0.0, 0.0, 0.1875, 1.0, 1.0]
 }
 
 /// Lets an item fall from a place until something stops it. One that falls out of the world is gone.
