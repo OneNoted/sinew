@@ -146,6 +146,7 @@ priv fn Stage.pours(mut g: Stage, pitch: f64) needs { marrow.WorldRead, marrow.W
     let low = g.body.eye() - 4.5
     while c.y.to_f64() + 1.0 > low && !g.solid(c) && !(g.block(c) == "water" && !full) { c = c.down() }
     if c.y.to_f64() + 1.0 <= low { return }
+    if full && g.names[(marrow.WorldRead.get_block(0, c.x, c.y, c.z) - 1).to_u64()].contains("waterlogged=") { return }
     let to = if full { c.up() } else { c }
     if !full && g.block(c) != "water" { return }
     marrow.WorldWrite.set_block(0, to.x, to.y, to.z, if full { g.state("water") } else { 0 })

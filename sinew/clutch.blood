@@ -40,10 +40,31 @@ priv fn Ground.plunge_to(g: Ground, from: Pos, side: (i32, i32), most: i32) -> O
         let to = top.down(d)
         let code = g.atlas.near(to)
         if code & 7 == FREE && g.atlas.near(to.down()) & 7 == FREE && !g.atlas.holds(to) { continue }
-        if d < 4 || code & 7 != FREE || g.atlas.near(to.down()) != 16 << 3 | SOLID { return .None }
+        if d < 4 || code & 7 != FREE || g.atlas.near(to.down()) != 16 << 3 | SOLID || g.soaks(to.down()) { return .None }
         return .Some((to, fall_ticks(d) + POUR))
     }
     .None
+}
+
+/// True when water that is poured on this block goes into it, so it breaks no fall. A low one is under water then.
+priv fn Ground.soaks(g: Ground, c: Pos) -> bool { if g.slot(c) is .Some(i) { let kind = g.shapes.known(g.states[i]); kind.soaks && kind.top > 0.6 } else { false } }
+
+/// The first block below a place that stops a body.
+priv fn Ground.floor_under(g: Ground, c: Pos) -> Option<Pos> {
+    for d in 0..TALL { match g.room(c.down(d)) { .Open => (), .Unknown => return .None, _ => return .Some(c.down(d)) } }
+    .None
+}
+
+/// The column to fall into: the one below the body, or the nearest one it still gets to when water does not stay there.
+priv fn Ground.landing(g: Ground, from: marrow.Vec3d, end: marrow.Vec3d, ticks: u32) -> Pos {
+    let below = pos_of(marrow.Vec3d { y: from.y, ..end })
+    let (best, least): (Pos, f64) = (below, std.num.min(0.006 * (ticks * ticks).to_f64(), 0.15 * ticks.to_f64()))
+    if g.floor_under(below) is .Some(floor) && !g.soaks(floor) { return below }
+    for dx in -3..4i32 { for dz in -3..4i32 {
+        let c = below.plus(dx, 0, dz)
+        if flat(c.middle(), end) < least && g.floor_under(c) is .Some(floor) && !g.soaks(floor) { best = c; least = flat(c.middle(), end) }
+    } }
+    best
 }
 
 /// Reads the blocks below the sides of a place. False means that it has to go on in the next tick.
@@ -97,12 +118,11 @@ fn clutches(mut bot: Bot) needs { Body } {
     if settled(bot) || now.screen_open || now.vel.y > -0.3 || bot.kit.dim == -1 { return }
     let .Some(slot) = slot_with(hash_of("water_bucket")) else { return }
     if slot > 8 { return }
-    let end = falls_to(mut bot)
+    let (end, ticks) = falls_to(mut bot)
     if end.fell < DEEP && end.grounded { return }
-    let to = was.to ?? pos_of(end.pos)
-    let floor = now.feet.y.to_i32()
-    while floor > now.feet.y.to_i32() - 6 && !(bot.kit.ground.room(Pos { y: floor, ..to }) is .Floor | .Low | .Wall) { floor -= 1 }
-    let spot = marrow.Vec3d { y: floor.to_f64() + 1.0, ..to.middle() }
+    let to = was.to ?? bot.kit.ground.landing(now.feet, end.pos, ticks)
+    let floor = bot.kit.ground.floor_under(Pos { y: here_of(bot).y, ..to }) ?? at(to.x, -999, to.z)
+    let spot = marrow.Vec3d { y: floor.y.to_f64() + 1.0, ..to.middle() }
     bot.kit.splash = Splash { on: true, to: .Some(to) }
     bot.kit.legs.since = bot.run.ticks
     bot.kit.legs.sure = bot.run.ticks
@@ -116,14 +136,14 @@ fn clutches(mut bot: Bot) needs { Body } {
     bot.kit.splash.poured = bot.run.ticks
 }
 
-/// The body when it has come down without any more keys, or when it falls still after five seconds.
-priv fn falls_to(mut bot: Bot) -> Moving {
+/// The body when it has come down without any more keys and the ticks until then, or when it falls still after five seconds.
+priv fn falls_to(mut bot: Bot) -> (Moving, u32) {
     let b = bot.kit.body
-    for _ in 0..100 {
+    for i in 0..100u32 {
         b.step(0, 0.0, mut bot.kit.ground, mut bot.kit.near)
-        if b.grounded || bot.kit.ground.room(pos_of(b.pos)) is .Water { b.grounded = true; break }
+        if b.grounded || bot.kit.ground.room(pos_of(b.pos)) is .Water { b.grounded = true; return (b, i) }
     }
-    b
+    (b, 100)
 }
 
 /// Takes the water up again after the landing.

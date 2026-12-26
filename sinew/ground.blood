@@ -38,6 +38,8 @@ struct Shape {
     drag: f32 = 1.0
     /// A vine or a ladder. It slows a body down and holds it.
     climbs: bool = false
+    /// It takes water in instead of carrying it on top, like leaves and chests do.
+    soaks: bool = false
     /// What the planner needs to know of it, see `Atlas`.
     code: u8 = UNREAD
 }
@@ -72,6 +74,7 @@ fn Shapes.learn(mut k: Shapes, state: u32) needs { Body } {
     let kind = Shape { known: true, name: hash_of(name), first_box: (k.boxes.len() / 6).to_u32(), boxes: f.box_count, falls: f.flags & marrow.BLOCK_FALLS != 0 }
     if f.flags & marrow.BLOCK_FLUID_WATER != 0 { kind.water = water_height(raw) }
     for (slick, much) in [("ice", 0.98f32), ("packed_ice", 0.98), ("frosted_ice", 0.98), ("blue_ice", 0.989), ("slime_block", 0.8)] { if name == slick { kind.slip = much } }
+    kind.soaks = raw.contains("waterlogged=")
     if name == "soul_sand" || name == "honey_block" { kind.drag = 0.4 }
     for vine in ["vine", "ladder", "cave_vines", "cave_vines_plant", "weeping_vines", "weeping_vines_plant", "twisting_vines", "twisting_vines_plant", "scaffolding"] { if name == vine { kind.climbs = true } }
     let (top, full): (f32, bool) = (0.0, false)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.3
+
+- He climbs ladders and vines, up and down, also out of the water.
+- With a water bucket he jumps off cliffs up to twenty blocks high, lands in his own water and takes it along again. The rule `clutch` sets how deep. A fall that he did not plan is caught the same way when the bucket is in the hotbar.
+- He dives through openings and tunnels under water, and does not begin one that is longer than his breath.
+
 ## 0.0.2
 
 - He keeps his speed from jump to jump. He plans several jumps, runs and falls ahead with the motion of the game, and mostly takes off again in the tick in which he lands. On random courses of single blocks he needs a quarter less time, through wild country a tenth less.

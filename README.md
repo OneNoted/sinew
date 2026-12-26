@@ -72,6 +72,7 @@ sinew.play("Night lamps", key: 'J', rules: sinew.Rules { eat_at: 10, stop_at_hea
 | `eat_at` | He eats when the food bar falls to this, or earlier when half of his health is gone. 14, and 0 turns it off |
 | `stop_at_health` | He stops and gives you control when health falls to this. 6 |
 | `most_fall` | The longest fall he plans. 3 |
+| `clutch` | The deepest fall he plans with a water bucket in the bag. He lands in the water and takes it along again. 20, and 0 turns it off |
 | `turn` | Most degrees the view turns in a tick. 30 |
 | `break_builds` | True lets him dig what somebody built. False |
 
@@ -126,7 +127,7 @@ If a program is not on your `PATH`, copy `local.env.example` to `local.env` and 
 | Chat | `say`, `listen`, `log` |
 | Order | `part`, `forever`, `whenever`, `until`, `wait`, `ask`, `act`, `step` |
 
-He runs and jumps like somebody who does parkour, and mostly takes off again in the tick in which he lands. He climbs one block, drops up to three, and leaps over gaps of three blocks, or of four when he lands lower. He opens doors and fence gates on his way. He swims through lakes with a level view and comes up for air. When only leaves are in his way he cuts through them. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature. Logs that touch something built, stand on rock or have rock beside them and no leaves around belong to a house and stay where they are. A tree he started is finished, so hardly anything hangs in the air. For a tall one he goes up on his own blocks and takes them back. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
+He runs and jumps like somebody who does parkour, and mostly takes off again in the tick in which he lands. He climbs one block, drops up to three, and leaps over gaps of three blocks, or of four when he lands lower. He opens doors and fence gates on his way, and climbs ladders and vines. He swims through lakes with a level view and comes up for air. He dives through an opening under water and swims through a flooded tunnel, but only as far as one breath lasts. With a water bucket in the bag he jumps off a cliff, pours the water out just before he lands and takes it along again. When somebody pushes him off a tower he does the same, as long as the bucket is in the hotbar. When only leaves are in his way he cuts through them. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature. Logs that touch something built, stand on rock or have rock beside them and no leaves around belong to a house and stay where they are. A tree he started is finished, so hardly anything hangs in the air. For a tall one he goes up on his own blocks and takes them back. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
 
 ## How he finds his way
 
@@ -142,11 +143,11 @@ These are numbers of one desktop computer. `blood bench sinew` measures them on 
 
 ## What does not work yet
 
-- He climbs no ladders and vines and does not press buttons for iron doors. When only that leads to a place he says that there is no way. Doors that he opened stay open.
+- He climbs no scaffolding and does not press buttons for iron doors. When only that leads to a place he says that there is no way. Doors that he opened stay open.
 - Crafting and fighting are not built.
 - Cherries, mangroves, the tall jungle trees and the giant spruces were never tried in the real game. Oak, birch, spruce, dark oak, pale oak, acacia and jungle bushes were.
 - A branch over water or a pit can stay in the air, because there is no place to cut it from. The log says so.
-- Where the shore is more than one block high he swims along it until he finds a way out, and that can take a while.
+- Where the shore is more than one block high he swims along it until he finds a way out, such as a ladder, and that can take a while.
 - After a death he stops.
 - Two mods with Sinew do not know of each other, so put all your scripts into one. `tools/pack` takes only one mod.
 - He does not work while the game window is in the background. The game opens its menu then, which gives you control, or it takes no clicks.
