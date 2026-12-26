@@ -152,6 +152,7 @@ priv fn begins(mut bot: Bot, from: Pos, goal: Goal) needs { Body } {
     bot.kit.plan.tired = bot.tick.now.food <= 6
     bot.kit.plan.plunges = plunges(bot)
     bot.kit.plan.bend = 5.0 + 90.0 / std.num.max(swift(bot), 0.1).to_f64()
+    if bot.kit.plan.air is .Nowhere && !bot.kit.ground.atlas.drowned(from) { bot.kit.plan.air = .Plenty }
     bot.kit.plan.begin(bot.kit.ground, from, goal)
 }
 
@@ -167,7 +168,7 @@ priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } 
         bot.kit.legs.hasty = true
     }
     bot.kit.plan.state = .Idle
-    if !bot.kit.plan.gasps && bot.kit.plan.chokes(bot.kit.ground) { bot.kit.plan.gasps = true; return .More { why: "looking for a way with air" } }
+    if bot.kit.plan.lacks_air(bot.kit.ground, bot.tick.now.air, found) is .Some(air) { bot.kit.plan.air = air; return .More { why: "looking for a way with air" } }
     if found is .Unseen {
         bot.kit.legs.dark += 1
         if bot.kit.legs.dark > 400 { return .Failed { kind: .NoPath, why: "the world ends at ${here.text()}, it is not loaded" } }
@@ -179,7 +180,7 @@ priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } 
         return if bot.kit.legs.dark > 40 { .Failed { kind: .Stuck, why: "I cannot stand still at ${here.text()}" } } else { .More { why: "already there" } }
     }
     if found is .Hopeless || bot.kit.plan.route.len() < 2 {
-        if bot.kit.plan.gasps { return .Failed { kind: .NoPath, why: "the way to ${goal.text()} leads too far under water" } }
+        if bot.kit.plan.air is .Surface { return .Failed { kind: .NoPath, why: "the way to ${goal.text()} leads too far under water" } }
         if bot.kit.plan.shut { return .Failed { kind: .NoPath, why: "nothing leads to ${goal.text()}, it is closed off" } }
         if bot.kit.plan.seen >= 20 { return .Failed { kind: .NoPath, why: "no way to ${goal.text()}" } }
         if !bot.kit.legs.doubt {
@@ -199,10 +200,12 @@ priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } 
     bot.kit.legs.next = 1
     bot.kit.legs.aim = 1
     bot.kit.legs.rung = 0
+    bot.kit.legs.breath = 0
     bot.kit.legs.best = 1.0e9
     bot.kit.legs.measure()
     bot.kit.legs.since = bot.run.ticks
     take_over(mut bot, found, goal)
+    if bot.kit.plan.air is .Nearest { bot.kit.plan.air = .Plenty; bot.kit.legs.partial = true }
     .More { why: "found a way" }
 }
 
@@ -239,7 +242,7 @@ priv fn think_ahead(mut bot: Bot, goal: Goal) needs { Body } {
     bot.kit.legs.ahead = .None
     bot.kit.legs.planned = bot.run.ticks
     bot.kit.plan.state = .Idle
-    if !bot.kit.plan.gasps && bot.kit.plan.chokes(bot.kit.ground) { bot.kit.plan.gasps = true; found = .Hopeless }
+    if bot.kit.plan.lacks_air(bot.kit.ground, 300, found) is .Some(air) { bot.kit.plan.air = air; found = .Hopeless }
     if found is .Hopeless { bot.kit.legs.route.clear(); return }
     if !(found is .Found | .Partly) || bot.kit.plan.route.len() < 2 { return }
     let old = bot.kit.legs.rest[k]

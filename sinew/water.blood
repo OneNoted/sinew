@@ -48,7 +48,7 @@ fn Planner.swim_off(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32) {
     if !g.atlas.is_wet(at) { return }
     let ways: Vec<(Pos, f64)> = []
     g.swims_from(at, mut ways)
-    for way in ways { if !p.gasps || g.atlas.airy(way.0) { p.offer(slot, way.0, base, way.1) } }
+    for way in ways { if !(p.air is .Surface) || g.atlas.airy(way.0) { p.offer(slot, way.0, base, way.1) } }
 }
 
 /// Adds the places from which a way under water ends at `c`.
@@ -63,32 +63,64 @@ fn Planner.swims_behind(mut p: Planner, g: Ground, c: Pos) {
     }
 }
 
-/// True when the way leads further under water than one breath lasts. Who is in a tunnel already has to get out, however far that is.
-fn Planner.chokes(p: Planner, g: Ground) -> bool {
-    if p.route.is_empty() { return false }
-    let (spent, was, caught) = (0.0f64, p.start, g.atlas.drowned(p.route[0]) && !g.atlas.airy(p.route[0]))
+/// What a search does about air.
+@derive(Copy, Eq, Show)
+enum Air {
+    /// Nothing, until it finds a way that takes longer than a breath.
+    Plenty
+    /// It stays where a body can come up.
+    Surface
+    /// It looks for the nearest air first, because the body is under a roof and its breath does not last to the goal.
+    Nearest
+    /// There is none, so any way is better than to stay.
+    Nowhere
+}
+
+/// What the next search has to do about air, when the way that was found does not leave enough of it. `left` are the ticks he still can hold his breath.
+fn Planner.lacks_air(p: Planner, g: Ground, left: i32, found: Hunt) -> Option<Air> {
+    let caught = g.atlas.drowned(p.start) && !g.atlas.airy(p.start)
+    match p.air {
+        .Plenty => if !p.chokes(g, if caught { left } else { 300 }) { .None } else if caught { .Some(.Nearest) } else { .Some(.Surface) },
+        .Surface => if caught && found is .Hopeless { .Some(.Nearest) } else { .None },
+        .Nearest => if found is .Hopeless { .Some(.Nowhere) } else { .None },
+        .Nowhere => .None,
+    }
+}
+
+/// True when the way leads further under water than the breath lasts.
+priv fn Planner.chokes(p: Planner, g: Ground, left: i32) -> bool {
+    let (spent, was) = ((300 - left).to_f64(), p.start)
     for i in 1..p.route.len() {
         let (a, b) = (p.route[i - 1], p.route[i])
-        if !g.atlas.drowned(b) { spent = 0.0; caught = false; continue }
+        if !g.atlas.drowned(b) { spent = 0.0; continue }
         let (x, y, z) = (b.x - a.x, b.y - a.y, b.z - a.z)
         let to = at(std.num.clamp(x, -1, 1), std.num.clamp(y, -1, 1), std.num.clamp(z, -1, 1))
         spent += (std.i32.abs(x) + std.i32.abs(y) + std.i32.abs(z)).to_f64() * SWIM + (if to == was { 0.0 } else { p.bend })
         was = to
-        if spent > BREATH && !caught { return true }
+        if spent > BREATH { return true }
     }
     false
 }
 
+/// The least that is left of the way. On the search for air nobody knows where that is.
+fn Planner.left(p: Planner, c: Pos) -> f64 { if p.air is .Nearest { 0.0 } else { p.goal.left(c) } }
+
+fn Planner.met(p: Planner, g: Ground, c: Pos) -> bool { if p.air is .Nearest { !g.atlas.drowned(c) } else { p.goal.met(g, c) } }
+
 /// True while his eyes are under water. Nothing that can wait may stop him then.
 fn Now.dives(n: Now) -> bool { n.in_water && n.air < 300 }
 
-/// Waits at the surface until the lungs are full before a way leads down. Under a roof there is nothing to wait for.
-fn fills_lungs(mut bot: Bot, here: Pos, next: Pos) -> bool {
-    if !bot.kit.ground.atlas.drowned(next) || bot.kit.ground.atlas.drowned(here) || bot.tick.now.air >= 290 || bot.kit.legs.breath > 160 { return false }
+/// True when the next step leads down from the surface and he should breathe before it. He waits eight seconds at most.
+fn wants_air(bot: Bot, from: Pos, next: Pos) -> bool {
+    let waited = bot.kit.legs.breath
+    bot.kit.ground.atlas.drowned(next) && (waited > 0 || !bot.kit.ground.atlas.drowned(from)) && bot.tick.now.air < 290 && waited <= 160
+}
+
+/// Goes up and fills the lungs. When he is not under the open sky any more he looks for a new way.
+fn fills_lungs(mut bot: Bot) {
     bot.kit.legs.breath += 1
-    bot.tick.press(marrow.ACTION_JUMP)
     bot.kit.legs.since = bot.run.ticks
-    true
+    if bot.kit.ground.atlas.airy(here_of(bot)) { bot.tick.press(marrow.ACTION_JUMP) } else { bot.kit.legs.route.clear() }
 }
 
 /// One tick of swimming to a place under water. Lying flat he goes where he looks, so the view leads him up and down.

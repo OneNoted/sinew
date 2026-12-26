@@ -242,3 +242,25 @@ test "he takes the water for the cliff and the sword for the fight, each once" {
         assert swaps < 12
     }
 }
+
+test "a grudge ends and does not come back with the next bruise" {
+    let g = Stage.flat()
+    defer g.close()
+    armed(mut g)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let _ = monster(mut g, "wolf", at(0, 64, 3))
+        g.build("glass", at(-1, 64, 2), at(1, 64, 2))
+        marrow.sim_set_entity_flags(g.sim, g.mobs[0], marrow.ENTITY_FLAG_LIVING | marrow.ENTITY_FLAG_MOB)
+        g.tap('T')
+        let before: u64 = 0
+        for i in 0..260 {
+            if i == 20 { hurts_by(mut g, 3.0); g.body.vel.z -= 0.4; g.body.vel.y = 0.36 }
+            if i == 22 { let _ = marrow.WorldWrite.entity_set_pose(g.mobs[0], 0.5, 64.0, 20.5, 180.0, 0.0); g.build("stone", at(-1, 64, 8), at(1, 66, 8)) }
+            if i == 150 { let _ = marrow.WorldWrite.entity_set_pose(g.mobs[0], 0.5, 64.0, 3.5, 180.0, 0.0); before = g.blows.len() }
+            if i == 160 { hurts_by(mut g, 3.0) }
+            g.run(1) { => play("test", key: 'T') { bot => try bot.wait(230) } }
+        }
+        dbg("blows before $before, after ${g.blows.len()}")
+        assert g.blows.len() == before
+    }
+}

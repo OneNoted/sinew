@@ -21,8 +21,9 @@ struct Combat {
     struck: u64 = 0
     thrown: u64 = 0
     kick: marrow.Vec3d = ZERO
-    /// Somebody peaceful who hit him.
+    /// Somebody peaceful who hit him, and the tick of his last blow.
     foe: u64 = 0
+    since: u64 = 0
 }
 
 /// Ticks in which he hits back at somebody who is peaceful otherwise.
@@ -215,7 +216,7 @@ priv fn feels_blows(mut bot: Bot) needs { Body } {
         let .Some(e) = Body.entity_get(ids[i]) else { continue }
         let d = flat(p, e.pos)
         let away = (p.x - e.pos.x) * kick.x + (p.z - e.pos.z) * kick.z > d * std.f64.hypot(kick.x, kick.z) * 0.7
-        if d < near && away && is_touchy(e) && alive(e) && e.flags & marrow.ENTITY_FLAG_TAMED == 0 && !is_named(ids[i]) { near = d; bot.kit.combat.foe = ids[i].bits }
+        if d < near && away && is_touchy(e) && alive(e) && e.flags & marrow.ENTITY_FLAG_TAMED == 0 && !is_named(ids[i]) { near = d; bot.kit.combat.foe = ids[i].bits; bot.kit.combat.since = tick }
     }
 }
 
@@ -242,7 +243,7 @@ priv fn threats(mut bot: Bot) -> Option<Danger> needs { Body } {
     for i in 0..n.to_u64() {
         let .Some(e) = Body.entity_get(ids[i]) else { continue }
         let d = flat(p, e.pos)
-        let strikes = ids[i].bits == bot.kit.combat.foe && bot.run.ticks < bot.kit.combat.struck + GRUDGE && alive(e)
+        let strikes = ids[i].bits == bot.kit.combat.foe && bot.run.ticks < bot.kit.combat.since + GRUDGE && alive(e) && e.flags & marrow.ENTITY_FLAG_TAMED == 0 && !is_named(ids[i])
         if e.type_hash == hash_of("enderman") && !strikes {
             if bot.kit.combat.eyes is .None || bot.kit.combat.eyes is .Some(other) && apart(p, e.pos) < apart(p, other) {
                 bot.kit.combat.eyes = .Some(marrow.Vec3d { y: e.bb_max.y - 0.3, ..e.pos })

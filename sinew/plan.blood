@@ -29,8 +29,7 @@ struct Planner {
     tired: bool = false
     /// The deepest fall into the own water, 0 when there is none.
     plunges: i32 = 0
-    /// The way it found leads too far without air. Now it looks for one that stays at the surface.
-    gasps: bool = false
+    air: Air = .Plenty
     /// Ticks for a bend under water. They depend on how fast the view may turn.
     bend: f64 = 9.0
     state: Hunt = .Idle
@@ -102,7 +101,7 @@ priv fn Planner.look_behind(mut p: Planner) {
 fn Planner.forget(mut p: Planner) {
     p.state = .Idle
     p.learned = Map.new()
-    p.gasps = false
+    p.air = .Plenty
     p.look_behind()
 }
 
@@ -154,7 +153,7 @@ fn Planner.offer(mut p: Planner, from: u32, at: Pos, base: u32, ticks: f64) {
     let total = base + (ticks * FINE).to_u32()
     if old.mark == p.round * 2 && old.cost <= total { return }
     p.nodes[page][i] = Node { cost: total, from, mark: p.round * 2 }
-    p.open.push(entry(total + (p.goal.left(at) * FINE).to_u32(), slot))
+    p.open.push(entry(total + (p.left(at) * FINE).to_u32(), slot))
 }
 
 /// True when both cells are free, so a body can pass there.
@@ -246,7 +245,7 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
         if kind == HARM || low & 7 == HARM { extra += 4.0 }
         holds = holds || side & (HOLD | 7) == HOLD | FREE || low & (HOLD | 7) == HOLD | FREE
         if kind == UNREAD {
-            let rank = base.to_f64() / FINE + p.goal.left(at) * 1.2 + 10.0 + p.learned_of(at)
+            let rank = base.to_f64() / FINE + p.left(at) * 1.2 + 10.0 + p.learned_of(at)
             if rank < p.edge_rank { p.edge = .Some(at); p.edge_rank = rank }
         }
     }
@@ -263,7 +262,7 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
         if step_to(g, at, foot, dx, dz) is .Some(way) { p.offer(slot, way.0, base, way.1 + extra) }
     }
     if !(foot.how is .Dry) || g.atlas.kind(at.up(2)) != FREE { return }
-    for side in SIDES[0..4] { if is_brink(g, at, side) { p.open.push(entry(base + ((p.goal.left(at) + LATE) * FINE).to_u32(), slot | LEAPING)); return } }
+    for side in SIDES[0..4] { if is_brink(g, at, side) { p.open.push(entry(base + ((p.left(at) + LATE) * FINE).to_u32(), slot | LEAPING)); return } }
 }
 
 /// Offers the leaps from a place. They come `LATE`, when the ways on foot have become that much longer than the guess, because looking for them is dear
@@ -352,7 +351,7 @@ priv fn Planner.leaps_behind(mut p: Planner, g: Ground, c: Pos) {
 /// Looks at up to `budget` more places, as long as `Ground.until` allows. Call it once a tick until the state is no longer `.Busy`.
 fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -> Hunt needs { Body } {
     if !(p.state is .Busy) { return p.state }
-    if !p.open_goal && p.closed(mut g) { p.shut = true; p.state = .Hopeless; return .Hopeless }
+    if !p.open_goal && !(p.air is .Nearest) && p.closed(mut g) { p.shut = true; p.state = .Hopeless; return .Hopeless }
     if p.lo != g.atlas.lo { let (start, goal) = (p.start, p.goal); p.begin(g, start, goal) }
     for i in 0..budget {
         if i & 31 == 31 && Body.now_ns() > g.until { return .Busy }
@@ -373,7 +372,7 @@ fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -
         p.nodes[page][i].mark = p.round * 2 + 1
         p.seen += 1
         p.hope = at
-        if p.goal.met(g, at) && !(g.atlas.foot(at).how is .No) {
+        if p.met(g, at) && !(g.atlas.foot(at).how is .No) {
             p.state = .Found
             p.finish(at)
             p.guess = p.cost
@@ -396,7 +395,7 @@ fn Planner.guess_now(mut p: Planner) -> Hunt {
     p.finish(p.hope)
     for i in 1..p.route.len() { if p.route[i].y < p.route[i - 1].y - 1 { p.route.truncate(i); break } }
     if p.route.len() < 8 { p.route.clear(); return .Busy }
-    p.guess = p.cost + p.goal.left(p.hope)
+    p.guess = p.cost + p.left(p.hope)
     p.state = .Idle
     .Partly
 }

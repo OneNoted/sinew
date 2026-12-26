@@ -643,12 +643,12 @@ test "he comes up with air left, also from a tunnel with bends and when he gets 
 }
 
 test "he takes no breath under a roof, and between two tunnels he does" {
-    for name in ["reload", "pool"] {
+    for name in ["reload", "pool", "pushed", "sealed", "caught"] {
         let stage = Stage.flat()
         defer stage.close()
-        let long = if name == "pool" { 64i32 } else { 10 }
+        let long = if name == "reload" { 10i32 } else { 64 }
         siphon(mut stage, long, 0)
-        if name == "pool" { stage.build("water", at(-1, 60, 41), at(1, 63, 44)); stage.build("air", at(-1, 64, 41), at(1, 68, 44)) }
+        if name != "reload" { stage.build("water", at(-1, 60, 41), at(1, 63, 44)); stage.build("air", at(-1, 64, 41), at(1, 68, 44)) }
         let (least, loaded, said): (i32, bool, str) = (300, false, "")
         let ticks: u32 = 0
         provide { marrow.SimHost(stage.sim), Body.Live } {
@@ -657,12 +657,21 @@ test "he takes no breath under a roof, and between two tunnels he does" {
                 stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, at(0, 64, 16 + long).goal()) } }
                 ticks += 1
                 if name == "reload" && !loaded && stage.body.pos.z > 14.0 { loaded = true; let raw = save(); close(); load(raw) }
+                let breathes = marrow.state_claim<Bot>({ => Bot {} }) ?? continue
+                let waits = breathes.value.kit.legs.breath > 3
+                marrow.state_release(move breathes)
+                if waits && !loaded && stage.body.pos.z > 40.0 {
+                    loaded = true
+                    if name == "pushed" || name == "caught" { stage.body.pos = marrow.Vec3d { x: 0.5, y: 60.1, z: 45.4 }; stage.body.vel = ZERO }
+                    if name == "sealed" { stage.put("stone", at(0, 64, 44)) }
+                    if name == "caught" { stage.build("stone", at(-1, 60, 41), at(1, 63, 44)) }
+                }
                 least = std.num.min(least, stage.sim.with_mutex { st => (st.local_player_vitals ?? marrow.player_vitals_empty()).air })
                 said = last(stage)
             }
         }
         dbg("$name: $said in $ticks ticks, least air $least, at ${stage.body.pos.y} ${stage.body.pos.z}")
-        assert said == "test: done"
-        assert least > 20
+        assert name == "caught" || said == "test: done"
+        assert name == "caught" || least > 20
     }
 }
