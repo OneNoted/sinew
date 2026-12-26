@@ -1,0 +1,33 @@
+import math
+import time
+
+from cases.walks import LANE, lane, misses
+from rig import case
+
+
+@case("live.ladders")
+def ladders(g):
+    """Up and down two towers with ladders and vines, down a shaft, through a tunnel and up again, there and back."""
+    rung, vine = "ladder[facing={}]", "vine[{}=true]"
+    lane(
+        g, ("stone", -6, 0, 10, 6, 7, 14), (rung.format("north"), 0, 0, 9, 0, 7, 9), (rung.format("south"), 2, 1, 15, 2, 7, 15),
+        ("stone", -6, 0, 22, 6, 5, 26), (vine.format("south"), -1, 0, 21, 1, 5, 21), (vine.format("north"), -2, 0, 27, 0, 5, 27),
+        ("stone", -6, 0, 40, 6, 9, 40), ("air", 0, -8, 35, 0, -1, 35), ("air", 0, -8, 35, 0, -6, 46), ("air", 0, -8, 46, 0, -1, 46),
+        (rung.format("south"), 0, -8, 35, 0, -1, 35), (rung.format("north"), 0, -8, 46, 0, -1, 46),
+    )
+    g.tell("clear Dev")
+    g.play()
+    for name, after in (("up the ladder", 5), ("on the vines", 8), ("in the tunnel", 9)):
+        time.sleep(after)
+        g.picture(name)
+    said = g.finish(120)
+    way = [t for t in g.me.ticks() if t.n >= g.first]
+    g.note("ticks", way[-1].n - way[0].n)
+    g.check("the script says it is done", said == "Ladders: done", said)
+    g.check("it went to the other end", max(t.z for t in way) > 55.5, max(t.z for t in way))
+    g.check("it came back", math.dist(way[-1][1:4], (0.5, LANE, 0.5)) < 0.7, way[-1][1:4])
+    g.check("it was on both towers and in the tunnel", max(t.y for t in way) >= LANE + 8 and min(t.y for t in way) <= LANE - 8)
+    g.check("nothing hurt it", min(t.health for t in way) >= 20)
+    off, late = misses(g)
+    g.note("turns that came a tick late", late)
+    g.check("the look-ahead fits the game", not off, off[:5])

@@ -7,6 +7,27 @@ const UP: f64 = 8.6
 const DOWN: f64 = 6.7
 const GRAB: f64 = 5.0
 
+/// Where the wall is that carries a ladder. Its thin box closes that side of the cell.
+const WALLS: [(str, i32, i32); 4] = [("facing=north", 0, 1), ("facing=south", 0, -1), ("facing=west", 1, 0), ("facing=east", -1, 0)]
+
+/// The byte of a ladder or a vine.
+fn hold_code(name: str, raw: str) -> u8 {
+    if name == "ladder" { for i in 0..4u64 { if raw.contains(WALLS[i].0) { return FREE | HOLD | ((i.to_u8() + 1) << 3) } } }
+    FREE | HOLD
+}
+
+/// The side of a cell that a ladder closes, or nothing.
+fn Atlas.wall_of(a: Atlas, c: Pos) -> Option<(i32, i32)> {
+    if !a.holds(c) || a.near(c) >> 3 & 7 == 0 { return .None }
+    let w = WALLS[((a.near(c) >> 3 & 7) - 1).to_u64()]
+    .Some((w.1, w.2))
+}
+
+/// True when a ladder is in the way of a level step.
+fn Atlas.railed(a: Atlas, from: Pos, dx: i32, dz: i32) -> bool {
+    a.wall_of(from) is .Some(w) && w.0 * dx + w.1 * dz > 0 || a.wall_of(from.plus(dx, 0, dz)) is .Some(w) && w.0 * dx + w.1 * dz < 0
+}
+
 /// True when a body can hold on in a cell.
 fn Atlas.holds(a: Atlas, c: Pos) -> bool { a.near(c) & (HOLD | 7) == HOLD | FREE }
 
@@ -26,6 +47,7 @@ priv fn Ground.climbs_from(g: Ground, at: Pos, mut out: Vec<(Pos, f64)>) {
     }
     for (dx, dz) in SIDES[0..4] {
         let side = at.plus(dx, 0, dz)
+        if g.atlas.railed(at, dx, dz) && passes(g, side) { continue }
         let next = g.atlas.foot(side)
         if !passes(g, side) {
             let top = g.atlas.foot(side.up())
@@ -72,10 +94,10 @@ fn Planner.climbs_behind(mut p: Planner, g: Ground, c: Pos) {
     } }
 }
 
-/// The spot in a cell where a body slides down without hanging on the edge of the ladder: a little away from the wall that carries it.
+/// The spot in a cell where a body slides down without rubbing on the ladder: a little away from the wall that carries it.
 priv fn Ground.clear_of_wall(g: Ground, c: Pos) -> marrow.Vec3d {
     let spot = c.middle()
-    for (dx, dz) in SIDES[0..4] { if g.atlas.kind(c.plus(dx, 0, dz)) == SOLID { spot.x -= dx.to_f64() * 0.12; spot.z -= dz.to_f64() * 0.12 } }
+    if g.atlas.wall_of(c) is .Some(w) { spot.x -= w.0.to_f64() * 0.12; spot.z -= w.1.to_f64() * 0.12 }
     spot
 }
 
@@ -111,7 +133,7 @@ priv fn climbs_on(mut bot: Bot, goal: Goal) -> Option<Step<bool>> {
 }
 
 /// The keys that bring a body on a ladder to a spot and keep it at least that high.
-priv fn Moving.grips(b: Moving, to: marrow.Vec3d, yaw: f64) -> u32 {
+fn Moving.grips(b: Moving, to: marrow.Vec3d, yaw: f64) -> u32 {
     let slides: f64 = if b.grounded { 2.2 } else { 6.0 }
     let ends = marrow.Vec3d { x: b.pos.x + b.vel.x * slides, y: b.pos.y, z: b.pos.z + b.vel.z * slides }
     (if flat(ends, to) > 0.06 { keys_to(yaw, ends, to, WALKS) } else { 0 }) | (if b.pos.y < to.y { LEAP } else { 0 })

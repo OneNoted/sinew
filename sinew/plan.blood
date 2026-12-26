@@ -27,6 +27,8 @@ priv struct Node { cost: u32 = 0, from: u32 = NONE, mark: u32 = 0 }
 struct Planner {
     /// Too hungry to sprint. Then it leaps over four blocks only when it lands two lower.
     tired: bool = false
+    /// The deepest fall into the own water, 0 when there is none.
+    dives: i32 = 0
     state: Hunt = .Idle
     goal: Goal = .Column { x: 0, z: 0 }
     /// Where the atlas was when the search began.
@@ -162,6 +164,7 @@ priv const SIDES: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (
 /// Ticks for one step from a place, or nothing when there is no way. The place below or above is found here too.
 priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(Pos, f64)> {
     let to = from.plus(dx, 0, dz)
+    if g.atlas.railed(from, dx, dz) { return .None }
     let slant = dx != 0 && dz != 0
     let far: f64 = if slant { ROOT2 } else { 1.0 }
     let wet = foot.how is .Wet
@@ -328,6 +331,7 @@ priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
         }
         p.leaps_behind(g, c)
         p.climbs_behind(g, c)
+        p.dives_behind(g, c)
     }
     false
 }
@@ -356,8 +360,9 @@ fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -
         let (ticks, slot) = (NONE - (next >> 32).to_u32(), (next & 0xFFFF_FFFF).to_u32())
         if ticks.to_f64() / FINE >= p.edge_rank || slot == NONE || p.seen >= MOST { return p.give_in(g) }
         if slot & LEAPING != 0 {
-            if !leaps_over(mut g, numbered(p.lo, slot & ~LEAPING)) { p.open.push(next); return .Busy }
+            if !leaps_over(mut g, numbered(p.lo, slot & ~LEAPING)) || p.dives > 0 && !sees_down(mut g, numbered(p.lo, slot & ~LEAPING), p.dives) { p.open.push(next); return .Busy }
             p.leap_off(g, slot & ~LEAPING, grudges)
+            if p.dives > 0 { let (page, i) = p.place(slot & ~LEAPING); p.dive_off(g, slot & ~LEAPING, numbered(p.lo, slot & ~LEAPING), p.nodes[page][i].cost) }
             continue
         }
         let (page, i) = p.place(slot)

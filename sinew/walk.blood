@@ -117,7 +117,6 @@ priv fn walk(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
         }
     }
     bot.kit.ground.until = Body.now_ns() + HASTE
-    bot.kit.plan.tired = bot.tick.now.food <= 6
     if bot.kit.legs.ran + 1 < bot.run.ticks { bot.kit.legs.since = bot.run.ticks; bot.kit.legs.still = 0 }
     bot.kit.legs.ran = bot.run.ticks
     if races_on(mut bot) {
@@ -144,10 +143,17 @@ priv fn walk_on(mut bot: Bot, goal: Goal) -> Step<bool> needs { Body } {
     follow_route(mut bot, here, goal)
 }
 
+/// Begins a search with what the body can do now.
+priv fn begins(mut bot: Bot, from: Pos, goal: Goal) needs { Body } {
+    bot.kit.plan.tired = bot.tick.now.food <= 6
+    bot.kit.plan.dives = dives(bot)
+    bot.kit.plan.begin(bot.kit.ground, from, goal)
+}
+
 /// Looks for a way while the body stands.
 priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } {
     if bot.tick.now.in_water { bot.tick.press(marrow.ACTION_JUMP) }
-    if !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != goal || bot.kit.plan.start.distance(here) > 1.8 { bot.kit.plan.begin(bot.kit.ground, here, goal) }
+    if !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != goal || bot.kit.plan.start.distance(here) > 1.8 { begins(mut bot, here, goal) }
     let found = bot.kit.plan.work(mut bot.kit.ground, bot.kit.grudges, BUDGET)
     if found is .Busy {
         let far = goal.left(here) - goal.left(bot.kit.plan.hope) > 8.0 * SPRINT
@@ -216,7 +222,7 @@ priv fn think_ahead(mut bot: Bot, goal: Goal) needs { Body } {
         if !bot.kit.legs.partial || next >= last || bot.run.ticks - bot.kit.legs.planned < 20 { return }
         let k = std.num.min(next + 12, last)
         bot.kit.legs.ahead = .Some(k)
-        bot.kit.plan.begin(bot.kit.ground, bot.kit.legs.route[k], goal)
+        begins(mut bot, bot.kit.legs.route[k], goal)
         return
     }
     if next > k { bot.kit.legs.ahead = .None; bot.kit.plan.state = .Idle; return }
@@ -455,6 +461,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
         bot.kit.racer.stops()
         if climbs_on(mut bot, goal) is .Some(step) { return step }
     }
+    if steps_off(mut bot, last) is .Some(step) { return step }
     let next = std.num.min(bot.kit.legs.next, last)
     if next == 0 {
         if bot.run.ticks - bot.kit.legs.since > PATIENCE { return tries_again(mut bot, here, 1, goal) }

@@ -88,3 +88,18 @@ test "he does not climb where a short way round leads up as well" {
     assert trip.said == "test: done"
     assert trip.ticks < 90
 }
+
+test "he does not try to walk through a ladder that stands in a doorway" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-24, 64, 8), at(24, 66, 8))
+    stage.build("air", at(0, 64, 8), at(0, 65, 8))
+    stage.build(RUNGS, at(0, 64, 7), at(0, 65, 7))
+    let trip = travel(mut stage, at(0, 64, 14).goal())
+    dbg("doorway: ${trip.said} in ${trip.ticks} ticks")
+    assert trip.said != "test: done"
+    assert trip.ticks < 200
+    stage.put("air", at(1, 64, 8))
+    stage.put("air", at(1, 65, 8))
+    assert travel(mut stage, at(0, 64, 14).goal()).said == "test: done"
+}
