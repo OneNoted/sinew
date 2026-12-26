@@ -112,9 +112,10 @@ priv fn engage(mut bot: Bot, id: u64, e: marrow.EntityInfo) -> Step<bool> needs 
     let bow = archer(e)
     let left = std.u64.saturating_sub(bot.kit.combat.ready, tick)
     let hit = distance <= 3.0 && Body.player_vitals(ME) is .Some(v) && v.target_kind == marrow.TARGET_ENTITY && v.target_entity.bits == id
-    if left == 0 && hit && now.on_ground && bystander(id, e) {
-        bot.tick.press(marrow.ACTION_JUMP)
-        return .More { why: "keeping the swing clear of others" }
+    if left == 0 && hit {
+        let (blocked, sweep) = bystanders(now.feet, id, e)
+        if blocked { bot.tick.press(marrow.ACTION_LEFT); return .More { why: "getting a clear swing" } }
+        if sweep && now.on_ground { bot.tick.press(marrow.ACTION_JUMP); return .More { why: "keeping the swing clear of others" } }
     }
     if left == 0 && hit && !held(bot.kit.held, marrow.ACTION_USE) && (now.vel.y <= 0.0 || creeper) {
         bot.tick.tap(marrow.ACTION_ATTACK)
@@ -125,6 +126,7 @@ priv fn engage(mut bot: Bot, id: u64, e: marrow.EntityInfo) -> Step<bool> needs 
     }
     let back = creeper && (left > 0 || bot.tick.click != 0) || !bow && distance < (if left > 2 { 2.85 } else { 2.05 })
     if facing {
+        if !hit && distance <= 3.0 && !creeper { bot.tick.press(marrow.ACTION_LEFT) }
         if back { bot.tick.press(marrow.ACTION_BACK) }
         else if distance > 2.65 {
             bot.tick.press(marrow.ACTION_FORWARD)
@@ -138,19 +140,25 @@ priv fn engage(mut bot: Bot, id: u64, e: marrow.EntityInfo) -> Step<bool> needs 
     .More { why: "fighting" }
 }
 
-priv fn bystander(target: u64, e: marrow.EntityInfo) -> bool needs { Body } {
+priv fn bystanders(p: marrow.Vec3d, target: u64, e: marrow.EntityInfo) -> (bool, bool) needs { Body } {
     let ids: [ai.EntityId; 32] = [ai.ENTITY_NULL; 32]
-    let low = marrow.Vec3d { x: e.bb_min.x - 1.0, y: e.bb_min.y - 0.25, z: e.bb_min.z - 1.0 }
-    let high = marrow.Vec3d { x: e.bb_max.x + 1.0, y: e.bb_max.y + 0.25, z: e.bb_max.z + 1.0 }
+    let low = marrow.Vec3d { x: p.x - 5.0, y: p.y - 3.0, z: p.z - 5.0 }
+    let high = marrow.Vec3d { x: p.x + 5.0, y: p.y + 4.0, z: p.z + 5.0 }
     let n = Body.entity_query_box(e.dim, low, high, mut ids)
+    let (dx, dz, d) = (e.pos.x - p.x, e.pos.z - p.z, flat(p, e.pos))
+    let sweep = false
     for i in 0..n.to_u64() {
         let id = ids[i]
+        if id.bits == target { continue }
         let .Some(other) = Body.entity_get(id) else { continue }
-        if id.bits == target || !alive(other) || hostile(id, other) { continue }
-        if other.flags & marrow.ENTITY_FLAG_PLAYER != 0 && Body.entity_uuid(id) == Body.player_uuid(ME) { continue }
-        return true
+        if !alive(other) || other.flags & marrow.ENTITY_FLAG_PLAYER != 0 && Body.entity_uuid(id) == Body.player_uuid(ME) { continue }
+        let (x, z) = (other.pos.x - p.x, other.pos.z - p.z)
+        let radius = (other.bb_max.x - other.bb_min.x) * 0.5 + 0.35
+        let along = dx * x + dz * z
+        if along > -radius * d && along <= d * d && std.f64.abs(dx * z - dz * x) < radius * d { return (true, false) }
+        if flat(other.pos, e.pos) <= 1.7 + radius && !hostile(id, other) { sweep = true }
     }
-    n.to_u64() == ids.len()
+    (n.to_u64() == ids.len(), sweep)
 }
 
 @derive(Copy)
@@ -197,6 +205,7 @@ priv fn defend(mut bot: Bot) needs { Body } fails { Stop } {
     let busy = bot.lanes.len() > 1 && bot.lanes[bot.lanes.len() - 1].name == "defence"
     if !busy && tick != 1 && tick % 4 != 0 { return }
     let alarm = busy || threats(mut bot).is_some()
+    if tick == 1 { return }
     bot.whenever("defence", { _ => alarm }) { bot =>
         let _ = bot.work<bool>("keep them away", 360) { bot =>
             if bot.fresh { bot.kit.combat.retreat = .None; bot.kit.combat.home = .Some(here_of(bot)) }

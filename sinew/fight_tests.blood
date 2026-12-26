@@ -150,3 +150,18 @@ test "defence takes the script away from a crowd" {
         assert g.log().contains("goes on after defence")
     }
 }
+
+test "fight takes the target the script chose before a nearby enemy" {
+    let g = Stage.flat()
+    defer g.close()
+    armed(mut g)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let who = monster(mut g, "zombie", at(0, 64, 3))
+        marrow.sim_set_entity_custom_name(g.sim, g.mobs[0], .Some("Joe"))
+        let _ = monster(mut g, "zombie", at(0, 64, -2))
+        let status = plays(mut g, 150) { bot => try bot.fight(who) }
+        assert status == "test: done"
+        assert !g.log().contains("breaks in: defence")
+        assert Body.entity_get(g.mobs[1]) is .Some(e) && e.health == 20.0
+    }
+}
