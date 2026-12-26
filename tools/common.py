@@ -47,6 +47,9 @@ def environment():
     if home:
         env["PATH"] = home + os.pathsep + env.get("PATH", "")
         env["BLOOD_STD_STORE"] = str(Path(home) / "std-store")
+        env.setdefault("BLOOD_TOOLCHAIN", "local")
+    elif (MARROW / "release.json").exists():
+        env.setdefault("BLOOD_TOOLCHAIN", release()["blood"])
     return env
 
 
@@ -88,10 +91,8 @@ def packages():
 
 
 def versions():
-    """Marrow moves on every day. When it wants another Blood or Minecraft, this names the files to change."""
+    """Marrow moves on every day. When it is for another Minecraft, this names the files to change."""
     marrow, found = release(), []
-    if f'toolchain: "{marrow["blood"]}"' not in (ROOT / "workspace.blood").read_text():
-        found.append(f"Marrow {marrow['version']} wants Blood {marrow['blood']}, workspace.blood names another one")
     for name, folder in packages().items():
         if f'mc: ["{marrow["mc"]}"]' not in (folder / "marrow.blood").read_text():
             found.append(f"Marrow {marrow['version']} is for Minecraft {marrow['mc']}, {name}/marrow.blood names another one")
@@ -152,7 +153,8 @@ def change(path, old, new):
 
 
 def fingerprint(folder):
-    digest = hashlib.sha256(release()["version"].encode())
+    chosen = environment()
+    digest = hashlib.sha256(" ".join([release()["version"], chosen.get("BLOOD_TOOLCHAIN", ""), chosen.get("BLOOD_STD_STORE", "")]).encode())
     for path in sorted(folder.rglob("*.blood")):
         digest.update(str(path.relative_to(folder)).encode() + b"\0" + path.read_bytes())
     return digest.hexdigest()

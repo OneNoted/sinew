@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- No version of Blood is written down any more. The tools take the one that your Marrow was made with.
+
 ## 0.0.3
 
 - `craft` makes things from the recipe book of the player, with everything that is needed on the way, and `smelt` does the same with a furnace.

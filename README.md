@@ -186,7 +186,8 @@ def roam(g):
 
 | Name | What |
 |---|---|
-| `SINEW_BLOOD_HOME` | Folder of the Blood toolchain, when the `blood` on your `PATH` is another version |
+| `BLOOD_TOOLCHAIN` | Another version of Blood. Without it the tools ask for the one that your Marrow was made with, because the registry builds mods with that one |
+| `SINEW_BLOOD_HOME` | Folder of a Blood toolchain, when you do not use the `blood` on your `PATH` |
 | `SINEW_BLOOD` | How to start Blood, when it is not on your `PATH` |
 | `SINEW_MARROW`, `SINEW_MARROW_LIB`, `SINEW_MARROW_HOST` | The program, the library and the folder with the two jars, when you want to try a Marrow you built yourself |
 | `SINEW_MINECRAFT` | Folder with `assets/` and `versions/26.4.1/`. Next to the version file it needs a `classpath.txt` with all libraries and the game |
