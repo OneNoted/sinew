@@ -675,3 +675,16 @@ test "he takes no breath under a roof, and between two tunnels he does" {
         assert name == "caught" || least > 20
     }
 }
+
+test "a block far away is within reach at every height" {
+    for high in 144..160i32 {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build("stone", at(-6, high - 1, -8), at(6, high - 1, 44))
+        stage.put("stone", at(0, high, 40))
+        stage.body.pos = marrow.Vec3d { x: 0.5, y: high.to_f64(), z: 0.5 }
+        let trip = travel(mut stage, reach(at(0, high, 40)))
+        if trip.said != "test: done" { dbg("at $high: ${trip.said}") }
+        assert trip.said == "test: done"
+    }
+}

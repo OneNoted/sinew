@@ -303,7 +303,7 @@ priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
     if p.behind.is_empty() {
         let r = match p.goal { .Near { within, .. } => within.to_i32(), .Reach { .. } => 5, _ => 0i32 }
         if r > 5 { p.open_goal = true; return false }
-        for x in [- r - 1, r + 1] { for y in [- r - 4, r + 4] { for z in [- r - 1, r + 1] {
+        for x in [- r - 1, r + 1] { for y in [- r - 4, 0, r + 4] { for z in [- r - 1, r + 1] {
             match g.reads(spot.plus(x, y, z)) { .Yes => (), _ => return false }
         } } }
         for x in - r..=r { for y in - r..=r { for z in - r..=r {

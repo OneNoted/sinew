@@ -7,6 +7,7 @@
 - He climbs ladders and vines, up and down, also out of the water.
 - With a water bucket he jumps off cliffs up to twenty blocks high, lands in his own water and takes it along again. The rule `clutch` sets how deep. A fall that he did not plan is caught the same way when the bucket is in the hotbar.
 - He dives through openings and tunnels under water, breathes before each of them, and does not begin one that is longer than his breath.
+- A block far away is no longer called closed off at some heights, where a part of the map was not read yet.
 - Built and tried with Marrow 0.3.14.
 
 ## 0.0.2
