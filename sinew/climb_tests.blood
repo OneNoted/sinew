@@ -134,3 +134,24 @@ test "he finds another way when the ladder breaks under him" {
     dbg("broken: ${lines[lines.len() - 1]}, at ${stage.body.pos.y}")
     assert lines[lines.len() - 1] == "test: done"
 }
+
+test "he does not turn back to a ladder that he has behind him" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-6, 141, -6), at(6, 150, 62))
+    stage.build("stone", at(-6, 151, 10), at(6, 158, 14))
+    stage.build("ladder[facing=north,waterlogged=false]", at(0, 151, 9), at(0, 158, 9))
+    stage.build("ladder[facing=south,waterlogged=false]", at(2, 152, 15), at(2, 158, 15))
+    stage.build("stone", at(-6, 151, 22), at(6, 156, 26))
+    stage.build("vine[south=true]", at(-1, 151, 21), at(1, 156, 21))
+    stage.build("vine[north=true]", at(-2, 151, 27), at(0, 156, 27))
+    stage.body.pos = marrow.Vec3d { x: 0.5, y: 151.0, z: 0.5 }
+    let trip = travel(mut stage, at(0, 151, 34).goal())
+    dbg("two towers: ${trip.said} in ${trip.ticks} ticks, turned ${trip.turned}")
+    assert trip.said == "test: done"
+    assert trip.turned < 220.0
+    let back = travel(mut stage, at(0, 151, 0).goal())
+    dbg("and back: ${back.said} in ${back.ticks} ticks, turned ${back.turned}")
+    assert back.said == "test: done"
+    assert back.turned < 360.0
+}

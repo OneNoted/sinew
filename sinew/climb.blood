@@ -95,10 +95,11 @@ priv fn Ground.clear_of_wall(g: Ground, c: Pos) -> marrow.Vec3d {
 /// True when a step of a route has to be followed exactly: on a ladder, on a vine or under water.
 fn Ground.is_narrow(g: Ground, a: Pos, b: Pos) -> bool { g.is_climb(a, b) || g.atlas.drowned(a) || g.atlas.drowned(b) }
 
-/// The place `to`, or the end of the first exact step on the way there. Only `threads` gets past one of those, also when the body is close to what comes after it.
+/// The place `to`, or the end of the first exact step on the way there that is not done yet. Only `threads` gets past one of those, also when
+/// the body is close to what comes after it.
 fn Legs.before_narrow(l: Legs, g: Ground, to: u64) -> u64 {
-    for i in l.next..to { if g.is_narrow(l.route[i - 1], l.route[i]) { return i } }
-    to
+    for i in std.num.max(l.next, l.done)..to { if g.is_narrow(l.route[i - 1], l.route[i]) { return i } }
+    std.num.max(to, std.num.min(l.done, l.route.len() - 1))
 }
 
 /// True when the body has done the step of the route that leads from `a` to `b`.
@@ -115,7 +116,12 @@ priv fn threads(mut bot: Bot, goal: Goal) -> Option<Step<bool>> {
     let feet = bot.tick.now.feet
     while bot.kit.legs.rung > 0 {
         let (i, whole) = (bot.kit.legs.rung, bot.kit.legs.route.len())
-        if i >= whole || !bot.kit.ground.is_narrow(bot.kit.legs.route[i - 1], bot.kit.legs.route[i]) { bot.kit.legs.rung = 0; bot.kit.legs.next = std.num.min(i, whole - 1); return .None }
+        if i >= whole || !bot.kit.ground.is_narrow(bot.kit.legs.route[i - 1], bot.kit.legs.route[i]) {
+            bot.kit.legs.rung = 0
+            bot.kit.legs.done = i
+            bot.kit.legs.next = std.num.min(i, whole - 1)
+            return .None
+        }
         if wants_air(bot, bot.kit.legs.route[i - 1], bot.kit.legs.route[i]) { fills_lungs(mut bot); return .Some(.More { why: "taking a breath" }) }
         if !has_done(bot, bot.kit.legs.route[i - 1], bot.kit.legs.route[i]) { break }
         bot.kit.legs.rung += 1

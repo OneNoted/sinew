@@ -124,11 +124,12 @@ fn fills_lungs(mut bot: Bot) {
 }
 
 /// One tick of swimming to a place under water. Lying flat he goes where he looks, so the view leads him up and down.
-/// He cannot lie down while he presses against a wall, so he pushes himself off first.
+/// Under a roof he has to lie, and for that he sinks first. He cannot lie down while he presses against a wall, so he pushes himself off.
 priv fn dives(mut bot: Bot, to: Pos, yaw: f64, goal: Goal) -> Step<bool> {
-    let feet = bot.tick.now.feet
+    let (now, feet) = (bot.tick.now, bot.tick.now.feet)
     let rise = to.y.to_f64() + 0.2 - feet.y
     bot.faces(yaw, if std.f64.abs(rise) < 0.15 { 0.0 } else { std.num.clamp(- rise / std.num.max(flat(feet, to.middle()), 0.3), -10.0, 10.0) * 10.0 })
-    bot.tick.hold |= (if bot.tick.now.bumps && !bot.tick.now.swimming { BACKS } else { RUN }) | (if rise > 0.5 { LEAP } else if rise < -0.5 || !bot.tick.now.swimming { SINK } else { 0 })
+    let (lies, rises) = (now.swimming, rise > 0.5 && (now.swimming || bot.kit.ground.atlas.airy(to)))
+    bot.tick.hold |= (if now.bumps && !lies { BACKS } else { RUN }) | (if rises { LEAP } else if rise < -0.5 || !lies { SINK } else { 0 })
     .More { why: "diving to ${goal.text()}" }
 }

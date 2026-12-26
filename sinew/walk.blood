@@ -50,6 +50,8 @@ struct Legs {
     end: u64 = 1
     /// The last tick in which the hand needed the water bucket for the next step.
     wets: u64 = 0
+    /// The number of the step after the last exact one it has done. It does not go back before that one.
+    done: u64 = 1
     /// Ticks it has waited for air before this dive.
     breath: u32 = 0
     /// The place of the route it climbs or dives to now, or 0.
@@ -200,6 +202,7 @@ priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } 
     bot.kit.legs.next = 1
     bot.kit.legs.aim = 1
     bot.kit.legs.rung = 0
+    bot.kit.legs.done = 1
     bot.kit.legs.breath = 0
     bot.kit.legs.best = 1.0e9
     bot.kit.legs.measure()
