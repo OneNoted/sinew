@@ -69,6 +69,7 @@ test "defence leaves a neutral, a pet, a named monster and one behind a wall alo
         armed(mut g)
         provide { marrow.SimHost(g.sim), Body.Live } {
             let _ = monster(mut g, if kind == "enderman" || kind == "zombified_piglin" || kind == "wolf" { kind.clone() } else { "zombie" }, at(0, if kind == "below" { 56 } else { 64 }, 5))
+            if kind == "enderman" || kind == "zombified_piglin" { g.build("glass", at(-1, 64, 3), at(1, 64, 3)) }
             if kind == "wall" { g.build("stone", at(-1, 64, 2), at(1, 66, 2)) }
             if kind == "named" { marrow.sim_set_entity_custom_name(g.sim, g.mobs[0], .Some("Sue")) }
             if kind == "wolf" { marrow.sim_set_entity_flags(g.sim, g.mobs[0], marrow.ENTITY_FLAG_HOSTILE | marrow.ENTITY_FLAG_TAMED) }
@@ -198,5 +199,46 @@ test "a spider is no friend" {
         g.tap('T')
         g.run(160) { => play("test", key: 'T') { bot => try bot.wait(100) } }
         assert g.blows.len() > 0
+    }
+}
+
+test "a cow or a named wolf beside him is not to blame for his bruise" {
+    for (kind, name) in [("cow", ""), ("wolf", "Rex")] {
+        let g = Stage.flat()
+        defer g.close()
+        armed(mut g)
+        provide { marrow.SimHost(g.sim), Body.Live } {
+            let _ = monster(mut g, kind, at(0, 64, 3))
+            g.build("glass", at(-1, 64, 2), at(1, 64, 2))
+            marrow.sim_set_entity_flags(g.sim, g.mobs[0], marrow.ENTITY_FLAG_LIVING | marrow.ENTITY_FLAG_MOB)
+            if name != "" { marrow.sim_set_entity_custom_name(g.sim, g.mobs[0], .Some(name.clone())) }
+            g.tap('T')
+            for i in 0..160 {
+                if i == 20 { hurts_by(mut g, 3.0) }
+                g.run(1) { => play("test", key: 'T') { bot => try bot.wait(120) } }
+            }
+            assert g.blows.is_empty()
+        }
+    }
+}
+
+test "he takes the water for the cliff and the sword for the fight, each once" {
+    let g = Stage.flat()
+    defer g.close()
+    armed(mut g)
+    g.build("stone", at(-24, 64, -24), at(24, 72, 5))
+    g.body.pos = marrow.Vec3d { x: 0.5, y: 73.0, z: 0.5 }
+    g.give(3, "water_bucket", 1)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let who = monster(mut g, "zombie", at(0, 64, 14))
+        let (swaps, slot): (u32, u32) = (0, 0)
+        g.tap('T')
+        for _ in 0..500 {
+            g.run(1) { => play("test", key: 'T') { bot => try bot.fight(who) } }
+            if g.slot != slot { swaps += 1; slot = g.slot }
+        }
+        dbg("cliff fight: ${last(g)}, $swaps swaps, ${g.blows.len()} blows")
+        assert last(g) == "test: done"
+        assert swaps < 12
     }
 }

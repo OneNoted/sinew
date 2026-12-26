@@ -83,3 +83,17 @@ pub fn bench_step_between_walls(mut b: std.perf.Bencher) -> u64 {
     for x in -7..7i32 { for z in -7..7i32 { if (x * 5 + z * 3) % 4 == 0 && x * x + z * z > 2 { stage.build("stone", at(x * 2, 64, z * 2), at(x * 2, 65, z * 2)) } } }
     runs_on(mut b, mut stage)
 }
+
+/// Plans a batch of sticks from six kinds of planks, the dearest thing the bag can ask for.
+pub fn bench_craft_sticks(mut b: std.perf.Bencher) -> u64 {
+    let (stage, any, n): (Stage, Vec<u64>, u64) = (Stage.flat(), [], 0)
+    defer stage.close()
+    for (i, wood) in [(0u32, "oak_planks"), (1, "birch_planks"), (2, "spruce_planks"), (3, "jungle_planks"), (4, "acacia_planks"), (5, "cherry_planks")] { stage.give(i, wood, 30); any.push(hash_of(wood)) }
+    let stick = marrow.RecipeInfo { id: 1, width: 1, height: 2, result_hash: hash_of("stick"), result_count: 4, ..marrow.recipe_info_empty() }
+    let _ = marrow.sim_put_recipe(stage.sim, stick, [any.clone(), any.clone()])
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        let book = Book {}
+        while b.step() { if order(mut book, "stick", 64, true) is .Done { value } { n = value.len() } }
+    }
+    n
+}

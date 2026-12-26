@@ -26,7 +26,7 @@ const GRUDGE: u64 = 100
 
 /// A slot of the bag, what a hit with it does and the ticks until the next one counts in full.
 @derive(Copy)
-priv struct Weapon { slot: u32, damage: f64, ticks: u64 }
+priv struct Weapon { slot: u32 = 0, damage: f64 = 1.0, ticks: u64 = 5 }
 
 /// The weapon in the bag that does the most damage in the same time.
 priv fn weapon() -> Weapon needs { Body } {
@@ -109,10 +109,10 @@ pub fn Bot.fight(mut bot: Bot, who: Entity) needs { Body } fails { Stop } {
 
 /// One tick of a fight: get into reach, hit with full strength, step back, block.
 priv fn engage(mut bot: Bot, id: u64, e: marrow.EntityInfo) -> Step<bool> needs { Body } {
-    let .Some(w) = arm(mut bot) else { return .More { why: "taking up arms" } }
     let now = bot.tick.now
     let tick = bot.run.ticks
     let distance = distance_to(eye_of(now.feet), e)
+    let w = if tick > bot.kit.legs.wets + 1 { arm(mut bot) ?? return .More { why: "taking up arms" } } else { Weapon {} }
     if e.pos.y < now.feet.y - 3.0 && e.flags & marrow.ENTITY_FLAG_ON_GROUND == 0 && bot.tick.count < 50 {
         bot.tick.count += 1
         return .More { why: "waiting for it to land" }
@@ -187,17 +187,26 @@ priv struct Danger { id: u64, enemy: marrow.EntityInfo, count: u32 }
 /// True for monsters that attack on sight. One with a name belongs to somebody.
 priv fn hostile(id: ai.EntityId, e: marrow.EntityInfo) -> bool needs { Body } {
     if !alive(e) || e.flags & marrow.ENTITY_FLAG_HOSTILE == 0 || e.flags & (marrow.ENTITY_FLAG_PLAYER | marrow.ENTITY_FLAG_TAMED) != 0 { return false }
-    for neutral in ["enderman", "zombified_piglin", "piglin"] {
-        if e.type_hash == hash_of(neutral) { return false }
-    }
-    let buf: [u8; 1] = [0]
-    Body.entity_custom_name(id, mut buf) < 0
+    for kind in TOUCHY { if e.type_hash == hash_of(kind) { return false } }
+    !is_named(id)
 }
 
-/// True for somebody who is peaceful until he is angry, stands close and has just hurt him.
-priv fn angry(bot: Bot, e: marrow.EntityInfo, d: f64) -> bool {
-    let harmless = e.flags & marrow.ENTITY_FLAG_MOB == 0 || e.flags & (marrow.ENTITY_FLAG_PLAYER | marrow.ENTITY_FLAG_TAMED) != 0 || e.type_hash == hash_of("villager")
-    bot.kit.combat.struck > 0 && bot.run.ticks < bot.kit.combat.struck + GRUDGE && d < 3.5 && alive(e) && !harmless
+/// Those who are peaceful until somebody makes them angry.
+const TOUCHY: [str; 7] = ["enderman", "zombified_piglin", "piglin", "wolf", "bee", "polar_bear", "panda"]
+
+/// True for one of them who is close and looks at him right after something has hurt him. One with a name or an owner is never meant.
+priv fn angry(bot: Bot, id: ai.EntityId, e: marrow.EntityInfo, d: f64) -> bool needs { Body } {
+    if bot.kit.combat.struck == 0 || bot.run.ticks > bot.kit.combat.struck + GRUDGE || d > 3.5 || !alive(e) || e.flags & marrow.ENTITY_FLAG_TAMED != 0 || !faces_him(bot, e, d) || is_named(id) { return false }
+    for kind in TOUCHY { if e.type_hash == hash_of(kind) { return true } }
+    false
+}
+
+priv fn is_named(id: ai.EntityId) -> bool needs { Body } { let raw: [u8; 1] = [0]; Body.entity_custom_name(id, mut raw) >= 0 }
+
+/// True when somebody is turned towards him.
+priv fn faces_him(bot: Bot, e: marrow.EntityInfo, d: f64) -> bool {
+    let (sin, cos) = std.f64.sin_cos(e.yaw.to_f64() * std.f64.PI / 180.0)
+    (bot.tick.now.feet.z - e.pos.z) * cos - (bot.tick.now.feet.x - e.pos.x) * sin >= d * 0.6
 }
 
 /// The nearest one around who is after him: close, on his level, in sight and turned towards him.
@@ -210,7 +219,7 @@ priv fn threats(mut bot: Bot) -> Option<Danger> needs { Body } {
     for i in 0..n.to_u64() {
         let .Some(e) = Body.entity_get(ids[i]) else { continue }
         let d = flat(p, e.pos)
-        let strikes = angry(bot, e, d)
+        let strikes = angry(bot, ids[i], e, d)
         if e.type_hash == hash_of("enderman") && !strikes {
             if bot.kit.combat.eyes is .None || bot.kit.combat.eyes is .Some(other) && apart(p, e.pos) < apart(p, other) {
                 bot.kit.combat.eyes = .Some(marrow.Vec3d { y: e.bb_max.y - 0.3, ..e.pos })
@@ -219,8 +228,7 @@ priv fn threats(mut bot: Bot) -> Option<Danger> needs { Body } {
         }
         if !(strikes || hostile(ids[i], e)) || std.f64.abs(p.y - e.pos.y) > 2.5 { continue }
         if d > (if archer(e) { 10.0 } else { 6.0 }) { continue }
-        let (sin, cos) = std.f64.sin_cos(e.yaw.to_f64() * std.f64.PI / 180.0)
-        if d > 2.5 && (p.z - e.pos.z) * cos - (p.x - e.pos.x) * sin < d * 0.6 { continue }
+        if d > 2.5 && !faces_him(bot, e, d) { continue }
         if !visible(mut bot, e) { continue }
         crowd += 1
         if d < near { near = d; best = .Some(Danger { id: ids[i].bits, enemy: e, count: 0 }) }
@@ -235,7 +243,7 @@ priv fn defend(mut bot: Bot) needs { Body } fails { Stop } {
     if bot.kit.combat.manual >= tick { return }
     let busy = bot.lanes.len() > 1 && bot.lanes[bot.lanes.len() - 1].name == "defence"
     if !busy && tick != 1 && tick % 4 != 0 { return }
-    let alarm = busy || threats(mut bot).is_some()
+    let alarm = busy || !bot.tick.now.dives() && threats(mut bot).is_some()
     if tick == 1 { return }
     bot.whenever("defence", { _ => alarm }) { bot =>
         let _ = bot.work<bool>("keep them away", 360) { bot =>

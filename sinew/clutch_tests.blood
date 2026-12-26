@@ -97,3 +97,60 @@ test "he drops into deep water without a bucket" {
     assert trip.said == "test: done"
     assert trip.ticks < 200
 }
+
+test "he looks again before he steps off, because from afar he could not see the leaves below" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("stone", at(-6, 64, -64), at(6, 77, 5))
+    stage.build("stone", at(-6, 60, 6), at(6, 63, 24))
+    stage.build(LEAF, at(-6, 63, 6), at(6, 63, 9))
+    stage.body.pos = marrow.Vec3d { x: 0.5, y: 78.0, z: -56.5 }
+    stage.give(3, "water_bucket", 1)
+    let trip = travel(mut stage, at(0, 64, 16).goal())
+    dbg("far: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}, at ${trip.end.z}")
+    assert trip.fell < 3.5
+    assert stage.carries("water_bucket") == 1
+}
+
+test "a goal at the foot of the cliff is reached with the water back in the bucket" {
+    for high in [4i32, 5, 6, 9, 14] {
+        let stage = Stage.flat()
+        defer stage.close()
+        cliff(mut stage, high)
+        stage.give(3, "water_bucket", 1)
+        let trip = travel(mut stage, at(0, 64, 6).goal())
+        dbg("$high: ${trip.said} in ${trip.ticks} ticks, fell ${trip.fell}, water ${stage.carries("water_bucket")}")
+        assert trip.said == "test: done"
+        assert trip.fell < 3.5
+        assert stage.carries("water_bucket") == 1
+    }
+}
+
+test "he catches himself also after a reload in the middle of a fall and in front of an open chest" {
+    for (name, high) in [("reload", 9i32), ("reload", 14), ("chest", 14)] {
+        let stage = Stage.flat()
+        defer stage.close()
+        cliff(mut stage, high)
+        stage.put("chest", at(2, 64 + high, 0))
+        stage.give(3, "water_bucket", 1)
+        let deepest: f64 = 0.0
+        let loaded = false
+        provide { marrow.SimHost(stage.sim), Body.Live } {
+            stage.tap('T')
+            for i in 0..260 {
+                stage.run(1) { => play("test", key: 'T') { bot => try waits(mut bot, name == "chest", at(2, 64 + high, 0)) } }
+                if i == 60 { stage.body.pos = marrow.Vec3d { x: 0.5, y: (64 + high).to_f64(), z: 6.6 }; stage.body.vel = ZERO }
+                if name == "reload" && i > 60 && !loaded && stage.body.pos.y < 68.5 { loaded = true; let kept = save(); marrow.state_drop<Bot>(); load(kept) }
+                deepest = std.num.max(deepest, stage.body.fell)
+            }
+        }
+        dbg("$name $high: fell $deepest, at ${stage.body.pos.y}, water ${stage.carries("water_bucket")}")
+        assert deepest < 3.5
+        assert stage.carries("water_bucket") == 1
+    }
+}
+
+fn waits(mut bot: Bot, looks: bool, chest: Pos) needs { Body } fails { Stop } {
+    if looks { bot.open(chest)? }
+    bot.wait(1000)?
+}

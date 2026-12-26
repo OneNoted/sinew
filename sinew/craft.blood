@@ -120,7 +120,7 @@ priv fn Order.make(mut o: Order, mut book: Book, bill: Bill, item: u64) -> Vec<B
         for i in 0..cells.len() {
             let next: Vec<Bill> = []
             for way in ways {
-                for key in cells[i] {
+                for key in way.pick_two(cells[i]) {
                     if (way.bag.get(key) ?? 0) > 0 {
                         let paid = way.clone()
                         paid.take(key)
@@ -147,6 +147,20 @@ priv fn Order.make(mut o: Order, mut book: Book, bill: Bill, item: u64) -> Vec<B
         out.append_move(move ways)
     }
     out
+}
+
+/// Of all items that fit into a cell the one the bag has most of and the one it has least of, or those that have to be made when it has none.
+/// Six kinds of planks would otherwise be tried in every cell.
+priv fn Bill.pick_two(b: Bill, cell: Vec<u64>) -> Vec<u64> {
+    let (most, least): (Option<(u64, u32)>, Option<(u64, u32)>) = (.None, .None)
+    for key in cell {
+        let have = b.bag.get(key) ?? 0
+        if have == 0 { continue }
+        if most is .None || most is .Some(m) && have > m.1 { most = .Some((key, have)) }
+        if least is .None || least is .Some(m) && have < m.1 { least = .Some((key, have)) }
+    }
+    let (.Some(m), .Some(l)) = (most, least) else { return cell.clone() }
+    if m.0 == l.0 { [m.0] } else { [m.0, l.0] }
 }
 
 /// The sixteen cheapest ways that leave different bags.

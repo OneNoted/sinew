@@ -177,7 +177,7 @@ fn Bot.shuts(mut bot: Bot) -> bool needs { Body } {
 }
 
 /// Closes the open screen and writes down that it was not the player.
-priv fn shut(mut bot: Bot) needs { Body } {
+fn shut(mut bot: Bot) needs { Body } {
     bot.kit.hand.closes = true
     let _ = Body.close_local_screen()
 }

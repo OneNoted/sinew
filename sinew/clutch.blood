@@ -1,7 +1,7 @@
 namespace sinew
 
-/// A landing in the player's own water.
-@derive(Copy)
+/// A landing in the player's own water. While it lasts nothing else has the body.
+@derive(Copy, std.Json)
 struct Splash {
     on: bool = false
     /// The column he comes down in.
@@ -10,8 +10,6 @@ struct Splash {
     poured: u64 = 0
 }
 
-/// A fall from this height is worth the water.
-const DEEP: f64 = 4.5
 /// Blocks between the feet and the floor from which the hand reaches it.
 const POURS: f64 = 2.8
 /// Ticks he tries to take the water along again.
@@ -99,7 +97,15 @@ priv fn steps_off(mut bot: Bot, last: u64) -> Option<Step<bool>> needs { Body } 
     if flat(feet, a.middle()) > 1.2 || std.f64.abs(feet.y - a.y.to_f64()) > 0.7 || !bot.tick.now.on_ground { return .None }
     bot.kit.racer.stops()
     bot.kit.legs.since = bot.run.ticks
-    let .Some(slot) = slot_with(hash_of("water_bucket")) else { bot.kit.legs.route.clear(); return .Some(.More { why: "the water is gone" }) }
+    let sure = bot.kit.ground.plunge_to(a, (b.x - a.x, b.z - a.z), plunges(bot)) is .Some(way) && way.0 == b
+    let slot = slot_with(hash_of("water_bucket"))
+    if !sure || slot is .None {
+        blames(mut bot, b)
+        bot.kit.legs.route.clear()
+        return .Some(.More { why: "looking for a better way down" })
+    }
+    let slot = slot ?? 0
+    bot.kit.legs.wets = bot.run.ticks
     if in_hand(mut bot, slot) is .Some(why) { bot.tick.hold |= brakes(bot); return .Some(.More { why }) }
     let yaw = bot.tick.now.yaw.to_f64()
     yaw += glide(off_course(yaw, feet, b.middle()), 0.0, Gaze { yaw: bot.kit.gaze.yaw }, swift(bot), BRISK).0.to_f64()
@@ -115,16 +121,16 @@ fn clutches(mut bot: Bot) needs { Body } {
     if bot.kit.splash.poured > 0 { return scoops(mut bot) }
     let was = std.mem.replace(mut bot.kit.splash, Splash {})
     let now = bot.tick.now
-    if settled(bot) || now.screen_open || now.vel.y > -0.3 || bot.kit.dim == -1 { return }
+    if settled(bot) || now.vel.y > -0.3 || bot.kit.dim == -1 { return }
     let .Some(slot) = slot_with(hash_of("water_bucket")) else { return }
     if slot > 8 { return }
     let (end, ticks) = falls_to(mut bot)
-    if end.fell < DEEP && end.grounded { return }
+    if end.fell < bot.rules.most_fall.to_f64() + 0.6 && end.grounded { return }
+    if now.screen_open { if bot.kit.hand.own || bot.kit.hand.box.is_some() { shut(mut bot) }; return }
     let to = was.to ?? bot.kit.ground.landing(now.feet, end.pos, ticks)
     let floor = bot.kit.ground.floor_under(Pos { y: here_of(bot).y, ..to }) ?? at(to.x, -999, to.z)
     let spot = marrow.Vec3d { y: floor.y.to_f64() + 1.0, ..to.middle() }
     bot.kit.splash = Splash { on: true, to: .Some(to) }
-    bot.kit.legs.since = bot.run.ticks
     bot.kit.legs.sure = bot.run.ticks
     bot.status = "catching the fall"
     let yaw = now.yaw.to_f64()
@@ -151,7 +157,6 @@ priv fn scoops(mut bot: Bot) needs { Body } {
     let since = bot.run.ticks - bot.kit.splash.poured
     if since > 2 && holds_item("water_bucket") || bot.tick.now.screen_open { bot.kit.splash = Splash {}; return }
     if since > SCOOPS { bot.note("leaves the water at ${here_of(bot).text()}"); bot.kit.splash = Splash {}; return }
-    bot.kit.legs.since = bot.run.ticks
     bot.status = "taking the water along"
     bot.tick.hold = 0
     bot.tick.click = 0

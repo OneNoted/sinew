@@ -48,6 +48,8 @@ struct Legs {
     knocks: u32 = 0
     /// The last place of the route the body can walk to: its end, or the brink of the next gap.
     end: u64 = 1
+    /// The last tick in which the hand needed the water bucket for the next step.
+    wets: u64 = 0
     /// The place of the route it climbs or dives to now, or 0.
     rung: u64 = 0
     /// It goes to the middle of the block and turns to the landing first, because the leap does not work from where it stood.
@@ -460,6 +462,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
         }
     }
     if !ends && flat(now.feet, bot.kit.legs.route[last].middle()) < 1.0 && std.f64.abs(now.feet.y - bot.kit.legs.route[last].y.to_f64()) < 1.0 && bot.kit.ground.is_narrow(bot.kit.legs.route[last], bot.kit.legs.route[last + 1]) {
+        if fills_lungs(mut bot, bot.kit.legs.route[last + 1]) { return .More { why: "taking a breath" } }
         bot.kit.legs.rung = last + 1
         bot.kit.legs.since = bot.run.ticks
         bot.kit.racer.stops()

@@ -1,7 +1,8 @@
 namespace sinew
 
-/// Places in a row under water that one breath is enough for.
-const BREATH: u32 = 45
+/// Ticks under water that one breath is enough for, with some to spare, and what a bend costs.
+const BREATH: f64 = 270.0
+const BEND: f64 = 9.0
 /// How deep under the surface he looks for a way on.
 const DEEPEST: i32 = 24
 
@@ -63,21 +64,39 @@ fn Planner.swims_behind(mut p: Planner, g: Ground, c: Pos) {
     }
 }
 
-/// True when the way leads further under water than one breath lasts.
+/// True when the way leads further under water than one breath lasts. Who is in a tunnel already has to get out, however far that is.
 fn Planner.chokes(p: Planner, g: Ground) -> bool {
-    let run: u32 = 0
-    for c in p.route {
-        run = if g.atlas.drowned(c) { run + 1 } else { 0 }
-        if run > BREATH { return true }
+    if p.route.is_empty() { return false }
+    let (spent, was, caught) = (0.0f64, p.start, g.atlas.drowned(p.route[0]) && !g.atlas.airy(p.route[0]))
+    for i in 1..p.route.len() {
+        let (a, b) = (p.route[i - 1], p.route[i])
+        if !g.atlas.drowned(b) { spent = 0.0; caught = false; continue }
+        let (x, y, z) = (b.x - a.x, b.y - a.y, b.z - a.z)
+        let to = at(std.num.clamp(x, -1, 1), std.num.clamp(y, -1, 1), std.num.clamp(z, -1, 1))
+        spent += (std.i32.abs(x) + std.i32.abs(y) + std.i32.abs(z)).to_f64() * SWIM + (if to == was { 0.0 } else { BEND })
+        was = to
+        if spent > BREATH && !caught { return true }
     }
     false
 }
 
+/// True while his eyes are under water. Nothing that can wait may stop him then.
+fn Now.dives(n: Now) -> bool { n.in_water && n.air < 300 }
+
+/// Waits at the surface until the lungs are full before a way leads down.
+fn fills_lungs(mut bot: Bot, next: Pos) -> bool {
+    if !bot.kit.ground.atlas.drowned(next) || bot.tick.now.air >= 290 { return false }
+    bot.tick.press(marrow.ACTION_JUMP)
+    bot.kit.legs.since = bot.run.ticks
+    true
+}
+
 /// One tick of swimming to a place under water. Lying flat he goes where he looks, so the view leads him up and down.
+/// He cannot lie down while he presses against a wall, so he pushes himself off first.
 priv fn dives(mut bot: Bot, to: Pos, yaw: f64, goal: Goal) -> Step<bool> {
     let feet = bot.tick.now.feet
     let rise = to.y.to_f64() + 0.2 - feet.y
     bot.faces(yaw, if std.f64.abs(rise) < 0.15 { 0.0 } else { std.num.clamp(- rise / std.num.max(flat(feet, to.middle()), 0.3), -10.0, 10.0) * 10.0 })
-    bot.tick.hold |= RUN | (if rise > 0.5 { LEAP } else if rise < -0.5 || !bot.tick.now.swimming { SINK } else { 0 })
+    bot.tick.hold |= (if bot.tick.now.bumps && !bot.tick.now.swimming { BACKS } else { RUN }) | (if rise > 0.5 { LEAP } else if rise < -0.5 || !bot.tick.now.swimming { SINK } else { 0 })
     .More { why: "diving to ${goal.text()}" }
 }

@@ -595,3 +595,49 @@ test "he dives through a hole in the wall under water and comes up behind it" {
     assert trip.said == "test: done"
     assert trip.ticks < 230
 }
+
+/// Swims through a flooded tunnel to the other side and answers the least air he had, 300 when he did not go.
+fn dives_through(mut stage: Stage, to: Goal, food: u32) -> (str, i32) {
+    let (least, said): (i32, str) = (300, "")
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        stage.tap('T')
+        for _ in 0..900 {
+            stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, to) } }
+            let air = stage.sim.with_mutex { st => { let v = st.local_player_vitals ?? marrow.player_vitals_empty(); if v.air < 250 { v.food = std.num.min(v.food, food); st.local_player_vitals = .Some(v) }; v.air } }
+            least = std.num.min(least, air)
+            said = last(stage)
+            if said.starts_with("test: ") { break }
+        }
+    }
+    (said, least)
+}
+
+/// A pool, a tunnel that ends in another pool, and ground around both. The tunnel makes `bends` detours of two blocks.
+priv fn siphon(mut stage: Stage, long: i32, bends: i32) {
+    stage.build("stone", at(-24, 54, -4), at(24, 72, 20 + long))
+    stage.build("air", at(-3, 64, -3), at(3, 68, 10))
+    stage.build("water", at(-1, 60, 6), at(1, 63, 10))
+    stage.build("water", at(0, 60, 11), at(0, 60, 10 + long))
+    for i in 0..bends {
+        let z = 14 + i * (long / std.num.max(bends, 1))
+        stage.build("stone", at(0, 60, z + 1), at(0, 60, z + 2))
+        stage.build("water", at(0, 60, z), at(2, 60, z))
+        stage.build("water", at(2, 60, z), at(2, 60, z + 3))
+        stage.build("water", at(0, 60, z + 3), at(2, 60, z + 3))
+    }
+    stage.build("air", at(-3, 64, 11 + long), at(3, 68, 16 + long))
+    stage.build("water", at(-1, 60, 11 + long), at(1, 63, 14 + long))
+}
+
+test "he comes up with air left, also from a tunnel with bends and when he gets hungry in it" {
+    for (long, bends, food) in [(20i32, 0i32, 20u32), (28, 3, 20), (34, 0, 12), (40, 0, 20)] {
+        let stage = Stage.flat()
+        defer stage.close()
+        siphon(mut stage, long, bends)
+        stage.give(2, "bread", 8)
+        let (said, least) = dives_through(mut stage, at(0, 64, 16 + long).goal(), food)
+        dbg("$long long, $bends bends: $said, least air $least")
+        assert least > 20
+        assert long > 34 || bends > 0 || said == "test: done"
+    }
+}

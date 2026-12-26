@@ -80,10 +80,11 @@ def spider(g):
 
 @case("live.night_shift")
 def grudge(g):
-    """A zombified piglin stands beside a woodcutter in peace until it hits him."""
+    """A zombified piglin stands beside a woodcutter in peace until it gets angry with him."""
     forest_of_one(g)
-    g.tell('summon zombified_piglin 2.5 151 2.5')
+    g.tell('summon zombified_piglin 4.5 151 2.5 {Tags:["one"]}')
     time.sleep(1.5)
     g.check("he left it alone", g.ask("scoreboard players get Dev kills", r"Dev has (\d+) ").group(1) == "0")
-    g.tell("damage Dev 1 minecraft:mob_attack by @e[type=zombified_piglin,limit=1,sort=nearest,x=0,y=151,z=0]")
+    who = g.ask("data get entity Dev UUID", r"entity data: (\[I; .*?\])").group(1)
+    g.tell(f"data merge entity @e[tag=one,limit=1] {{angry_at:{who},anger_end_time:100000000L}}")
     result(g, 1)
