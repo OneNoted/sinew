@@ -36,7 +36,6 @@ priv fn Book.inputs(mut b: Book, r: marrow.RecipeInfo) -> Vec<Vec<u64>> needs { 
         items.truncate(n)
         all.push(items)
     }
-    all.sort_by { a, b => nearer(a.len().to_f64(), b.len().to_f64()) }
     b.cells.insert(r.id, all.clone())
     all
 }
@@ -51,12 +50,13 @@ priv fn ingredient(item: u64) -> str needs { Body } {
     "ingredient"
 }
 
-@derive(Copy, std.Json)
-priv struct Batch { id: u32, result: u64, amount: u32, table: bool }
+@derive(std.Json)
+priv struct Batch { id: u32, result: u64, amount: u32, table: bool, paid: Vec<u64> }
 
 priv struct Bill {
     bag: Map<u64, u32> = Map.new<u64, u32>()
     steps: Vec<Batch> = []
+    used: Vec<u64> = []
     spent: u32 = 0
     table: bool = false
 }
@@ -70,15 +70,18 @@ priv fn stock(table: bool) -> Bill needs { Body } {
     bill
 }
 
-priv fn Bill.add(mut b: Bill, r: marrow.RecipeInfo) {
+priv fn Bill.add(mut b: Bill, r: marrow.RecipeInfo, from: u64, n: u64) {
+    let paid = b.used.slice(b.used.len() - n, b.used.len())
+    b.used.truncate(from)
     let goal = (b.bag.get(r.result_hash) ?? 0) + r.result_count
     b.bag.insert(r.result_hash, goal)
-    b.steps.push(Batch { id: r.id, amount: r.result_count, result: r.result_hash, table: wide(r) })
+    b.steps.push(Batch { id: r.id, amount: r.result_count, result: r.result_hash, table: wide(r), paid })
 }
 
 priv fn Bill.take(mut b: Bill, item: u64) {
     let have = b.bag.get(item) ?? 0
     b.bag.insert(item, have - 1)
+    b.used.push(item)
     b.spent += 1
 }
 
@@ -100,10 +103,11 @@ priv fn Order.make(mut o: Order, mut book: Book, bill: Bill, item: u64) -> Vec<B
         o.left -= 1
         let cells = book.inputs(r)
         if cells.is_empty() { continue }
+        let n = cells.len()
         let start = bill.clone()
         if wide(r) && !start.table {
             start.table = true
-            cells.push([hash_of(TABLE)])
+            try cells.insert(0, [hash_of(TABLE)])
         }
         let ways: Vec<Bill> = [start]
         for i in 0..cells.len() {
@@ -130,23 +134,25 @@ priv fn Order.make(mut o: Order, mut book: Book, bill: Bill, item: u64) -> Vec<B
                 ways.clear()
                 break
             }
-            if next.len() > 1 {
-                next.sort_by { a, b => nearer(a.spent.to_f64(), b.spent.to_f64()) }
-                let unique: Vec<Bill> = []
-                for b in next {
-                    let seen = false
-                    for old in unique { if old.bag == b.bag && old.table == b.table { seen = true; break } }
-                    if !seen { unique.push(b.clone()) }
-                    if unique.len() == 16 { break }
-                }
-                next = move unique
-            }
-            ways = move next
+            ways = shortlist(move next)
         }
-        for b in mut ways { b.add(r) }
+        for b in mut ways { b.add(r, bill.used.len(), n) }
         out.append_move(move ways)
     }
     out
+}
+
+priv fn shortlist(move ways: Vec<Bill>) -> Vec<Bill> {
+    if ways.len() < 2 { return move ways }
+    ways.sort_by { a, b => nearer(a.spent.to_f64(), b.spent.to_f64()) }
+    let unique: Vec<Bill> = []
+    for b in ways {
+        let seen = false
+        for old in unique { if old.bag == b.bag && old.table == b.table { seen = true; break } }
+        if !seen { unique.push(b.clone()) }
+        if unique.len() == 16 { break }
+    }
+    unique
 }
 
 priv fn cheapest(ways: Vec<Bill>) -> Option<Bill> {
@@ -159,7 +165,7 @@ priv fn cheapest(ways: Vec<Bill>) -> Option<Bill> {
 
 priv fn unlock(mut book: Book, bag: Bill, item: str) -> Option<Bill> needs { Body } {
     let stick = hash_of("stick")
-    if item != "stick" && !item.starts_with("wooden_") { return .None }
+    if item != "stick" && (!item.starts_with("wooden_") || ingredient(hash_of(item)) == "ingredient") { return .None }
     let order = Order {}
     if book.by_item.contains(stick) {
         if (bag.bag.get(stick) ?? 0) > 0 { return .None }
@@ -186,17 +192,26 @@ priv fn order(mut book: Book, item: str, count: u32, table: bool) -> Step<Vec<Ba
         if unlock(mut book, bill, item) is .Some(b) { return .Done { value: b.steps.clone() } }
         return .Failed { kind: .Missing, why: "there is no recipe for $item in the book" }
     }
-    while (bill.bag.get(want) ?? 0) < count {
-        let o = Order {}
-        let .Some(next) = cheapest(o.make(mut book, bill, want)) else {
+    let ways: Vec<Bill> = [bill.clone()]
+    let o = Order {}
+    loop {
+        let next: Vec<Bill> = []
+        for plan in ways {
+            if (plan.bag.get(want) ?? 0) >= count || plan.steps.len() >= 32 {
+                if next.is_empty() { return .Done { value: plan.steps.clone() } }
+                next.push(plan.clone())
+                break
+            }
+            next.append_move(o.make(mut book, plan, want))
+        }
+        if next.is_empty() {
+            if o.missing == hash_of("stick") && !book.by_item.contains(o.missing) && unlock(mut book, bill, "stick") is .Some(b) { return .Done { value: b.steps.clone() } }
             if o.short == 0 { return .Failed { kind: .Missing, why: "no recipe in the book can make $item from what I have" } }
             let verb = if o.short == 1 { "is" } else { "are" }
             return .Failed { kind: .Missing, why: "${o.short} ${ingredient(o.missing)} $verb missing for $item" }
         }
-        bill = next.clone()
-        if bill.steps.len() >= 32 { break }
+        ways = shortlist(move next)
     }
-    .Done { value: bill.steps.clone() }
 }
 
 pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop } {
@@ -219,32 +234,45 @@ pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
             }
             for job in jobs {
                 if job.table && table.is_none() {
-                    let p = bot.work<Pos>("room for the table", 100) { bot =>
-                        if not_yet(mut bot) is .Some(why) { return .More { why } }
-                        for (c, _) in bot.kit.ground.walks(stands(bot), 50) {
-                            if c != stands(bot) && state_at(bot, c) == 0 && bot.kit.ground.room(c.down()) is .Floor { return .Done { value: c } }
-                        }
-                        .Failed { kind: .Blocked, why: "no room for a crafting table here" }
-                    }?
-                    bot.place(TABLE, p)?
+                    let p = bot.set_table()?
                     table = .Some(p)
-                    own = true
+                    own = bot.drive<bool>("did I put it there", 1) { bot => .Done { value: is_mine(bot, p) } }?
                 }
                 let goal = bot.drive<u32>("before ${job.result}", 1) { _ => .Done { value: bag_count(job.result) + job.amount } }?
                 let _ = bot.attend<bool>("make $goal of ${job.result}", 2400) { bot => assemble(mut bot, job, table, goal) } catch {
-                    Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
+                    Stop.Trouble { kind, why } => {
+                        bot.close_screen()?
+                        if own && table is .Some(p) { bot.take_table(p)? }
+                        fail .Trouble { kind, why }
+                    },
                     _ => ?,
                 }
             }
             bot.close_screen()?
         }
-        if own && table is .Some(p) {
-            bot.wait(SURE)?
-            bot.dig(p)?
-            let _ = bot.pick(TABLE, p)?
-        }
+        if own && table is .Some(p) { bot.take_table(p)? }
         true
     }?
+}
+
+priv fn Bot.set_table(mut bot: Bot) -> Pos needs { Body } fails { Stop } {
+    let spot = bot.work<Pos>("room for the table", 100) { bot =>
+        if not_yet(mut bot) is .Some(why) { return .More { why } }
+        for (c, _) in bot.kit.ground.walks(stands(bot), 50) {
+            if c != stands(bot) && state_at(bot, c) == 0 && bot.kit.ground.room(c.down()) is .Floor { return .Done { value: c } }
+        }
+        .Failed { kind: .Blocked, why: "no room for a crafting table here" }
+    }?
+    bot.place(TABLE, spot)?
+    spot
+}
+
+priv fn Bot.take_table(mut bot: Bot, p: Pos) needs { Body } fails { Stop } {
+    bot.wait(SURE)?
+    let before = bot.count(TABLE)?
+    if bot.block(p)? == TABLE { bot.dig(p)? }
+    let _ = bot.pick(TABLE, p)?
+    if bot.count(TABLE)? <= before { fail .Trouble { kind: .Missing, why: "I could not get my table back at ${p.text()}" } }
 }
 
 priv fn fits_batch(job: Batch) -> bool needs { Body } {
@@ -288,14 +316,37 @@ priv fn assemble(mut bot: Bot, job: Batch, table: Option<Pos>, goal: u32) -> Ste
     let .Some(m) = menu else { return .More { why: "opening" } }
     let slots = Vec.filled(46, marrow.stack_handle_empty())
     let _ = Body.menu_slots(mut slots)
-    let filled = false
-    for i in 1..(if job.table { 10u64 } else { 5 }) { filled = filled || slots[i].amount > 0 }
-    if slots[0].key.bits == job.result && filled {
-        if bot.tick.phase != 2 && Body.menu_click(m.container_id, 0, 0, marrow.MENU_CLICK_QUICK_MOVE) { bot.tick.phase = 2 }
-    } else if bot.tick.phase == 0 && !filled && bot.kit.hand.open >= 3 && Body.menu_place_recipe(m.container_id, job.id, false) {
+    let grid = [i for i in 1..(if job.table { 10u64 } else { 5 }) if slots[i].amount > 0]
+    if slots[0].key.bits == job.result && grid.len() == job.paid.len() && bot.tick.phase != 2 {
+        if correct_grid(mut bot, m.container_id, slots, grid, job) && Body.menu_click(m.container_id, 0, 0, marrow.MENU_CLICK_QUICK_MOVE) { bot.tick.phase = 2 }
+    } else if bot.tick.phase == 0 && grid.is_empty() && bot.kit.hand.open >= 3 && Body.menu_place_recipe(m.container_id, job.id, false) {
         bot.tick.phase = 1
     }
     bot.kit.hands.wrong += 1
     if bot.kit.hands.wrong > 100 { return .Failed { kind: .Refused, why: "the table did not give me ${ingredient(job.result)}" } }
     .More { why: "crafting" }
+}
+
+priv fn correct_grid(mut bot: Bot, menu: i32, slots: [marrow.StackHandle], grid: [u64], job: Batch) -> bool needs { Body } {
+    let first: u64 = if job.table { 10 } else { 9 }
+    let actual = [slots[k].key.bits for k in grid]
+    let paid = job.paid.clone()
+    actual.sort()
+    paid.sort()
+    if actual == paid { return true }
+    for i in 0..grid.len() {
+        let cell = grid[i]
+        if slots[cell].key.bits == job.paid[i] { continue }
+        if bot.tick.phase == cell.to_u32() + 2 { return false }
+        for j in first..first + 36 {
+            if slots[j].key.bits != job.paid[i] || slots[j].amount <= 0 { continue }
+            bot.tick.phase = cell.to_u32() + 2
+            if !Body.menu_click(menu, cell.to_i32(), 0, marrow.MENU_CLICK_QUICK_MOVE) { return false }
+            if !Body.menu_click(menu, j.to_i32(), 0, marrow.MENU_CLICK_PICKUP) { return false }
+            let _ = Body.menu_click(menu, cell.to_i32(), 1, marrow.MENU_CLICK_PICKUP)
+            if slots[j].amount > 1 { let _ = Body.menu_click(menu, j.to_i32(), 0, marrow.MENU_CLICK_PICKUP) }
+            return false
+        }
+    }
+    false
 }
