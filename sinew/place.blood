@@ -61,7 +61,7 @@ priv fn puts(mut bot: Bot, at: Pos, tower: bool) needs { Body } {
 /// Jumps and puts a block under the feet. Done in the tick after it stands on it.
 fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
     let feet = bot.tick.now.feet
-    let here = pos_of(feet)
+    let here = if tower && bot.tick.now.on_ground { stands(bot) } else { pos_of(feet) }
     let cell = bot.kit.hands.fill ?? here
     if bot.tick.now.on_ground {
         if bot.kit.hands.fill is .Some(f) {

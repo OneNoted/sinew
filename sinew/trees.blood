@@ -188,7 +188,7 @@ priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str, only: [Pos]) -> Step
         let found = if only.is_empty() {
             tree_at(mut bot, foot, wood, bot.kit.hands.tree.foot != .Some(foot))
         } else {
-            [c for c in only if bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.shapes.known(s).name == wood]
+            [c for c in only if !is_mine(bot, c) && bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.shapes.known(s).name == wood]
         }
         if bot.kit.hands.tree.foot != .Some(foot) {
             if found.contains(foot) && !bot.rules.break_builds && !is_tree(mut bot, found) { return .Failed { kind: .NotAllowed, why: "$name at ${foot.text()} may be part of a build" } }

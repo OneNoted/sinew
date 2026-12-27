@@ -527,3 +527,20 @@ test "one census joins ore across columns and delegates just one vein" {
         assert g.block(p.plus(0, 0, 4)) == GEM
     }
 }
+
+priv fn chosen_tree(mut bot: Bot, tree: Piece) needs { Body } fails { Stop } {
+    let r = bot.harvest_piece(tree)?
+    if r.done != 1 || r.left != 0 { fail trouble("tree left behind") }
+}
+
+test "a chosen tree can use its own trunk for scaffolding" {
+    let g = Stage.flat()
+    defer g.close()
+    let foot = at(0, 64, 5)
+    plant(mut g, foot, 12)
+    let tree = Piece { blocks: [Block { at: foot, name: "oak_log" }] }
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 4000) { bot => try chosen_tree(mut bot, tree) } == "test: done"
+        assert g.carries("oak_log") == 12 && logs_around(g, foot) == 0
+    }
+}
