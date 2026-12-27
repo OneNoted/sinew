@@ -124,7 +124,7 @@ priv fn short_of(why: str, item: str, have: u32, count: u32, left: u32) -> str {
     out
 }
 
-priv fn Bot.check_room(mut bot: Bot, item: str, have: u32, count: u32) needs { Body } fails { Stop } {
+fn Bot.check_room(mut bot: Bot, item: str, have: u32, count: u32) needs { Body } fails { Stop } {
     let _ = bot.drive<bool>("room for $item", 1) { _ =>
         if room_for(hash_of(item)) { .Done { value: true } } else { .Failed { kind: .Full, why: "the bag is full, I have $have of $count $item" } }
     }?
@@ -141,7 +141,7 @@ priv fn Bot.fetch(mut bot: Bot, source: str, item: str, count: u32, o: Gather) -
     Catch { got: bot.count(item)?.to_i64() - had.to_i64(), left, at: block.at }
 }
 
-priv fn Bot.work_at(mut bot: Bot, block: Block) needs { Body } fails { Stop } { if is_log(block.name) { bot.fell(block)? } else { bot.dig(block)? } }
+priv fn Bot.work_at(mut bot: Bot, block: Block) needs { Body } fails { Stop } { if is_log(block.name) { bot.cut_tree(block)? } else { bot.dig(block)? } }
 
 /// Picks the block that is the quickest to get at. Of trees it takes the one that gives the most for the time.
 priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) -> Block needs { Body } fails { Stop } {
@@ -312,9 +312,9 @@ priv fn food_slot() -> Option<u32> needs { Body } {
 }
 
 /// Says why a block must stay where it is.
-priv fn must_stay(mut bot: Bot, to: Pos, name: str) -> Option<(Kind, str)> needs { Body } {
+priv fn must_stay(mut bot: Bot, to: Pos, name: str, mining: bool) -> Option<(Kind, str)> needs { Body } {
     if is_mine(bot, to) { return .None }
-    if !bot.rules.break_builds {
+    if !mining && !bot.rules.break_builds {
         let built = !grew(name) || (is_log(name) && !is_tree(mut bot, trunk_of(mut bot, to)))
         if built { return .Some((.NotAllowed, "$name at ${to.text()} may be part of a build")) }
     }
@@ -360,7 +360,7 @@ priv fn comes_down(mut bot: Bot, to: Pos) -> bool needs { Body } {
     false
 }
 
-priv fn dig(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
+priv fn dig(mut bot: Bot, to: Pos, mining: bool = false) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
     if !Body.is_loaded(bot.kit.dim, to.x >> 4, to.z >> 4) { return .Failed { kind: .NoPath, why: "${to.text()} is not loaded" } }
     let state = state_at(bot, to)
@@ -374,10 +374,11 @@ priv fn dig(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     if bot.kit.hands.gone > 0 && came_back(mut bot, to) { return .Failed { kind: .Refused, why: "the server put $name at ${to.text()} back" } }
     if bot.run.ticks < bot.kit.hands.hold { return .More { why: "waiting for the server" } }
     if facts_of(state).hardness < 0.0 { return .Failed { kind: .Refused, why: "$name at ${to.text()} cannot be broken" } }
-    if must_stay(mut bot, to, name) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
-    if best_tool(state, name) is .None { return .Failed { kind: .Missing, why: no_tool(name) } }
+    if mining && unsafe_cut(mut bot, to, name) is .Some(why) { return .Failed { kind: .Danger, why } }
+    if must_stay(mut bot, to, name, mining) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
+    if !mining && best_tool(state, name) is .None { return .Failed { kind: .Missing, why: no_tool(name) } }
     if come_close(mut bot, to) is .Some(step) { return step }
-    if strike(mut bot) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
+    if strike(mut bot, mining) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
     .More { why: "digging $name" }
 }
 
@@ -390,7 +391,7 @@ priv fn no_tool(name: str) -> str {
 fn afloat(bot: Bot) -> bool { bot.tick.now.in_water && !bot.tick.now.on_ground }
 
 /// Breaks what the crosshair has to meet: first what is soft in front, then the block of `hands.aim`. Answers why when it cannot.
-fn strike(mut bot: Bot) -> Option<(Kind, str)> needs { Body } {
+fn strike(mut bot: Bot, mining: bool = false) -> Option<(Kind, str)> needs { Body } {
     let .Some(aim) = bot.kit.hands.aim else { return .None }
     let seen = bot.tick.now.target
     let work = if aim.soft > 0 && seen != .Some(aim.to) { aim.first } else { aim.to }
@@ -408,7 +409,7 @@ fn strike(mut bot: Bot) -> Option<(Kind, str)> needs { Body } {
     }
     let state = bot.kit.ground.state(work) ?? 0
     let name = short(state_name(state))
-    let .Some(tool) = best_tool(state, name) else { return .Some((.Missing, no_tool(name))) }
+    let .Some(tool) = best_tool(state, name, mining) else { return .Some((.Missing, no_tool(name))) }
     if in_hand(mut bot, tool.0) is .Some(_) { return .None }
     if seen != .Some(work) {
         let (turn, tilt) = turn_to(bot, aim.point)

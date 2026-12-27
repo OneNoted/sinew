@@ -127,7 +127,7 @@ fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
 }
 
 /// Where the knowledge about a cell is kept.
-priv fn Planner.place(mut p: Planner, slot: u32) -> (u64, u64) {
+fn Planner.place(mut p: Planner, slot: u32) -> (u64, u64) {
     let s = (slot >> 12).to_u64()
     if p.leaf_round[s] != p.round {
         if p.used.to_u64() == p.nodes.len() { p.nodes.push(Vec.filled(CUBE, Node {})) }
@@ -139,7 +139,7 @@ priv fn Planner.place(mut p: Planner, slot: u32) -> (u64, u64) {
 }
 
 /// What the search has to pay for a place so far.
-priv fn Planner.cost_of(mut p: Planner, at: Pos) -> u32 {
+fn Planner.cost_of(mut p: Planner, at: Pos) -> u32 {
     let (page, i) = p.place(number(at))
     let node = p.nodes[page][i]
     if node.mark >> 1 == p.round { node.cost } else { NONE }
@@ -409,7 +409,7 @@ priv fn Planner.give_in(mut p: Planner, g: Ground) -> Hunt {
     p.state
 }
 
-priv fn Planner.finish(mut p: Planner, last: Pos) {
+fn Planner.finish(mut p: Planner, last: Pos) {
     let slot = number(last)
     let (page, i) = p.place(slot)
     p.cost = p.nodes[page][i].cost.to_f64() / FINE

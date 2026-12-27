@@ -8,6 +8,7 @@ pub service Body {
     priv fn action_set_held(action: u32, held: bool)
     priv fn block_boxes(first_box: u32, mut out: [f32]) -> u32
     priv fn block_break_ticks(player_id: u32, slot: u32, states: [u32], mut out: [i32]) -> u32
+    priv fn block_tool_check(player: u32, slot: u32, state: u32) -> u32
     priv fn block_changes(after_seq: u64, mut out: [marrow.BlockChange]) -> u32
     priv fn block_facts(states: [u32], mut out: [marrow.BlockFacts]) -> u32
     priv fn block_state_name(state: u32, mut out: [u8]) -> i64
@@ -68,6 +69,7 @@ pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, 
     fn action_set_held(action: u32, held: bool) { marrow.InputWrite.action_set_held(action, held) }
     fn block_boxes(first_box: u32, mut out: [f32]) -> u32 { marrow.WorldRead.block_boxes(first_box, mut out) }
     fn block_break_ticks(player_id: u32, slot: u32, states: [u32], mut out: [i32]) -> u32 { marrow.WorldRead.block_break_ticks(player_id, slot, states, mut out) }
+    fn block_tool_check(player: u32, slot: u32, state: u32) -> u32 { marrow.WorldRead.block_tool_check(player, slot, state) }
     fn block_changes(after_seq: u64, mut out: [marrow.BlockChange]) -> u32 { marrow.WorldRead.block_changes(after_seq, mut out) }
     fn block_facts(states: [u32], mut out: [marrow.BlockFacts]) -> u32 { marrow.WorldRead.block_facts(states, mut out) }
     fn block_state_name(state: u32, mut out: [u8]) -> i64 { marrow.WorldRead.block_state_name(state, mut out) }

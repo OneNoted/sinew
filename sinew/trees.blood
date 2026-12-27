@@ -172,20 +172,24 @@ fn price(mut bot: Bot, b: Block, need: u32) -> Option<f64> needs { Body } {
 }
 
 /// Cuts a tree from its foot to its last log, also when more logs come together than asked for, so nothing hangs in the air.
-fn Bot.fell(mut bot: Bot, foot: Block) needs { Body } fails { Stop } {
+fn Bot.cut_tree(mut bot: Bot, foot: Block) needs { Body } fails { Stop } {
     let wood = hash_of(foot.name)
     let _ = bot.work<u32>("cut the tree at ${foot.at.text()}", 6000) { bot =>
-        let step = fell(mut bot, foot.at, wood, foot.name)
+        let step = fell(mut bot, foot.at, wood, foot.name, [])
         if !(step is .More { .. }) { bot.kit.hands.tree = Tree {} }
         step
     }?
 }
 
-priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str) -> Step<u32> needs { Body } {
+priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str, only: [Pos]) -> Step<u32> needs { Body } {
     if bot.fresh { bot.kit.hands.start(); bot.kit.hands.tree.tower = .None; bot.kit.hands.tree.sweeps = false; bot.kit.hands.tree.swept = false; bot.kit.hands.tree.came = false }
     if bot.fresh || bot.kit.hands.tree.edition != bot.kit.ground.edition {
         forget_gone(mut bot)
-        let found = tree_at(mut bot, foot, wood, bot.kit.hands.tree.foot != .Some(foot))
+        let found = if only.is_empty() {
+            tree_at(mut bot, foot, wood, bot.kit.hands.tree.foot != .Some(foot))
+        } else {
+            [c for c in only if bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.shapes.known(s).name == wood]
+        }
         if bot.kit.hands.tree.foot != .Some(foot) {
             if found.contains(foot) && !bot.rules.break_builds && !is_tree(mut bot, found) { return .Failed { kind: .NotAllowed, why: "$name at ${foot.text()} may be part of a build" } }
             bot.kit.hands.tree = Tree { foot: .Some(foot), all: found.clone() }
@@ -222,6 +226,9 @@ priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str) -> Step<u32> needs {
     let here = stands(bot)
     let there = bot.kit.hands.stand is .Some(s) && s.at == here
     if (there || !afloat(bot)) && best_aim(mut bot, todo, if there { 4u32 } else { 0 }) is .Some(a) {
+        if !only.is_empty() {
+            if around_cut(mut bot, a.to, true) is .Some(reason) { return .Failed { kind: .Danger, why: reason } }
+        }
         bot.kit.hands.aim = .Some(a)
         let .Some(no) = strike(mut bot) else { return .More { why: "cutting ${todo.len()} logs" } }
         if no.0 is .Refused | .Missing { return .Failed { kind: no.0, why: no.1.clone() } }

@@ -1,0 +1,14 @@
+namespace live
+
+pub fn clearing(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let home = bot.here()?
+    let box = home.plus(-2, 0, 0)
+    let o = sinew.Mine { store: if bot.block(box)? == "chest" { .Some(box) } else { .None } }
+    let report = if home.y > 0 {
+        bot.fell(sinew.area(home.plus(-9, 0, 2), home.plus(9, 0, 17)), o)?
+    } else {
+        bot.mine("*diamond_ore", sinew.area(home.plus(-2, -1, 1), home.plus(2, 1, 14)), o)?
+    }
+    bot.log("area report ${report.done} done ${report.left} left ${report.unseen} unseen ${std.text.show(report.why)}")?
+    bot.goto(home)?
+}
