@@ -103,7 +103,7 @@ priv fn choose(crew: Crew, clients: Vec<Client>) -> Option<(u64, u64)> {
 priv fn assign(mut l: Lot, mut c: Client, now: u64) {
     let job = Job {}
     if l.column.is_some() { job.name = "scout"; job.to = .Some(l.at) }
-    else { job.name = "harvest"; job.piece = l.piece.clone() }
+    else { job.name = "harvest"; job.piece = l.piece.clone(); job.mining = l.group == 0 }
     c.job = move job
     c.bot.hand.start = 0
     c.bot.finished = false
@@ -203,4 +203,52 @@ priv fn finished_order(crew: Crew) -> bool needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("order $done done $left left ${crew.dead} dead ${crew.gone} disconnected")
     if !crew.stop.is_empty() { std.sys.Stdio.eprintln(crew.stop) }
     crew.divided && left == 0 && crew.stop.is_empty()
+}
+
+priv fn contents(crew: Crew) -> str {
+    let totals: Map<str, u64> = Map.new()
+    let unknown = 0u64
+    for box in crew.boxes {
+        if !box.known { unknown += 1; continue }
+        for item in box.items.keys_view() {
+            let count = (totals.get(item) ?? 0) + (box.items.get(item) ?? 0).to_u64()
+            totals.insert(item.clone(), count)
+        }
+    }
+    let parts: Vec<str> = []
+    for item in totals.keys_view() { parts.push("${totals.get(item) ?? 0} $item") }
+    if unknown > 0 { parts.push("$unknown unchecked") }
+    if parts.is_empty() { return if crew.boxes.is_empty() { "none" } else { "empty" } }
+    std.text.join(parts, ", ")
+}
+
+priv fn progress(crew: Crew, clients: Vec<Client>, now: u64) needs { std.sys.Stdio } {
+    let (done, left, busy, gone) = (0u64, 0u64, 0u64, 0u64)
+    for l in crew.lots {
+        if crew.divided && l.column.is_some() { continue }
+        if l.done { done += 1 } else if l.owner.is_some() || available(l, clients.len()) { left += 1 }
+    }
+    for c in clients {
+        if c.bot.phase is .Closed { gone += 1 }
+        else if !c.job.name.is_empty() { busy += 1 }
+    }
+    let what = if crew.divided { "pieces" } else { "chunks" }
+    let eta = if done == 0 || !crew.divided { "unknown" } else if left == 0 { "depositing" } else { "${(now - crew.started) / 1000000000 * left / done}s" }
+    std.sys.Stdio.eprintln("$what $done done $left left | $busy working ${clients.len() - busy - gone} waiting $gone gone | chests ${contents(crew)} | ETA $eta")
+}
+
+priv fn remaining(crew: Crew, w: World) needs { std.sys.Stdio } {
+    let trunks = crew.census.trunks()
+    for trunk in trunks {
+        for b in trunk.blocks {
+            let p = b.at
+            let s = block(w, p.x, p.y, p.z)
+            if s is .Some(id) {
+                if !w.facts.states[id.to_u64()].name.starts_with("minecraft:${b.name}") { continue }
+                std.sys.Stdio.eprintln("remaining ${b.name} ${p.x} ${p.y} ${p.z}")
+            } else {
+                std.sys.Stdio.eprintln("unverified ${b.name} ${p.x} ${p.y} ${p.z}")
+            }
+        }
+    }
 }

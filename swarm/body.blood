@@ -154,7 +154,7 @@ layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>
     fn key_just_pressed(key: u32) -> bool { b.hand.start == 0 && key == 'K' }
     fn log(level: marrow.LogLevel, msg: str) {
         if msg.starts_with("area report ") { c.with_mutex { a => a.report = msg.clone() } }
-        else { std.sys.Stdio.eprintln("${b.name} $msg") }
+        else if !b.member { std.sys.Stdio.eprintln("${b.name} $msg") }
     }
     fn menu_carried() -> marrow.StackHandle { b.menu.held.handle(w.facts) }
     fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool {

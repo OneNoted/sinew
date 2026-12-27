@@ -125,7 +125,7 @@ priv fn tick(mut b: Bot, now: u64, walk: bool, w: World, mut brain: sinew.Bot, o
     if !b.loaded && b.pending.is_none() && b.positioned && b.view.keys.len() >= 49 && b.batch > 0 && now - b.batch >= 150000000 {
         empty(mut b.out, 44)?
         b.loaded = true
-        std.sys.Stdio.eprintln("loaded ${b.name} ${b.x} ${b.y} ${b.z} ${b.view.keys.len()}")
+        if !o.crew || o.wait { std.sys.Stdio.eprintln("loaded ${b.name} ${b.x} ${b.y} ${b.z} ${b.view.keys.len()}") }
     }
     b.tick += 1
     if b.loaded && b.active {
@@ -136,9 +136,9 @@ priv fn tick(mut b: Bot, now: u64, walk: bool, w: World, mut brain: sinew.Bot, o
             drive(w, mut b, mut brain, mut time, job)?
             let state = brain.standing()
             if state.mode == "off" {
-                std.sys.Stdio.eprintln("result ${b.name} ${state.name}: ${state.doing} ticks ${b.tick - b.hand.start} at ${b.x} ${b.y} ${b.z} corrections ${b.corrections - b.hand.setup} ${b.report}")
+                if !o.crew || o.wait { std.sys.Stdio.eprintln("result ${b.name} ${state.name}: ${state.doing} ticks ${b.tick - b.hand.start} at ${b.x} ${b.y} ${b.z} corrections ${b.corrections - b.hand.setup} ${b.report}") }
                 b.finished = true
-            } else if b.tick % 100 == 0 { std.sys.Stdio.eprintln("${b.name} ${state.doing} ${b.x} ${b.y} ${b.z}") }
+            } else if (!o.crew || o.wait) && b.tick % 100 == 0 { std.sys.Stdio.eprintln("${b.name} ${state.doing} ${b.x} ${b.y} ${b.z}") }
         }
     } else if b.loaded {
         let moving = walk && (b.step < 50 || (b.step >= 170 && b.step < 220))
@@ -248,7 +248,9 @@ priv fn close_fd(move fd: Option<std.os.Fd>) needs { std.sys.Net } {
     }
 }
 
-priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, Bad } {
+priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, Bad } {
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer { let _ = try std.sys.Signals.close(move signals) }
     let poll = std.sys.Poll.open()?
     defer { let _ = try std.sys.Poll.close(mut poll) }
     let sockets = Vec.new_linear<Option<std.os.Fd>>()
@@ -266,12 +268,27 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
     let d = Decoder {}
     let stats = Stats {}
     let start = std.sys.Clock.now()
+    let notice = start
     let join = start
     let alive: u64 = 0
     let completed: u64 = 0
     let revision: u64 = 0
     loop {
         let now = std.sys.Clock.now()
+        if std.sys.Signals.try_recv(signals)?.is_some() {
+            crew.stop = "Order interrupted."
+            for i in 0..clients.len() {
+                if clients[i].bot.loaded && sockets.view_linear()[i] is .Some(fd) {
+                    let _ = try stop_work(mut clients[i])
+                    let _ = try flush(fd, mut clients[i].bot.out, mut stats)
+                }
+            }
+            break
+        }
+        if o.crew && crew.started > 0 && now >= notice {
+            progress(crew, clients, now)
+            notice = now + 5000000000
+        }
         if clients.len() < o.count && now >= join {
             let id = clients.len()
             let angle = 6.283185307179586 * id.to_f64() / o.count.to_f64()
@@ -382,6 +399,8 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
     }
     report(mut stats, std.sys.Clock.now())
     if o.crew {
+        remaining(crew, world)
+        std.sys.Stdio.eprintln("chests ${contents(crew)}")
         if !finished_order(crew) { fail Bad { why: "Order incomplete." } }
         return
     }
@@ -389,7 +408,7 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
     if !o.job.name.is_empty() && completed != o.count { fail Bad { why: "$completed of ${o.count} jobs finished" } }
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+pub fn main() -> u8 needs { std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let .Some(o) = options(std.os.args()) else {
         std.sys.Stdio.eprintln("Usage: swarm --server localhost:25565 [--bots 1..100] [--name Worker] [--walk] [--probe] [--script fell|mine|collect|craft|lumber|goto|spread] [--area \"x y z x y z\"] [--to \"x y z\"] [--item name] [--count n] [--store \"x y z\"] [--home] [--facts file] [--wait]")
         return 2
