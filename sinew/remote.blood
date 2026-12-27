@@ -2,6 +2,7 @@ namespace sinew
 
 pub service Wire {
     fn reserved(p: Pos) -> bool
+    fn crowded(p: Pos) -> bool
     fn action_click(action: u32)
     fn action_set_held(action: u32, held: bool)
     fn block_boxes(first_box: u32, mut out: [f32]) -> u32
@@ -52,6 +53,7 @@ pub service Wire {
 
 pub layer Body.Remote: Body needs { Wire } {
     fn reserved(p: Pos) -> bool { Wire.reserved(p) }
+    fn crowded(p: Pos) -> bool { Wire.crowded(p) }
     fn action_click(action: u32) { Wire.action_click(action) }
     fn action_raw_down(action: u32) -> bool { false }
     fn action_set_held(action: u32, held: bool) { Wire.action_set_held(action, held) }

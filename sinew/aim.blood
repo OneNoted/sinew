@@ -53,7 +53,7 @@ fn line(mut bot: Bot, eye: marrow.Vec3d, end: marrow.Vec3d, to: Pos, wood: bool,
             .Free => {},
             .Plant | .Leaves => { if soft == 0 { first = cell }; soft += 1 },
             .Wood => if !wood { return .None },
-            _ => return .None,
+            _ => if !block_name(bot, cell).ends_with("torch") { return .None },
         }
     }
     .None

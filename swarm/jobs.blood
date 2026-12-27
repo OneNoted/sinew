@@ -43,7 +43,13 @@ priv fn work(mut bot: sinew.Bot, j: Job, index: u64) needs { sinew.Body } fails 
     if j.name == "guard" { bot.wait(10)?; return }
     if j.name == "chest" && j.store is .Some(p) { visit(mut bot, j, p)?; return }
     if j.piece is .Some(piece) {
-        if j.to is .Some(start) { bot.goto(start)? }
+        for step in j.way {
+            if bot.here()?.distance(step) < 2.0 { continue }
+            bot.goto(sinew.near(step, 1)) catch {
+                sinew.Stop.Trouble { why, .. } => fail .Trouble { kind: .NoPath, why: "could not get to the mine: $why" },
+                _ => ?,
+            }
+        }
         let report = bot.harvest_piece(piece)?
         if report.left > 0 { fail .Trouble { kind: .NoPath, why: std.text.join(report.why, ", ") } }
         return
@@ -126,7 +132,7 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
     b.view.renewed.clear()
     provide { Wire.Client(w, b, input), sinew.Body.Remote } {
         let index = b.view.id
-        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: b.member }) { bot => try work(mut bot, job, index) }
+        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: b.member, snaps: b.member }) { bot => try work(mut bot, job, index) }
     }
     let after = std.sys.Clock.now()
     let c = input.with_mutex { keys => std.mem.replace(mut keys, Controls {}) }
@@ -137,7 +143,7 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
         send(mut b.out)?
         empty(mut b.out, 46)?
     }
-    if hit is .Some(h) && pressed(c.keys | c.clicks, marrow.ACTION_ATTACK) && (w.ways.floors.contains(h.at) || job.mining && reserved(w.ways, h.at, b.view.id)) {
+    if hit is .Some(h) && pressed(c.keys | c.clicks, marrow.ACTION_ATTACK) && (w.ways.floors.contains(h.at) || job.mining && crowded(w, h.at, b.view.id)) {
         c.keys &= ~(1u32 << marrow.ACTION_ATTACK)
         c.clicks &= ~(1u32 << marrow.ACTION_ATTACK)
     }

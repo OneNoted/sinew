@@ -1,0 +1,103 @@
+namespace swarm
+
+priv const DIGGING: f64 = 3.0
+priv const APART: i32 = 6
+priv const SKY: i32 = 48
+
+priv fn name_at(w: World, x: i32, y: i32, z: i32) -> str {
+    let state = block(w, x, y, z) ?? return ""
+    if state.to_u64() >= w.facts.states.len() { return "" }
+    w.facts.states[state.to_u64()].name.clone()
+}
+
+priv fn under_sky(w: World, p: sinew.Pos) -> bool {
+    for y in p.y + 2..p.y + SKY {
+        let state = read_block(w, p.x, y, p.z)
+        if state == marrow.BLOCK_UNLOADED || is_open(w, state) { continue }
+        let name = name_at(w, p.x, y, p.z)
+        if !name.contains("_leaves") && !name.contains("_log") { return false }
+    }
+    true
+}
+
+priv fn surface(w: World, x: i32, z: i32, near: i32) -> Option<sinew.Pos> {
+    for i in 0..SKY * 2 {
+        let y = std.num.max(near, 64) + SKY - i
+        let state = block(w, x, y, z) ?? return .None
+        if state == 0 { continue }
+        let name = name_at(w, x, y, z)
+        if name.starts_with("minecraft:water") || name.starts_with("minecraft:lava") { return .None }
+        if is_open(w, state.to_u32()) || name.contains("_leaves") { continue }
+        let p = sinew.at(x, y + 1, z)
+        return if solid(w, p.down()) && solid(w, p.down(2)) { .Some(p) } else { .None }
+    }
+    .None
+}
+
+priv fn entrance(w: World, doors: [sinew.Pos], from: sinew.Pos, target: sinew.Pos, around: sinew.Pos) -> Option<(sinew.Pos, f64)> {
+    let best: Option<(sinew.Pos, f64)> = .None
+    for i in -7i32..=7 { for j in -7i32..=7 {
+        let (x, z) = (around.x + i * 3, around.z + j * 3)
+        if doors.any({ d => std.i32.abs(d.x - x) < APART && std.i32.abs(d.z - z) < APART }) { continue }
+        let p = surface(w, x, z, from.y) ?? continue
+        if w.ways.floors.contains(p.down()) || crowded(w, p.down(), 1000) { continue }
+        let price = p.distance(from) + DIGGING * tunnel_length(p, target)
+        if best is .Some(b) && b.1 <= price { continue }
+        best = .Some((p, price))
+    } }
+    best
+}
+
+priv fn tunnel_length(p: sinew.Pos, q: sinew.Pos) -> f64 {
+    std.num.max(std.i32.abs(p.x - q.x) + std.i32.abs(p.z - q.z), std.i32.abs(p.y - q.y)).to_f64()
+}
+
+priv fn road(way: [sinew.Pos], from: sinew.Pos, target: sinew.Pos) -> Option<(u64, f64)> {
+    let best: Option<(u64, f64)> = .None
+    if way.is_empty() { return .None }
+    let walked = from.distance(way[0])
+    for i in 0..way.len() {
+        if i > 0 { walked += way[i - 1].distance(way[i]) }
+        let price = walked + DIGGING * tunnel_length(way[i], target)
+        if best is .Some(b) && b.1 <= price { continue }
+        best = .Some((i, price))
+    }
+    best
+}
+
+priv fn descend(mut crew: Crew, clients: Vec<Client>, w: World, i: u64, target: sinew.Pos) -> Vec<sinew.Pos> {
+    let from = location(clients[i].bot)
+    if clients[i].lost == 0 && (from.y <= target.y + 4 || !under_sky(w, from)) { return [] }
+    let door = entrance(w, crew.doors, from, target, target)
+    if door is .None { door = entrance(w, crew.doors, from, target, from) }
+    let least = if door is .Some(d) { d.1 } else { 1.0e20 }
+    let out: Vec<sinew.Pos> = []
+    let ways: Vec<Vec<sinew.Pos>> = [c.way.clone() for c in clients if c.way.len() > 3]
+    for way in w.ways.roads { ways.push(way.clone()) }
+    for way in ways {
+        let .Some((last, price)) = road(way, from, target) else { continue }
+        if price >= least { continue }
+        least = price
+        out.clear()
+        for k in 0..last { if k % 4 == 0 { out.push(way[k]) } }
+        out.push(way[last])
+    }
+    if out.is_empty() && door is .Some(d) { crew.doors.push(d.0); out.push(d.0) }
+    out
+}
+
+priv fn keep_road(mut ways: Ways, mut way: Vec<sinew.Pos>) {
+    if way.len() > 3 && ways.roads.len() < 256 { ways.roads.push(way.clone()) }
+    way.clear()
+}
+
+priv fn lost(reason: str, spent: u64) -> bool {
+    reason.contains("could not get to the mine") || spent < 2000000000 && reason.contains("no safe tunnel")
+}
+
+priv const NOT_THE_PIECE: [str; 5] = ["a player is in the way", "a player needs this block", "died", "time limit", "shift"]
+
+priv fn slipped(reason: str, spent: u64) -> bool {
+    for part in NOT_THE_PIECE { if reason.contains(part) { return true } }
+    lost(reason, spent)
+}

@@ -7,16 +7,32 @@ priv struct Ways {
     feet: Map<u64, sinew.Pos> = Map.new()
     cuts: Vec<Cut> = []
     last: bool = false
+    roads: Vec<Vec<sinew.Pos>> = []
 }
 
-priv fn reserved(ways: Ways, p: sinew.Pos, id: u64) -> bool {
-    if ways.floors.contains(p) { return true }
-    for i in 0..ways.feet.len() {
-        if ways.feet.keys_view()[i] == id { continue }
-        let q = ways.feet.values_view()[i]
-        let x = std.i32.abs(q.x - p.x)
-        let z = std.i32.abs(q.z - p.z)
-        if x <= 1 && z <= 1 && p.y >= q.y - 1 { return true }
+priv fn is_open(w: World, state: u32) -> bool {
+    state == 0 || state.to_u64() < w.facts.states.len() && w.facts.shapes[w.facts.states[state.to_u64()].collision].1 == 0
+}
+
+priv fn hollow(w: World, p: sinew.Pos, low: i32) -> bool {
+    for y in low..p.y { if !is_open(w, read_block(w, p.x, y, p.z)) { return false } }
+    true
+}
+
+priv fn falls(w: World, state: u32) -> bool {
+    state.to_u64() < w.facts.states.len() && w.facts.states[state.to_u64()].facts.flags & marrow.BLOCK_FALLS != 0
+}
+
+priv fn crowded(w: World, p: sinew.Pos, id: u64) -> bool {
+    for i in 0..w.ways.feet.len() {
+        if w.ways.feet.keys_view()[i] == id { continue }
+        let q = w.ways.feet.values_view()[i]
+        if std.i32.abs(q.x - p.x) > 1 || std.i32.abs(q.z - p.z) > 1 || p.y < q.y - 1 { continue }
+        if p.y == q.y - 1 {
+            if p.x == q.x && p.z == q.z { return true }
+            continue
+        }
+        if p.y > q.y + 1 && falls(w, read_block(w, p.x, p.y + 1, p.z)) && hollow(w, p, q.y + 2) { return true }
     }
     false
 }
@@ -37,10 +53,13 @@ priv fn neighbour(ways: Ways, id: u64, pos: marrow.Vec3d) -> bool {
     other
 }
 
-priv fn passage(mut way: Vec<sinew.Pos>, here: sinew.Pos) {
+priv fn passage(mut ways: Ways, mut way: Vec<sinew.Pos>, here: sinew.Pos) {
     if !way.is_empty() && here.distance(way[way.len() - 1]) < 5.0 { return }
     for i in 0..way.len() {
-        if here.distance(way[i]) < 3.0 { way.truncate(i + 1); return }
+        if here.distance(way[i]) >= 3.0 { continue }
+        if way.len() > i + 6 && ways.roads.len() < 256 { ways.roads.push(way.clone()) }
+        way.truncate(i + 1)
+        return
     }
     if way.len() < 1024 { way.push(here) }
 }
@@ -49,7 +68,8 @@ priv fn remember(mut ways: Ways, mut c: Client, now: u64) {
     let i = c.bot.view.id
     if !eligible(c) { let _ = ways.feet.remove(i); return }
     ways.feet.insert(i, location(c.bot))
-    if c.job.mining && c.bot.v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0 { passage(mut c.way, location(c.bot)) }
+    if std.mem.replace(mut c.over, false) { keep_road(mut ways, mut c.way) }
+    if c.job.mining && c.bot.v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0 { passage(mut ways, mut c.way, location(c.bot)) }
     let trail = c.brain.tunnel_floors()
     for k in c.saved..trail.len() { let _ = ways.floors.insert(trail[k]) }
     c.saved = trail.len()
@@ -62,25 +82,10 @@ priv fn remember(mut ways: Ways, mut c: Client, now: u64) {
 priv fn solid(w: World, p: sinew.Pos) -> bool {
     let state = block(w, p.x, p.y, p.z) ?? return false
     let name = w.facts.states[state.to_u64()].name
-    name == "minecraft:stone" || name == "minecraft:dirt" || name.starts_with("minecraft:grass_block") || name == "minecraft:granite" || name == "minecraft:andesite"
-}
-
-priv fn entrance(w: World, b: Bot, target: sinew.Pos) -> Option<sinew.Pos> {
-    let from = location(b)
-    if from.y < 60 || from.y <= target.y + 3 { return .None }
-    let choice: Option<sinew.Pos> = .None
-    let price = 1.0e20f64
-    for z in -5i32..=5 { for x in -5i32..=5 {
-        for h in -10i32..=4 {
-            let p = target.plus(x, from.y - target.y + h, z)
-            if !solid(w, p.down()) || !solid(w, p.down(2)) { continue }
-            if read_block(w, p.x, p.y, p.z) != 0 || read_block(w, p.x, p.y + 1, p.z) != 0 { continue }
-            if reserved(w.ways, p.down(), b.view.id) { continue }
-            let cost = p.distance(from) + 2.0 * p.distance(target)
-            if cost < price { choice = .Some(p); price = cost }
-        }
-    } }
-    choice
+    for kind in ["stone", "dirt", "grass_block", "granite", "andesite", "diorite", "podzol", "coarse_dirt", "sandstone", "deepslate", "tuff"] {
+        if name.starts_with("minecraft:$kind") && !name.contains("brick") && !name.contains("slab") && !name.contains("stairs") { return true }
+    }
+    false
 }
 
 priv struct Drop { at: sinew.Pos, item: str, visits: u64 = 0 }

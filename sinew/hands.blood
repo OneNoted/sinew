@@ -51,6 +51,7 @@ struct Hands {
     pressed: Option<Press> = .None
     /// The newest line of the game when the use key was pressed.
     heard: u64 = 0
+    crowd: u32 = 0
 }
 
 /// Forgets the last step and keeps what the whole job needs.
@@ -378,6 +379,10 @@ priv fn dig(mut bot: Bot, to: Pos, mining: bool = false) -> Step<bool> needs { B
     if must_stay(mut bot, to, name, mining) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
     if !mining && best_tool(state, name) is .None { return .Failed { kind: .Missing, why: no_tool(name) } }
     if come_close(mut bot, to, mining) is .Some(step) { return step }
+    if mining && Body.crowded(to) {
+        bot.kit.hands.crowd += 1
+        return if bot.kit.hands.crowd > 60 { .Failed { kind: .Danger, why: "a player is in the way" } } else { .More { why: "waiting for a player to pass" } }
+    }
     if strike(mut bot, mining) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
     .More { why: "digging $name" }
 }

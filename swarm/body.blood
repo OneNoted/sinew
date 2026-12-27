@@ -91,7 +91,8 @@ priv fn may_place(m: Menu, dst: u64, src: u64) -> bool {
 }
 
 layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>): sinew.Wire needs { std.sys.Clock, std.sys.Stdio } {
-    fn reserved(p: sinew.Pos) -> bool { reserved(w.ways, p, b.view.id) }
+    fn reserved(p: sinew.Pos) -> bool { w.ways.floors.contains(p) }
+    fn crowded(p: sinew.Pos) -> bool { crowded(w, p, b.view.id) }
     fn action_click(action: u32) { c.with_mutex { a => a.clicks |= 1u32 << action } }
     fn action_set_held(action: u32, held: bool) {
         c.with_mutex { a => if held { a.keys |= 1u32 << action } else { a.keys &= ~(1u32 << action) } }

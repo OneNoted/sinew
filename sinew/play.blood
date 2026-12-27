@@ -16,6 +16,7 @@ pub struct Rules {
     /// Dig blocks that did not grow there by nature.
     pub break_builds: bool = false
     pub defends: bool = true
+    pub snaps: bool = false
     pub alone: bool = false
     pub deaths: u32 = 5
 }
@@ -88,6 +89,7 @@ struct Kit {
     bore: Bore = Bore {}
     dark_steps: u32 = 0
     trail: Vec<Pos> = []
+    shut: Vec<Pos> = []
     grudges: Vec<Grudge> = []
     shunned: Vec<Pos> = []
     body: Moving = Moving {}

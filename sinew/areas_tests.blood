@@ -544,3 +544,19 @@ test "a chosen tree can use its own trunk for scaffolding" {
         assert g.carries("oak_log") == 12 && logs_around(g, foot) == 0
     }
 }
+
+test "areas dig on when the ore is in reach but covered, past a torch as well" {
+    for lit in [false, true] {
+        let g = Stage.flat()
+        defer g.close()
+        quarry(mut g)
+        g.build("air", HOME, at(0, 65, 1))
+        let p = at(0, 62, 3)
+        g.put(GEM, p)
+        if lit { g.put("torch", at(0, 64, 1)) }
+        provide { marrow.SimHost(g.sim), Body.Live } {
+            assert plays(mut g, 600) { bot => try job(mut bot, area(p, p), 1) } == "test: done"
+            assert g.carries(GEM) == 1
+        }
+    }
+}

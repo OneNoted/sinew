@@ -507,8 +507,9 @@ priv fn Bot.take_ore(mut bot: Bot, b: Block, o: Mine) needs { Body } fails { Sto
 
 priv fn Bot.seal_lava(mut bot: Bot, p: Pos) needs { Body } fails { Stop } {
     let open = bot.drive<Vec<Pos>>("lava by ${p.text()}", 80) { bot =>
-        if !bot.tick.now.on_ground || !bot.kit.ground.knows(stands(bot), 2) { return .More { why: "checking the ground" } }
         let out: Vec<Pos> = []
+        if stands(bot).distance(p) > 7.0 { return .Done { value: out } }
+        if !bot.tick.now.on_ground || !bot.kit.ground.knows(stands(bot), 2) { return .More { why: "checking the ground" } }
         for c in sides(p) {
             if block_name(bot, c) == "lava" && bot.tick.now.on_ground && !touches_me(bot, c) && face_for(mut bot, eye_of(bot.tick.now.feet), c).is_some() { out.push(c) }
         }

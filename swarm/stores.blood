@@ -114,7 +114,7 @@ priv fn release_visit(mut crew: Crew, mut c: Client, reason: str) {
         if reason != "done" {
             crew.boxes[i].failures.push(c.bot.view.id)
         } else if !c.job.give.is_empty() {
-            c.way.clear()
+            c.over = true
             c.approached = false
         }
     }

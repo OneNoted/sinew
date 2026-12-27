@@ -91,6 +91,7 @@ pub struct Rules {
     pub turn: f32 = 30.0
     pub break_builds: bool = false
     pub defends: bool = true
+    pub snaps: bool = false
     pub alone: bool = false
     pub deaths: u32 = 5
 }

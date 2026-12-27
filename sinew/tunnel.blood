@@ -4,6 +4,7 @@ struct Bore {
     prices: Map<u32, f64> = Map.new()
     opened: Map<Pos, f64> = Map.new()
     avoid: Vec<Pos> = []
+    shut: Vec<Pos> = []
     trail: Set<Pos> = Set.new()
     ores: Map<u32, bool> = Map.new()
     pace: f64 = 20.0
@@ -50,7 +51,7 @@ priv fn around_cut(mut bot: Bot, p: Pos, tree: bool) -> Option<str> needs { Body
         if is_mine(bot, q) { continue }
         let raw = state_name(s)
         let name = short(raw)
-        if rock(name) || name == "bedrock" || name == "water" || name == "cave_air" || planted(name) { continue }
+        if rock(name) || name == "bedrock" || name == "water" || name == "cave_air" || planted(name) || !tree && name.ends_with("torch") { continue }
         if tree && (is_log(name) || is_earth(name) || stuff_named(raw, shape.room) is .Leaves) { continue }
         return .Some("next to $name")
     }
@@ -127,6 +128,7 @@ priv fn Bore.on_ore(mut b: Bore, g: Ground, c: Pos) -> bool needs { Body } {
 
 priv fn Bore.edge(mut b: Bore, g: Ground, from: Pos, to: Pos, target: Pos) -> Option<f64> needs { Body } {
     if !(g.room(to.down()) is .Floor) || to.down() == target || b.on_ore(g, to.down()) { return .None }
+    if b.shut.contains(to) { return .None }
     for bad in b.avoid { if bad.distance(to) < 5.0 { return .None } }
     let cost = SPRINT + (if from.y == to.y { 0.0 } else { JUMP })
     let last = from
@@ -211,7 +213,7 @@ priv fn Bot.route_to(mut bot: Bot, target: Pos) -> Vec<Pos> needs { Body } fails
         let here = stands(bot)
         if !bot.tick.now.on_ground || !bot.kit.ground.knows(here, 3) { return .More { why: "waiting for solid ground" } }
         if bot.fresh || !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != target.goal() || bot.kit.plan.lo != bot.kit.ground.atlas.lo {
-            bot.kit.bore = Bore { avoid: enemies(bot.kit.dim, here), trail: Set.new() }
+            bot.kit.bore = Bore { avoid: enemies(bot.kit.dim, here), shut: bot.kit.shut.clone(), trail: Set.new() }
             for c in bot.kit.trail { let _ = bot.kit.bore.trail.insert(c) }
             bot.kit.bore.pace = SPRINT + 2.0 * bot.kit.bore.usual(bot.kit.ground, here, target)
             bot.kit.plan.forget()
@@ -249,37 +251,58 @@ fn Bot.bore_to(mut bot: Bot, block: Block, o: Mine) needs { Body } fails { Stop 
     let walked = bot.work<bool>("walk to ${target.text()}", 3200) { bot =>
         walk(mut bot, reach(target))
     } catch { Stop.Trouble { kind: .NoPath | .Stuck, .. } => false, _ => ? }
-    if !walked { bot.dig_way(target, o)? }
+    let seen = walked && (bot.drive<bool>("see ${target.text()}", 60) { bot =>
+        if !settled(bot) { return .More { why: "standing still to look" } }
+        .Done { value: aim_at(mut bot, eye_of(bot.tick.now.feet), target, 4).is_some() }
+    }?)
+    if !seen { bot.dig_way(target, o)? }
 }
 
 fn Bot.dig_way(mut bot: Bot, target: Pos, o: Mine) needs { Body } fails { Stop } {
+    let _ = bot.drive<bool>("start to dig", 1) { bot => bot.kit.shut.clear(); .Done { value: true } }?
+    let turned: u32 = 0
     for _ in 0..64 {
         let path = bot.route_to(target)?
         let _ = bot.drive<bool>("remember the way", 1) { bot =>
             for c in path { if !bot.kit.trail.contains(c.down()) { bot.kit.trail.push(c.down()) } }
             .Done { value: true }
         }?
+        let blocked: Option<(Pos, str)> = .None
         for i in 1..path.len() {
-            let (from, to) = (path[i - 1], path[i])
-            let _ = bot.part<bool>("pass ${to.text()}") { bot =>
-                let last = from
-                for c in clearance(from, to) {
-                    if c != last { bot.open_rock(c, o)? }
-                    last = c
-                }
-                bot.goto(to)?
-                let light = bot.drive<bool>("light the way", 1) { bot =>
-                    bot.kit.dark_steps += 1
-                    .Done { value: bot.kit.dark_steps >= 10 && slot_with(hash_of("torch")).is_some() }
-                }?
-                if light {
-                    bot.place("torch", from) catch { Stop.Trouble { kind: .Blocked | .Refused | .NoPath, why } => bot.log(why)?, _ => ? }
-                    let _ = bot.drive<bool>("lit", 1) { bot => bot.kit.dark_steps = 0; .Done { value: true } }?
-                }
-                true
-            }?
+            let to = path[i]
+            bot.dig_step(path[i - 1], to, o) catch {
+                Stop.Trouble { kind: .Danger | .Blocked, why } => { blocked = .Some((to, why)); break },
+                _ => ?,
+            }
+        }
+        if blocked is .Some(b) {
+            turned += 1
+            if turned > 3 { fail .Trouble { kind: .Danger, why: b.1.clone() } }
+            let shut = b.0
+            let _ = bot.drive<bool>("take another way", 1) { bot => bot.kit.shut.push(shut); .Done { value: true } }?
+            continue
         }
         if faces(path[path.len() - 1], target) { return }
     }
     fail .Trouble { kind: .NoPath, why: "the tunnel is too long" }
+}
+
+priv fn Bot.dig_step(mut bot: Bot, from: Pos, to: Pos, o: Mine) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("pass ${to.text()}") { bot =>
+        let last = from
+        for c in clearance(from, to) {
+            if c != last { bot.open_rock(c, o)? }
+            last = c
+        }
+        bot.goto(to)?
+        let light = bot.drive<bool>("light the way", 1) { bot =>
+            bot.kit.dark_steps += 1
+            .Done { value: bot.kit.dark_steps >= 10 && slot_with(hash_of("torch")).is_some() }
+        }?
+        if light {
+            bot.place("torch", from) catch { Stop.Trouble { kind: .Blocked | .Refused | .NoPath, why } => bot.log(why)?, _ => ? }
+            let _ = bot.drive<bool>("lit", 1) { bot => bot.kit.dark_steps = 0; .Done { value: true } }?
+        }
+        true
+    }?
 }

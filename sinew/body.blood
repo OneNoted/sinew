@@ -4,6 +4,7 @@ namespace sinew
 /// Its operations are private, so a script can only see and act through the verbs of `Bot`.
 pub service Body {
     priv fn reserved(p: Pos) -> bool
+    priv fn crowded(p: Pos) -> bool
     priv fn action_click(action: u32)
     priv fn action_raw_down(action: u32) -> bool
     priv fn action_set_held(action: u32, held: bool)
@@ -66,6 +67,7 @@ pub service Body {
 /// Moves the body with the real keys of the game. Only `hooks.blood` and tests name it.
 pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead } {
     fn reserved(p: Pos) -> bool { false }
+    fn crowded(p: Pos) -> bool { false }
     fn action_click(action: u32) { marrow.InputWrite.action_click(action) }
     fn action_raw_down(action: u32) -> bool { marrow.Input.action_raw_down(action) }
     fn action_set_held(action: u32, held: bool) { marrow.InputWrite.action_set_held(action, held) }
