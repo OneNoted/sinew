@@ -1,6 +1,7 @@
 Workspace {
     members: [
         "sinew",
+        "swarm",
         "lumberjack",
         "cookbook",
         "bench",

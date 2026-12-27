@@ -148,6 +148,18 @@ TimeoutStopSec=15
 WantedBy=default.target
 ```
 
+## A hundred players on one machine
+
+The [swarm probe](swarm) speaks Minecraft 26.4.1 directly. It joins a local offline server, shares one map of the overworld and stays until the server closes. It has no accounts and runs no scripts yet.
+
+```sh
+blood run swarm.main -- --server localhost:25565 --bots 100 --name Worker
+```
+
+Add `--walk` on flat ground to walk ten blocks in a different direction for each player, wait six seconds and come back. The names run from Worker1 to Worker100.
+
+`tools/live swarm` starts its own servers and checks the map, both ends of each walk and what happens when one player is kicked. On Linux it measures 1, 10 and 100 players standing for a minute each. Memory is the highest resident size sampled once a second. A client tick times one player's actions and socket write. Receiving packets runs between ticks. Traffic counts bytes in both directions after joining. Server tick time averages twelve `tick query` readings.
+
 ## What works
 
 | | |

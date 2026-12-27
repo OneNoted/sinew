@@ -1,0 +1,132 @@
+namespace swarm
+
+priv struct Bad { why: str }
+
+priv fn byte(mut r: std.bytes.Reader) -> u8 fails { Bad } {
+    r.u8() ?? fail Bad { why: "cut byte" }
+}
+
+priv fn number(mut r: std.bytes.Reader) -> u64 fails { Bad } {
+    let v: u64 = 0
+    for i in 0..5u64 {
+        let b = byte(mut r)?
+        if i == 4 && b > 15 { fail Bad { why: "invalid VarInt" } }
+        v |= (b & 127).to_u64() << (7 * i)
+        if b < 128 { return v }
+    }
+    fail Bad { why: "invalid VarInt" }
+}
+
+priv fn bounded(mut r: std.bytes.Reader, limit: u64) -> u64 fails { Bad } {
+    let n = number(mut r)?
+    if n > limit { fail Bad { why: "value $n exceeds $limit" } }
+    n
+}
+
+priv fn word(mut r: std.bytes.Reader) -> u64 fails { Bad } {
+    r.u64_be() ?? fail Bad { why: "cut long" }
+}
+
+priv fn integer(mut r: std.bytes.Reader) -> u32 fails { Bad } {
+    r.u32_be() ?? fail Bad { why: "cut integer" }
+}
+
+priv fn skip(mut r: std.bytes.Reader, n: u64) fails { Bad } {
+    r.skip(n) ?? fail Bad { why: "cut packet" }
+}
+
+priv fn string(mut r: std.bytes.Reader, n: u64) -> str fails { Bad } {
+    let data = r.take(n) ?? fail Bad { why: "cut string" }
+    std.text.from_utf8_slice(data) ?? fail Bad { why: "invalid UTF-8" }
+}
+
+priv fn text(mut r: std.bytes.Reader, limit: u64) -> str fails { Bad } {
+    let n = bounded(mut r, limit)?
+    string(mut r, n)?
+}
+
+priv fn nbt(mut r: std.bytes.Reader, tag: u8, depth: u64, mut reason: str) fails { Bad } {
+    if depth > 16 || reason.len() > 4096 { fail Bad { why: "oversized disconnect reason" } }
+    match tag {
+        1 => skip(mut r, 1)?
+        2 => skip(mut r, 2)?
+        3 | 5 => skip(mut r, 4)?
+        4 | 6 => skip(mut r, 8)?
+        8 => {
+            let n = r.u16_be() ?? fail Bad { why: "cut NBT text" }
+            reason.push(string(mut r, n.to_u64())?)
+        }
+        9 => {
+            let kind = byte(mut r)?
+            let count = integer(mut r)?
+            if count > 4096 { fail Bad { why: "oversized NBT list" } }
+            for _ in 0..count { nbt(mut r, kind, depth + 1, mut reason)? }
+        }
+        10 => {
+            loop {
+                let kind = byte(mut r)?
+                if kind == 0 { break }
+                let n = r.u16_be() ?? fail Bad { why: "cut NBT name" }
+                skip(mut r, n.to_u64())?
+                nbt(mut r, kind, depth + 1, mut reason)?
+            }
+        }
+        _ => fail Bad { why: "unsupported disconnect tag $tag" }
+    }
+}
+
+priv fn put(mut b: std.bytes.Bytes, value: u64) {
+    let v = value
+    while v >= 128 {
+        b.push_byte(((v & 127) | 128).to_u8())
+        v >>= 7
+    }
+    b.push_byte(v.to_u8())
+}
+
+priv fn put_text(mut b: std.bytes.Bytes, s: str) {
+    put(mut b, s.len())
+    b.push_str(s)
+}
+
+priv struct Out {
+    data: std.bytes.Bytes = std.bytes.Bytes.new()
+    packet: std.bytes.Bytes = std.bytes.Bytes.new()
+    threshold: u64 = std.u64.MAX
+}
+
+priv fn send(mut out: Out) fails { Bad } {
+    if out.data.len() > 65536 { fail Bad { why: "send queue full" } }
+    let n = out.packet.len()
+    if n >= out.threshold {
+        let raw = std.compress.deflate.deflate_zlib(out.packet.view_of())
+        let length = std.bytes.Bytes.new()
+        put(mut length, n)
+        put(mut out.data, raw.len() + length.len())
+        out.data.push_bytes(length.view_of())
+        out.data.push_bytes(raw.view_of())
+    } else {
+        if out.threshold == std.u64.MAX { put(mut out.data, n) }
+        else { put(mut out.data, n + 1); out.data.push_byte(0) }
+        out.data.push_bytes(out.packet.view_of())
+    }
+    out.packet.clear()
+}
+
+priv fn empty(mut out: Out, id: u8) fails { Bad } {
+    out.packet.push_byte(id)
+    send(mut out)?
+}
+
+priv fn frame(mut r: std.bytes.Reader) -> Option<[u8]> from { r } fails { Bad } {
+    let n: u64 = 0
+    for i in 0..3u64 {
+        let b = r.u8() ?? return .None
+        n |= (b & 127).to_u64() << (7 * i)
+        if b < 128 {
+            if n == 0 { fail Bad { why: "empty frame" } }
+            return r.take(n)
+        }
+    }
+    fail Bad { why: "frame exceeds 21 bits" }
+}

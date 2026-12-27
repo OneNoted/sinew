@@ -1,0 +1,5 @@
+Package {
+    name: "swarm"
+    entry: "swarm.main"
+    caps: [.Net, .Clock, .Stdio, .Env]
+}

@@ -1,0 +1,120 @@
+namespace swarm
+
+priv fn test_bot(id: u64) -> Bot {
+    Bot { name: "Worker$id", view: View { id }, phase: .Play }
+}
+
+priv fn check_bad(bytes: [u8], why: str) {
+    let bad = test_bot(0)
+    let good = test_bot(1)
+    let d = Decoder {}
+    let w = World {}
+    let rx = std.bytes.Bytes.new()
+    rx.push_bytes(bytes)
+    let found = try {
+        receive(mut d, mut w, mut bad, mut rx, 0)?
+        eof(rx).why
+    } catch { Bad { why: message } => message.clone() }
+    assert found == why
+    rx.clear()
+    rx.push_bytes([5, 63, 1, 2, 3, 4])
+    assert (try receive(mut d, mut w, mut good, mut rx, 1)).is_ok()
+    assert good.out.data.len() == 6
+    assert good.out.data.view_of()[1] == 45
+}
+
+test "a cut frame, a huge length and an impossible palette end just that connection" {
+    check_bad([9, 46, 1], "cut frame")
+    check_bad([3, 46, 1, 2], "cut long")
+    check_bad([255, 255, 255, 255, 7], "frame exceeds 21 bits")
+    check_bad([16, 47, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 63], "impossible palette width 63")
+}
+
+test "a palette grows to direct storage and preserves every earlier change" {
+    let s = Section { palette: [0] }
+    for i in 1..300u64 { change(mut s, i, i.to_u16()) }
+    assert s.bits == 16
+    for i in 0..300u64 { assert state_at(s, i) == i.to_u16() }
+    assert state_at(s, 4095) == 0
+}
+
+test "one viewer owns changes until it leaves and the last viewer frees the chunk" {
+    let w = World {}
+    let first = View { id: 0 }
+    let second = View { id: 1 }
+    let k = key(-1, -2)
+    let c = Chunk {}
+    for _ in 0..24u64 { c.sections.push(Section { palette: [0] }) }
+    w.chunks.insert(k, move c)
+    assert share_chunk(mut w, mut first, k)?
+    assert share_chunk(mut w, mut second, k)?
+    let p = std.bytes.Bytes.new()
+    p.push_u64_be(((-3i64).to_u64() << 38) | (((-17i64).to_u64() & 0x3ffffff) << 12) | 4042)
+    put(mut p, 3830)
+    let r = std.bytes.Reader.new(p.view_of())
+    update(mut w, second, mut r, false)?
+    assert w.singles == 0
+    leave(mut w, mut first)
+    let again = std.bytes.Reader.new(p.view_of())
+    update(mut w, second, mut again, false)?
+    assert block(w, -3, -54, -17) == .Some(3830)
+    leave(mut w, mut second)
+    assert w.chunks.is_empty()
+}
+
+test "fragmented compressed frames stop at the prefix of a known chunk" {
+    let d = Decoder {}
+    let w = World {}
+    let a = test_bot(0)
+    let b = test_bot(1)
+    a.out.threshold = 1
+    b.out.threshold = 1
+    let frames = Out { threshold: 1 }
+    frames.packet.push_byte(47)
+    frames.packet.push_u32_be(42)
+    frames.packet.push_u32_be(8)
+    frames.packet.push_byte(0)
+    put(mut frames.packet, 24 * 8)
+    for _ in 0..24u64 { frames.packet.push_bytes([0, 0, 0, 0, 0, 1, 0, 0]) }
+    send(mut frames)?
+    let rx = std.bytes.Bytes.new()
+    for octet in frames.data.view_of() {
+        rx.push_byte(octet)
+        receive(mut d, mut w, mut a, mut rx, 0)?
+    }
+    assert rx.is_empty()
+    assert w.decoded == 1
+    assert block(w, 42 * 16, -64, 8 * 16) == .Some(1)
+    receive(mut d, mut w, mut b, mut frames.data, 1)?
+    assert d.buffer.len() == 9
+    assert w.shared == 1
+    assert w.chunks.len() == 1
+    assert b.view.keys.contains(key(42, 8))
+}
+
+test "a false inflated size is rejected before any expansion" {
+    let d = Decoder {}
+    let w = World {}
+    let b = test_bot(0)
+    b.out.threshold = 256
+    let rx = std.bytes.Bytes.new()
+    rx.push_bytes([5, 255, 255, 255, 255, 7])
+    assert (try receive(mut d, mut w, mut b, mut rx, 0)).is_err()
+    assert d.buffer.is_empty()
+}
+
+test "palette references outside the table never reach the planner" {
+    let raw = std.bytes.Bytes.new()
+    raw.push_bytes([1, 1, 0])
+    for _ in 0..64u64 { raw.push_u64_be(1) }
+    let r = std.bytes.Reader.new(raw.view_of())
+    assert (try container(mut r, true)).is_err()
+}
+
+test "the offline hello matches the UUID the server assigned Worker1" {
+    let out = Out {}
+    hello(mut out, "Worker1", "localhost", 25565)?
+    let bytes = out.data.view_of()
+    assert std.bytes.load_u64_be(bytes, bytes.len() - 16) == 0xfbe55ec880ee3c50
+    assert std.bytes.load_u64_be(bytes, bytes.len() - 8) == 0x9c46aa3431bc8a74
+}

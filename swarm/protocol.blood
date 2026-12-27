@@ -1,0 +1,233 @@
+namespace swarm
+
+@derive(Copy)
+priv enum Phase { Login, Configure, Play, Closed }
+
+priv struct Bot {
+    name: str
+    view: View
+    phase: Phase = .Login
+    compression: u64 = std.u64.MAX
+    out: Out = Out {}
+    x: f64 = 0.0
+    y: f64 = 0.0
+    z: f64 = 0.0
+    yaw: f32 = 0.0
+    pitch: f32 = 0.0
+    teleports: u64 = 0
+    corrections: u64 = 0
+    pending: Option<u64> = .None
+    accept_at: u64 = 0
+    positioned: bool = false
+    loaded: bool = false
+    batch: u64 = 0
+    tick: u64 = 0
+    due: u64 = 0
+    step: u64 = 0
+    dx: f64 = 0.0
+    dz: f64 = 0.0
+}
+
+priv fn hello(mut out: Out, name: str, host: str, port: u16) fails { Bad } {
+    out.packet.push_byte(0)
+    put(mut out.packet, 779)
+    put_text(mut out.packet, host)
+    out.packet.push_u16_be(port)
+    out.packet.push_byte(2)
+    send(mut out)?
+    out.packet.push_byte(0)
+    put_text(mut out.packet, name)
+    let uuid = std.crypto.md5("OfflinePlayer:$name")
+    uuid[6] = (uuid[6] & 15) | 48
+    uuid[8] = (uuid[8] & 63) | 128
+    out.packet.push_bytes(uuid)
+    send(mut out)?
+}
+
+priv fn configure(mut b: Bot) fails { Bad } {
+    b.phase = .Configure
+    b.out.packet.push_byte(0)
+    put_text(mut b.out.packet, "en_us")
+    b.out.packet.push_bytes([2, 0, 1, 127, 1, 0, 1, 2])
+    send(mut b.out)?
+}
+
+priv fn login(mut b: Bot, id: u64, mut r: std.bytes.Reader) fails { Bad } {
+    match id {
+        0 => fail Bad { why: text(mut r, 262144)? }
+        1 => fail Bad { why: "server requires account authentication" }
+        3 => b.compression = bounded(mut r, 2147483647)?
+        2 => {
+            skip(mut r, 16)?
+            let _ = text(mut r, 64)?
+            let count = bounded(mut r, 1024)?
+            for _ in 0..count {
+                let _ = text(mut r, 256)?
+                let _ = text(mut r, 131068)?
+                if byte(mut r)? != 0 { let _ = text(mut r, 131068)? }
+            }
+            skip(mut r, 16)?
+            let flags = byte(mut r)?
+            empty(mut b.out, 3)?
+            if flags & 2 != 0 { b.out.threshold = b.compression }
+            configure(mut b)?
+        }
+        _ => ()
+    }
+}
+
+priv fn position(mut out: Out, x: f64, y: f64, z: f64) {
+    out.packet.push_u64_be(x.to_bits())
+    out.packet.push_u64_be(y.to_bits())
+    out.packet.push_u64_be(z.to_bits())
+}
+
+priv fn teleport(mut b: Bot, mut r: std.bytes.Reader, now: u64) fails { Bad } {
+    let id = number(mut r)?
+    let x = std.f64.from_bits(word(mut r)?)
+    let y = std.f64.from_bits(word(mut r)?)
+    let z = std.f64.from_bits(word(mut r)?)
+    skip(mut r, 24)?
+    let yaw = std.f32.from_bits(integer(mut r)?)
+    let pitch = std.f32.from_bits(integer(mut r)?)
+    let flags = integer(mut r)?
+    b.x = if flags & 1 == 0 { x } else { b.x + x }
+    b.y = if flags & 2 == 0 { y } else { b.y + y }
+    b.z = if flags & 4 == 0 { z } else { b.z + z }
+    b.yaw = if flags & 8 == 0 { yaw } else { b.yaw + yaw }
+    b.pitch = if flags & 16 == 0 { pitch } else { b.pitch + pitch }
+    if !b.x.is_finite() || !b.y.is_finite() || !b.z.is_finite() || !b.yaw.is_finite() || !b.pitch.is_finite() {
+        fail Bad { why: "invalid position" }
+    }
+    b.teleports += 1
+    if b.loaded { b.corrections += 1 }
+    if !b.positioned {
+        b.pending = .Some(id)
+        b.accept_at = now + 100000000
+        return
+    }
+    accept(mut b, id)?
+}
+
+priv fn accept(mut b: Bot, id: u64) fails { Bad } {
+    b.pending = .None
+    b.positioned = true
+    b.out.packet.push_byte(0)
+    put(mut b.out.packet, id)
+    position(mut b.out, b.x, b.y, b.z)
+    b.out.packet.push_u32_be(b.yaw.to_bits())
+    b.out.packet.push_u32_be(b.pitch.to_bits())
+    send(mut b.out)?
+}
+
+priv fn dimension(mut r: std.bytes.Reader, initial: bool) fails { Bad } {
+    if initial {
+        skip(mut r, 5)?
+        let n = bounded(mut r, 1024)?
+        for _ in 0..n { let _ = text(mut r, 1024)? }
+        for _ in 0..3u64 { let _ = number(mut r)? }
+        skip(mut r, 3)?
+    }
+    let _ = number(mut r)?
+    let name = text(mut r, 1024)?
+    if name != "minecraft:overworld" { fail Bad { why: "unsupported dimension $name" } }
+}
+
+priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
+    let r = std.bytes.Reader.new(data)
+    let id = number(mut r)?
+    if b.phase is .Login { return login(mut b, id, mut r)? }
+    let play = b.phase is .Play
+    if id == (if play { 33u64 } else { 2u64 }) {
+        let reason: str = ""
+        let tag = byte(mut r)?
+        nbt(mut r, tag, 0, mut reason)?
+        fail Bad { why: move reason }
+    }
+    if id == (if play { 46u64 } else { 4u64 }) {
+        b.out.packet.push_byte(if play { 28 } else { 4 })
+        b.out.packet.push_u64_be(word(mut r)?)
+        return send(mut b.out)?
+    }
+    if id == (if play { 63u64 } else { 5u64 }) {
+        b.out.packet.push_byte(if play { 45 } else { 5 })
+        b.out.packet.push_u32_be(integer(mut r)?)
+        return send(mut b.out)?
+    }
+    if !play {
+        if id == 15 { b.out.packet.push_byte(7); empty(mut b.out, 0)? }
+        if id == 3 { empty(mut b.out, 3)?; b.phase = .Play }
+        return
+    }
+    match id {
+        9 | 87 => update(mut w, b.view, mut r, id == 87)?
+        12 => {
+            let _ = number(mut r)?
+            b.batch = now
+            b.out.packet.push_byte(11)
+            b.out.packet.push_u32_be(7.0f32.to_bits())
+            send(mut b.out)?
+        }
+        39 => forget(mut w, mut b.view, word(mut r)?)
+        47 => chunk(mut w, mut b.view, mut r)?
+        51 => dimension(mut r, true)?
+        74 => teleport(mut b, mut r, now)?
+        85 | 121 => {
+            leave(mut w, mut b.view)
+            b.loaded = false
+            b.positioned = false
+            b.pending = .None
+            b.batch = 0
+            if id == 85 { dimension(mut r, false)? }
+            else { empty(mut b.out, 16)?; configure(mut b)? }
+        }
+        _ => ()
+    }
+}
+
+priv struct Decoder {
+    scratch: std.compress.deflate.InflateScratch = std.compress.deflate.InflateScratch.new()
+    buffer: Vec<u8> = []
+}
+
+priv fn decode(mut d: Decoder, mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
+    if b.out.threshold == std.u64.MAX { return packet(mut w, mut b, data, now)? }
+    let r = std.bytes.Reader.new(data)
+    let n = bounded(mut r, 8388608)?
+    let raw = data[r.pos()..]
+    if n == 0 { return packet(mut w, mut b, raw, now)? }
+    if n < b.out.threshold { fail Bad { why: "below compression threshold" } }
+    if n > 9 {
+        d.buffer.clear()
+        let opts = std.compress.deflate.Options { max_out: 9 }
+        let _ = std.compress.deflate.inflate_zlib_prefix_with_scratch_into(raw, opts, mut d.scratch, mut d.buffer) ?? fail Bad { why: "bad zlib prefix" }
+        if d.buffer.len() != 9 { fail Bad { why: "short compressed packet" } }
+        let prefix = std.bytes.Reader.new(d.buffer.view_of())
+        let id = number(mut prefix)?
+        if b.phase is .Configure {
+            if id != 2 && id != 3 && id != 4 && id != 5 && id != 15 { return }
+        } else if b.phase is .Play {
+            match id {
+                47 => if share_chunk(mut w, mut b.view, read_key(mut prefix)?)? { return }
+                9 | 12 | 33 | 39 | 46 | 51 | 63 | 74 | 85 | 87 | 121 => ()
+                _ => return
+            }
+        }
+    }
+    d.buffer.clear()
+    let options = std.compress.deflate.Options { max_out: n, size_hint: n }
+    let size = std.compress.deflate.inflate_zlib_with_scratch_into(raw, options, mut d.scratch, mut d.buffer) ?? fail Bad { why: "bad zlib stream" }
+    if size != n { fail Bad { why: "wrong inflated length" } }
+    packet(mut w, mut b, d.buffer.view_of(), now)?
+}
+
+priv fn receive(mut d: Decoder, mut w: World, mut b: Bot, mut rx: std.bytes.Bytes, now: u64) fails { Bad } {
+    let r = std.bytes.Reader.new(rx.view_of())
+    let used: u64 = 0
+    while frame(mut r)? is .Some(data) {
+        decode(mut d, mut w, mut b, data, now)?
+        used = r.pos()
+    }
+    rx.consume(used)
+    if rx.len() > 2097154 { fail Bad { why: "receive queue full" } }
+}

@@ -1,0 +1,187 @@
+namespace swarm
+
+priv struct Section {
+    bits: u64 = 0
+    palette: Vec<u16> = []
+    words: Vec<u64> = []
+}
+
+priv fn index_at(s: Section, i: u64) -> u64 {
+    if s.bits == 0 { return 0 }
+    let per = 64 / s.bits
+    (s.words[i / per] >> (i % per * s.bits)) & ((1u64 << s.bits) - 1)
+}
+
+priv fn state_at(s: Section, i: u64) -> u16 {
+    let v = index_at(s, i)
+    if s.palette.is_empty() { v.to_u16() } else { s.palette[v] }
+}
+
+priv fn write_index(mut s: Section, i: u64, v: u64) {
+    let per = 64 / s.bits
+    let shift = i % per * s.bits
+    let mask = ((1u64 << s.bits) - 1) << shift
+    s.words[i / per] = (s.words[i / per] & ~mask) | (v << shift)
+}
+
+priv fn change(mut s: Section, i: u64, state: u16) {
+    if state_at(s, i) == state { return }
+    if s.palette.is_empty() { write_index(mut s, i, state.to_u64()); return }
+    if s.palette.find_index({ v => v == state }) is .Some(k) {
+        write_index(mut s, i, k)
+        return
+    }
+    if s.palette.len() == 1u64 << s.bits {
+        let bits = if s.bits == 8 { 16u64 } else { s.bits + 1 }
+        let per = 64 / bits
+        let larger = Section { bits, words: Vec.filled((4095 / per) + 1, 0) }
+        for j in 0..4096u64 {
+            write_index(mut larger, j, if bits == 16 { state_at(s, j).to_u64() } else { index_at(s, j) })
+        }
+        if bits < 16 { larger.palette = std.mem.take(mut s.palette) }
+        s = move larger
+    }
+    if s.bits == 16 { write_index(mut s, i, state.to_u64()); return }
+    s.palette.push(state)
+    let k = s.palette.len() - 1
+    write_index(mut s, i, k)
+}
+
+priv fn container(mut r: std.bytes.Reader, blocks: bool) -> Section fails { Bad } {
+    let bits = byte(mut r)?.to_u64()
+    let s = Section { bits }
+    if bits > 8 && bits != 16 { fail Bad { why: "impossible palette width $bits" } }
+    if bits == 0 {
+        s.palette.push(bounded(mut r, 37839)?.to_u16())
+        return move s
+    }
+    if bits <= 8 {
+        let n = bounded(mut r, 1u64 << bits)?
+        if n == 0 { fail Bad { why: "empty palette" } }
+        for _ in 0..n { s.palette.push(bounded(mut r, 37839)?.to_u16()) }
+    }
+    let per = 64 / bits
+    let count = 4095 / per + 1
+    if !blocks { skip(mut r, count * 8)?; return move s }
+    for _ in 0..count { s.words.push(word(mut r)?) }
+    let limit = if bits == 16 { 37840u64 } else { s.palette.len() }
+    if limit < 1u64 << bits {
+        for i in 0..4096u64 {
+            if index_at(s, i) >= limit { fail Bad { why: "invalid palette index" } }
+        }
+    }
+    move s
+}
+
+priv struct Chunk {
+    viewers: Set<u64> = Set.new<u64>()
+    sections: Vec<Section> = []
+}
+
+priv struct World {
+    chunks: Map<u64, Chunk> = Map.new<u64, Chunk>()
+    decoded: u64 = 0
+    shared: u64 = 0
+    singles: u64 = 0
+    many: u64 = 0
+}
+
+priv struct View {
+    id: u64
+    keys: Set<u64> = Set.new<u64>()
+}
+
+priv fn key(x: i32, z: i32) -> u64 {
+    (z.to_u32().to_u64() << 32) | x.to_u32().to_u64()
+}
+
+priv fn read_key(mut r: std.bytes.Reader) -> u64 fails { Bad } {
+    let x = integer(mut r)?
+    let z = integer(mut r)?
+    key(x.to_i32(), z.to_i32())
+}
+
+priv fn block(w: World, x: i32, y: i32, z: i32) -> Option<u16> {
+    if y < -64 || y >= 320 { return .None }
+    let c = w.chunks.get_view(key(x >> 4, z >> 4)) ?? return .None
+    let i = (x & 15) | ((z & 15) << 4) | ((y & 15) << 8)
+    .Some(state_at(c.sections[((y + 64) >> 4).to_u64()], i.to_u64()))
+}
+
+priv fn forget(mut w: World, mut v: View, k: u64) {
+    if !v.keys.remove(k) { return }
+    let slot = w.chunks.index_of_opt(k) ?? return
+    let chunks = w.chunks.values_view_mut()
+    let _ = chunks[slot].viewers.remove(v.id)
+    if w.chunks.values_view()[slot].viewers.is_empty() { let _ = w.chunks.remove(k) }
+}
+
+priv fn leave(mut w: World, mut v: View) {
+    while !v.keys.is_empty() {
+        let k = v.keys.items_view()[0]
+        forget(mut w, mut v, k)
+    }
+}
+
+priv fn share_chunk(mut w: World, mut v: View, k: u64) -> bool fails { Bad } {
+    if v.keys.len() >= 512 && !v.keys.contains(k) { fail Bad { why: "too many visible chunks" } }
+    let slot = w.chunks.index_of_opt(k) ?? return false
+    let chunks = w.chunks.values_view_mut()
+    let _ = chunks[slot].viewers.insert(v.id)
+    let _ = v.keys.insert(k)
+    w.shared += 1
+    true
+}
+
+priv fn chunk(mut w: World, mut v: View, mut r: std.bytes.Reader) fails { Bad } {
+    let k = read_key(mut r)?
+    if share_chunk(mut w, mut v, k)? { return }
+    if w.chunks.len() >= 4096 { fail Bad { why: "world cache full" } }
+    let maps = bounded(mut r, 6)?
+    for _ in 0..maps {
+        let _ = number(mut r)?
+        let n = bounded(mut r, 256)?
+        skip(mut r, n * 8)?
+    }
+    let n = bounded(mut r, 2097152)?
+    let raw = r.take(n) ?? fail Bad { why: "cut chunk" }
+    let sections = std.bytes.Reader.new(raw)
+    let c = Chunk {}
+    for _ in 0..24u64 {
+        skip(mut sections, 4)?
+        c.sections.push(container(mut sections, true)?)
+        let _ = container(mut sections, false)?
+    }
+    if !sections.is_empty() { fail Bad { why: "excess chunk bytes" } }
+    let _ = c.viewers.insert(v.id)
+    let _ = v.keys.insert(k)
+    w.chunks.insert(k, move c)
+    w.decoded += 1
+}
+
+priv fn update(mut w: World, v: View, mut r: std.bytes.Reader, many: bool) fails { Bad } {
+    let p = word(mut r)?
+    let z = if many { p << 22 } else { p << 26 }
+    let k = key((p.to_i64() >> 42).to_i32(), (z.to_i64() >> 42).to_i32())
+    let sy = if many { (p << 44).to_i64() >> 44 } else { (p << 52).to_i64() >> 56 }
+    let slot = w.chunks.index_of_opt(k) ?? return
+    if w.chunks.values_view()[slot].viewers.items_view()[0] != v.id { return }
+    if sy < -4 || sy >= 20 { fail Bad { why: "invalid section height" } }
+    let section = (sy + 4).to_u64()
+    let chunks = w.chunks.values_view_mut()
+    if many {
+        let n = bounded(mut r, 4096)?
+        let entries = Vec.new<u64>()
+        for _ in 0..n { entries.push(bounded(mut r, (37840 << 12) - 1)?) }
+        for e in entries {
+            let i = ((e >> 8) & 15) | (e & 240) | ((e & 15) << 8)
+            change(mut chunks[slot].sections[section], i, (e >> 12).to_u16())
+        }
+        w.many += n
+    } else {
+        let state = bounded(mut r, 37839)?
+        let i = ((p >> 38) & 15) | ((p >> 8) & 240) | ((p & 15) << 8)
+        change(mut chunks[slot].sections[section], i, state.to_u16())
+        w.singles += 1
+    }
+}

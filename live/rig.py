@@ -80,7 +80,7 @@ def started(process, ready, what):
 class Server:
     """An untouched Minecraft server on this machine."""
 
-    def __init__(self, folder, more="", port=None):
+    def __init__(self, folder, more="", port=None, heap="2G"):
         self.folder, self.log = folder, folder / "log.txt"
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -92,7 +92,7 @@ class Server:
         libraries = common.WORK / "server"
         libraries.mkdir(parents=True, exist_ok=True)
         before = len(self.text())
-        self.process = start([common.setting("SINEW_JAVA", "java"), "-Xmx2G", f"-DbundlerRepoDir={libraries}", "-jar", jar, "nogui"], folder, self.log, stdin=subprocess.PIPE)
+        self.process = start([common.setting("SINEW_JAVA", "java"), f"-Xmx{heap}", f"-DbundlerRepoDir={libraries}", "-jar", jar, "nogui"], folder, self.log, stdin=subprocess.PIPE)
         started(self.process, lambda: "Done (" in self.text()[before:], "the start of the server")
         if self.process.poll() is not None:
             raise Broken("the server ended while it started, see " + str(self.log))

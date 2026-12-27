@@ -40,7 +40,7 @@ def public_names():
 
 def compiler():
     """Everything that needs the compiler, in one go because the machine may be busy."""
-    own = sorted({"sinew", "cookbook", "live", "bench", *packages()})
+    own = sorted({"sinew", "cookbook", "live", "bench", "swarm", *packages()})
     tested = sorted({path.parent.name for path in ROOT.glob("*/*tests.blood")})
     good = True
     for words in (["check", *own], ["lint", *own], ["test", *tested, "--timeout", "240"]):
