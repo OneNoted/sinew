@@ -170,6 +170,7 @@ priv struct Client {
     last: u64
     lot: Option<u64> = .None
     job: Job = Job {}
+    saved: u64 = 0
     since: u64 = 0
     retries: u64 = 0
     reviving: bool = false
@@ -209,6 +210,7 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
         let working = !c.bot.finished
         if c.bot.finished && !o.crew && !o.wait && c.bot.out.data.is_empty() { fail Bad { why: "script ended" } }
         if c.bot.finished { empty(mut c.bot.out, 13)? } else { tick(mut c.bot, now, walk, w, mut c.brain, o, mut stats.time, if o.crew { c.job } else { o.job })? }
+        if o.crew { remember(mut w.ways, mut c, now) }
         let sent = std.sys.Clock.now()
         flush(fd, mut c.bot.out, mut stats)?
         if stats.start != 0 && (!c.bot.active || working && c.bot.hand.start != 0) {
@@ -321,6 +323,7 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
                     close_fd(move socket)
                     if clients[i].bot.finished && clients[i].brain.standing().doing == "done" { completed += 1 }
                     if o.crew {
+                        let _ = world.ways.feet.remove(i)
                         crew.gone += 1
                         release_lot(mut crew, mut clients[i], reason)
                         clients[i].last = now
@@ -347,6 +350,10 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
             next = std.num.min(next, clients[i].bot.due)
         }
         if clients.len() == o.count && alive == 0 && (!o.crew || !clients.any({ c => c.retries < 3 })) { break }
+        if o.crew && now >= crew.next {
+            world.ways.cuts.retain { cut => cut.until > now }
+            world.ways.last = crew.divided && !crew.lots.any({ l => available(l, o.count) })
+        }
         if o.crew && stats.start != 0 && dispatch(mut crew, mut clients, world, o, now)? { break }
         if stats.start == 0 && clients.len() == o.count && alive == loaded {
             stats.start = std.sys.Clock.now()

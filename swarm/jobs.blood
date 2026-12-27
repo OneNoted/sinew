@@ -95,6 +95,10 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
     }
     let after = std.sys.Clock.now()
     let c = input.with_mutex { keys => std.mem.replace(mut keys, Controls {}) }
+    if hit is .Some(h) && pressed(c.keys | c.clicks, marrow.ACTION_ATTACK) && reserved(w.ways, h.at, b.view.id) {
+        c.keys &= ~(1u32 << marrow.ACTION_ATTACK)
+        c.clicks &= ~(1u32 << marrow.ACTION_ATTACK)
+    }
     interact(mut b, w.facts, c, hit)?
     movement(mut b, c, brain)?
     if !c.report.is_empty() { b.report = c.report.clone() }

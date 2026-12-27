@@ -6,6 +6,7 @@ priv enum Phase { Login, Configure, Play, Closed }
 priv struct Bot {
     name: str
     active: bool = false
+    cut: Option<sinew.Pos> = .None
     respawn: bool = false
     finished: bool = false
     report: str = ""

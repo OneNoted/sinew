@@ -69,12 +69,13 @@ priv fn tool(b: Bot, f: Facts, slot: u32, state: u32) -> (u32, f32) {
     (flags, if h < 0.0 { 0.0 } else if h == 0.0 { 1.0 } else { rate / h / (if harvest { 30.0 } else { 100.0 }) })
 }
 
-priv fn nearby(scene: Scene, a: marrow.Vec3d, b: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 {
+priv fn nearby(ways: Ways, id: u64, scene: Scene, a: marrow.Vec3d, b: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 {
     let n: u64 = 0
     for i in 0..scene.entities.len() {
         if n == out.len() { break }
         let e = scene.entities.values_view()[i].info
         if e.bb_min.x > b.x || e.bb_min.y > b.y || e.bb_min.z > b.z || e.bb_max.x < a.x || e.bb_max.y < a.y || e.bb_max.z < a.z { continue }
+        if e.type_hash == prim.id_hash_full("minecraft:item") && neighbour(ways, id, e.pos) { continue }
         out[n] = ai.EntityId { bits: scene.entities.keys_view()[i] }
         n += 1
     }
@@ -90,6 +91,7 @@ priv fn may_place(m: Menu, dst: u64, src: u64) -> bool {
 }
 
 layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>): sinew.Wire needs { std.sys.Clock, std.sys.Stdio } {
+    fn reserved(p: sinew.Pos) -> bool { reserved(w.ways, p, b.view.id) }
     fn action_click(action: u32) { c.with_mutex { a => a.clicks |= 1u32 << action } }
     fn action_set_held(action: u32, held: bool) {
         c.with_mutex { a => if held { a.keys |= 1u32 << action } else { a.keys &= ~(1u32 << action) } }
@@ -138,7 +140,7 @@ layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>
         let e = b.scene.entities.get_view(entity.bits) ?? return marrow.stack_handle_empty()
         if hand == 0 { e.main } else { e.off }
     }
-    fn entity_query_box(dim: i32, min_p: marrow.Vec3d, max_p: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 { nearby(b.scene, min_p, max_p, mut out) }
+    fn entity_query_box(dim: i32, min_p: marrow.Vec3d, max_p: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 { nearby(w.ways, b.view.id, b.scene, min_p, max_p, mut out) }
     fn entity_uuid(entity: ai.EntityId) -> Option<(u64, u64)> {
         let e = b.scene.entities.get_view(entity.bits) ?? return .None
         .Some(e.uuid)

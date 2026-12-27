@@ -58,6 +58,7 @@ priv fn around_cut(mut bot: Bot, p: Pos, tree: bool) -> Option<str> needs { Body
 }
 
 priv fn unsafe_cut(mut bot: Bot, p: Pos, name: str) -> Option<str> needs { Body } {
+    if Body.reserved(p) { return .Some("a player needs this block") }
     if !rock(name) && !planted(name) || is_mine(bot, p) { return .Some("$name is not natural ground") }
     if bot.kit.ground.shapes.of(state_at(bot, p)).water > 0.0 { return .Some("water in $name") }
     let here = stands(bot)
@@ -71,6 +72,7 @@ priv fn unsafe_cut(mut bot: Bot, p: Pos, name: str) -> Option<str> needs { Body 
 
 priv fn Bore.cost(mut b: Bore, g: Ground, c: Pos) -> f64 needs { Body } {
     if g.room(c) is .Open { return 0.0 }
+    if Body.reserved(c) { return -1.0 }
     if b.opened.get_cloned(c) is .Some(t) { return t }
     let .Some(s) = g.state(c) else { return -1.0 }
     let name = short(state_name(s))

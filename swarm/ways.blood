@@ -1,0 +1,66 @@
+namespace swarm
+
+priv struct Cut { at: sinew.Pos, owner: u64, until: u64 }
+
+priv struct Ways {
+    floors: Set<sinew.Pos> = Set.new()
+    feet: Map<u64, sinew.Pos> = Map.new()
+    cuts: Vec<Cut> = []
+    last: bool = false
+}
+
+priv fn reserved(ways: Ways, p: sinew.Pos, id: u64) -> bool {
+    if ways.floors.contains(p) { return true }
+    for i in 0..ways.feet.len() {
+        if ways.feet.keys_view()[i] == id { continue }
+        let q = ways.feet.values_view()[i]
+        let x = std.i32.abs(q.x - p.x)
+        let z = std.i32.abs(q.z - p.z)
+        if x <= 1 && z <= 1 && p.y >= q.y - 1 { return true }
+    }
+    false
+}
+
+priv fn neighbour(ways: Ways, id: u64, pos: marrow.Vec3d) -> bool {
+    if ways.last { return false }
+    let nearest = 3.0f64
+    let other = false
+    for cut in ways.cuts {
+        let p = cut.at.middle()
+        let x = p.x - pos.x
+        let z = p.z - pos.z
+        let y = p.y - pos.y
+        if y < -1.0 || y > 16.0 { continue }
+        let score = x*x + z*z + 0.02*y*y
+        if score <= nearest { nearest = score; other = id != cut.owner && ways.feet.contains(cut.owner) }
+    }
+    other
+}
+
+priv fn remember(mut ways: Ways, mut c: Client, now: u64) {
+    let i = c.bot.view.id
+    if !eligible(c) { let _ = ways.feet.remove(i); return }
+    ways.feet.insert(i, location(c.bot))
+    let trail = c.brain.tunnel_floors()
+    for k in c.saved..trail.len() { let _ = ways.floors.insert(trail[k]) }
+    c.saved = trail.len()
+    if c.bot.cut is .Some(p) {
+        ways.cuts.push(Cut { at: p, owner: i, until: now + 8000000000 })
+        c.bot.cut = .None
+    }
+}
+
+test "a claimed floor survives the worker and nearby heads are protected" {
+    let p = sinew.at(2, 30, -1)
+    let w = Ways {}
+    let _ = w.floors.insert(p.down())
+    w.feet.insert(0, p)
+    assert reserved(w, p.down(), 0)
+    assert reserved(w, p.up(10), 1)
+    assert reserved(w, p.plus(1, 0, 0), 1)
+    assert !reserved(w, p.plus(1, 0, 0), 0)
+    w.cuts.push(Cut { at: p, owner: 0, until: 10 })
+    assert neighbour(w, 1, p.middle()) && !neighbour(w, 0, p.middle())
+    let _ = w.feet.remove(0)
+    assert !neighbour(w, 1, p.middle()) && reserved(w, p.down(), 1)
+}

@@ -96,11 +96,12 @@ priv fn dig(mut b: Bot, f: Facts, hit: Option<Hit>, attack: bool) fails { Bad } 
     if b.hand.dig.is_none() {
         action(mut b, 0, hit)?
         b.hand.progress = 0.0
-        if rate < 1.0 { b.hand.dig = hit }
+        if rate < 1.0 { b.hand.dig = hit } else { b.cut = .Some(h.at) }
     } else {
         b.hand.progress += rate
         if b.hand.progress >= 1.0 {
             action(mut b, 3, hit)?
+            b.cut = .Some(h.at)
             b.hand.dig = .None
         }
     }

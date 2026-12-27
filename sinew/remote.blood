@@ -1,6 +1,7 @@
 namespace sinew
 
 pub service Wire {
+    fn reserved(p: Pos) -> bool
     fn action_click(action: u32)
     fn action_set_held(action: u32, held: bool)
     fn block_boxes(first_box: u32, mut out: [f32]) -> u32
@@ -50,6 +51,7 @@ pub service Wire {
 }
 
 pub layer Body.Remote: Body needs { Wire } {
+    fn reserved(p: Pos) -> bool { Wire.reserved(p) }
     fn action_click(action: u32) { Wire.action_click(action) }
     fn action_raw_down(action: u32) -> bool { false }
     fn action_set_held(action: u32, held: bool) { Wire.action_set_held(action, held) }
@@ -124,5 +126,7 @@ pub fn Bot.predicted(bot: Bot, mut v: marrow.PlayerVitals) -> Option<(marrow.Vec
     if bot.kit.ground.pool(b).wet { v.flags |= marrow.PLAYER_FLAG_IN_WATER }
     .Some((b.pos, b.eye() - b.pos.y))
 }
+
+pub fn Bot.tunnel_floors(bot: Bot) -> [Pos] from { bot } { bot.kit.trail.view_of() }
 
 pub fn Bot.new() -> Bot { Bot {} }
