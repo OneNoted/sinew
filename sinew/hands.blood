@@ -367,7 +367,7 @@ priv fn dig(mut bot: Bot, to: Pos, mining: bool = false) -> Step<bool> needs { B
     if is_empty(mut bot, state) {
         bot.kit.hands.gone += 1
         if comes_down(mut bot, to) { bot.kit.hands.slides = true; return .More { why: "waiting for what falls from above" } }
-        return if bot.kit.hands.gone >= SURE { .Done { value: true } } else { .More { why: "making sure it is gone" } }
+        return if bot.kit.hands.gone >= bot.kit.sure { .Done { value: true } } else { .More { why: "making sure it is gone" } }
     }
     let name = short(state_name(state))
     if std.mem.replace(mut bot.kit.hands.slides, false) && bot.kit.ground.shapes.of(state).falls { bot.kit.hands.gone = 0; bot.kit.hands.work = .None }

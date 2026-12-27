@@ -326,7 +326,7 @@ priv fn assemble(mut bot: Bot, job: Batch, table: Option<Pos>, goal: u32) -> Ste
     let have = bag_count(job.result)
     if have >= goal {
         bot.kit.hands.gone += 1
-        if bot.kit.hands.gone >= SURE { return .Done { value: true } }
+        if bot.kit.hands.gone >= bot.kit.sure { return .Done { value: true } }
         return .More { why: "waiting for the server" }
     }
     bot.kit.hands.gone = 0

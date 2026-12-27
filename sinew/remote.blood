@@ -129,7 +129,11 @@ pub fn Bot.predicted(bot: Bot, mut v: marrow.PlayerVitals) -> Option<(marrow.Vec
 
 pub fn Bot.tunnel_floors(bot: Bot) -> [Pos] from { bot } { bot.kit.trail.view_of() }
 
-pub fn Bot.new() -> Bot { Bot {} }
+pub fn Bot.new() -> Bot {
+    let bot = Bot {}
+    bot.kit.sure = 1
+    move bot
+}
 
 pub fn Bot.renew(mut bot: Bot, cx: i32, cz: i32) { bot.kit.ground.renew(cx, cz) }
 

@@ -144,7 +144,7 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
     let name = short(state_name(state))
     if becomes(item, name) {
         bot.kit.hands.gone += 1
-        if bot.kit.hands.gone < SURE { return .More { why: "making sure it stays" } }
+        if bot.kit.hands.gone < bot.kit.sure { return .More { why: "making sure it stays" } }
         return .Done { value: true }
     }
     if bot.kit.hands.gone > 0 { forget_at(mut bot, to); return .Failed { kind: .Refused, why: "the server took $item at ${to.text()} away again" } }
