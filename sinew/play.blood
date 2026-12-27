@@ -511,7 +511,7 @@ priv fn typing() -> bool needs { Body } { Body.gui_screen_open() && Body.menu_in
 priv fn here_of(bot: Bot) -> Pos { pos_of(bot.tick.now.feet) }
 
 /// True when it is safe to change plans: on the ground or in water, not in the middle of a jump.
-priv fn settled(bot: Bot) -> bool { bot.tick.now.on_ground || bot.tick.now.in_water }
+priv fn settled(bot: Bot) -> bool { bot.tick.now.on_ground || bot.tick.now.in_water || bot.kit.ground.atlas.holds(here_of(bot)) && std.f64.abs(bot.tick.now.vel.y) < 0.1 }
 
 priv fn turn_to(bot: Bot, to: marrow.Vec3d) -> (f32, f32) {
     let feet = bot.tick.now.feet

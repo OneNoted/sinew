@@ -155,3 +155,14 @@ test "he does not turn back to a ladder that he has behind him" {
     assert back.said == "test: done"
     assert back.turned < 360.0
 }
+
+test "he can start a new walk while hanging on a vine above a drop" {
+    let stage = Stage.flat()
+    defer stage.close()
+    tower(mut stage, 6, "vine[south=true]")
+    stage.build("air", at(0, 64, 9), at(0, 68, 9))
+    stage.body.pos = marrow.Vec3d { x: 0.5, y: 69.8, z: 9.7 }
+    stage.body.grounded = false
+    let trip = travel(mut stage, at(0, 70, 13).goal())
+    assert trip.said == "test: done" && trip.ticks < 160
+}
