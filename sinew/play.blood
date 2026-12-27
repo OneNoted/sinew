@@ -83,6 +83,9 @@ struct Kit {
     book: Book = Book {}
     combat: Combat = Combat {}
     scan: Scan = Scan {}
+    survey: Survey = Survey {}
+    bore: Bore = Bore {}
+    dark_steps: u32 = 0
     grudges: Vec<Grudge> = []
     shunned: Vec<Pos> = []
     body: Moving = Moving {}

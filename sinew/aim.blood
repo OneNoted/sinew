@@ -27,7 +27,7 @@ fn Ground.eye(g: Ground, c: Pos) -> marrow.Vec3d {
 
 /// Follows a line from the eye to a point of `to`. Answers the soft blocks in front of it, or nothing when something hard is there.
 /// With `wood` logs count as free, because whoever cuts a tree takes them on the way.
-fn line(mut bot: Bot, eye: marrow.Vec3d, end: marrow.Vec3d, to: Pos, wood: bool) -> Option<(u32, Pos)> needs { Body } {
+fn line(mut bot: Bot, eye: marrow.Vec3d, end: marrow.Vec3d, to: Pos, wood: bool, replace: Option<Pos> = .None) -> Option<(u32, Pos)> needs { Body } {
     let from = [eye.x, eye.y, eye.z]
     let way = [end.x - eye.x, end.y - eye.y, end.z - eye.z]
     let (c, step): ([i32; 3], [i32; 3]) = ([0; 3], [0; 3])
@@ -48,6 +48,7 @@ fn line(mut bot: Bot, eye: marrow.Vec3d, end: marrow.Vec3d, to: Pos, wood: bool)
         next[k] += gap[k]
         let cell = at(c[0], c[1], c[2])
         if cell == to { return .Some((soft, first)) }
+        if replace == .Some(cell) && block_name(bot, cell) == "lava" { continue }
         match stuff_at(mut bot, cell) {
             .Free => {},
             .Plant | .Leaves => { if soft == 0 { first = cell }; soft += 1 },

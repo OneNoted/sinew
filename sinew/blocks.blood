@@ -134,16 +134,21 @@ priv fn break_ticks(slot: u32, state: u32) -> i32 needs { Body } {
 
 /// The tool for a block and the ticks it needs. A tool in the bag has to save more time than it takes to get it.
 /// Answers nothing when the block would give nothing without a tool that is not there.
-priv fn best_tool(state: u32, name: str) -> Option<(u32, i32)> needs { Body } {
+priv fn best_tool(state: u32, name: str, mining: bool = false) -> Option<(u32, i32)> needs { Body } {
     let strict = facts_of(state).flags & marrow.BLOCK_NEEDS_TOOL != 0
     let held = Body.player_selected_slot(0)
     let best: Option<(u32, i32)> = .None
     let least: i32 = std.i32.MAX
     for i in 0..37u32 {
         let slot = if i == 0 { held } else { i - 1 }
+        if i > 0 && slot == held { continue }
         if i > 0 && Body.player_slot_get(ME, slot.to_u16()).amount == 0 { continue }
         let ticks = break_ticks(slot, state)
-        if ticks < 0 || (strict && !harvests(slot, name)) { continue }
+        if ticks < 0 { continue }
+        if mining && strict {
+            if Body.player_slot_get(ME, slot.to_u16()).amount == 0 { continue }
+            if Body.block_tool_check(ME, slot, state) & marrow.TOOL_CHECK_CAN_HARVEST == 0 { continue }
+        } else if strict && !harvests(slot, name) { continue }
         let cost = ticks + (if slot == held { 0 } else if slot < 9 { 1 } else { 16 }) + (if worn(slot) { 200 } else { 0 })
         if cost < least { least = cost; best = .Some((slot, ticks)) }
     }

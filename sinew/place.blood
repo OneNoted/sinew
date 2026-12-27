@@ -219,7 +219,7 @@ priv fn face_for(mut bot: Bot, eye: marrow.Vec3d, to: Pos) -> Option<Face> needs
             let cost = std.f32.abs(turn) + std.f32.abs(tilt) + (if sneak { 200.0f32 } else { 0.0 })
             if cost >= least { continue }
             let inside = marrow.Vec3d { x: point.x - d.x.to_f64() * 0.01, y: point.y - d.y.to_f64() * 0.01, z: point.z - d.z.to_f64() * 0.01 }
-            let free = line(mut bot, eye, inside, on, false) is .Some(way) && (way.0 == 0 || way.0 == 1 && way.1 == to)
+            let free = line(mut bot, eye, inside, on, false, .Some(to)) is .Some(way) && (way.0 == 0 || way.0 == 1 && way.1 == to)
             if free { least = cost; best = .Some(Face { on, side: faces[i], point, sneak }) }
         }
     }

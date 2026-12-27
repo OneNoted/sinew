@@ -164,6 +164,23 @@ WantedBy=default.target
 
 He runs and jumps like somebody who does parkour, and mostly takes off again in the tick in which he lands. He climbs one block, drops up to three, and leaps over gaps of three blocks, or of four when he lands lower. He opens doors and fence gates on his way, and climbs ladders and vines. He swims through lakes with a level view and comes up for air. He dives through an opening under water and swims through a flooded tunnel, but only as far as one breath lasts. With a water bucket in the bag he jumps off a cliff, pours the water out just before he lands and takes it along again. When somebody pushes him off a tower he does the same, as long as the bucket is in the hotbar. When only leaves are in his way he cuts through them. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature. Logs that touch something built, stand on rock or have rock beside them and no leaves around belong to a house and stay where they are. A tree he started is finished, so hardly anything hangs in the air. For a tall one he goes up on his own blocks and takes them back. He crafts with what the book of the player offers: `bot.craft("wooden_pickaxe")` with nothing but logs in the bag makes planks, sticks and a table first and takes the table back at the end. When something is missing he says what and how many. When a monster comes for him he takes the best weapon, holds a shield up between the hits, steps back from creepers, and then goes on where he was. He leaves endermen and other peaceful ones alone until they hurt him. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
 
+## A whole forest or vein
+
+Both corners count. `fell` looks for the foot of a tree inside the box. Its branches can reach outside. `mine` takes an ore name or a pattern such as `*diamond_ore`. If no walk leads to it he can cut a tunnel through natural ground. The tunnel can start outside the box.
+
+```blood
+let home = bot.here()?
+let wood = bot.fell(sinew.area(home.plus(-20, -4, -20), home.plus(20, 6, 20)))?
+bot.log("cut ${wood.done} trees, left ${wood.left}")?
+let ground = sinew.area(home.down(32), home.plus(24, 0, 24))
+let ore = bot.mine("*diamond_ore", ground, store: .Some(home.plus(-2, 0, 0)))?
+bot.log("dug ${ore.done} blocks, left ${ore.left}")?
+for why in ore.why { bot.log(why)? }
+bot.goto(home)?
+```
+
+The report counts trees or ore blocks. `unseen` counts parts of chunks he could not read. `why` lists up to twelve reasons with places. Without a chest a full bag ends the job and `stopped` tells where he stood. Both verbs take the same optional `store` address.
+
 ## How he finds his way
 
 He moves with the same arithmetic as the game. So he can play a run-up, a leap or a fall through before he does it, about six million game ticks in a second. From where he stands he grows a tree of what could come next and takes the first move of the fastest branch. While he is in the air, the tree grows on from where he will land.

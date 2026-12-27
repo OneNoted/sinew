@@ -1,3 +1,17 @@
+areas:
+pub struct Area { pub low: Pos, pub high: Pos }
+pub fn area(a: Pos, b: Pos) -> Area
+pub struct Mine { pub store: Option<Pos> = .None }
+pub struct Report {
+    pub done: u32 = 0
+    pub left: u32 = 0
+    pub why: Vec<str> = []
+    pub unseen: u32 = 0
+    pub stopped: Option<Pos> = .None
+}
+pub fn Bot.fell(mut bot: Bot, where: Area, o: Mine = Mine {}) -> Report needs { Body } fails { Stop }
+pub fn Bot.mine(mut bot: Bot, ore: str, where: Area, o: Mine = Mine {}) -> Report needs { Body } fails { Stop }
+
 bag:
 pub struct Stack { pub slot: u32, pub item: u64, pub count: u32 }
 pub struct Store {
