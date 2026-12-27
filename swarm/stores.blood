@@ -88,6 +88,7 @@ priv fn supplies(box: Chest, bag: Bag, j: Job) -> Vec<str> {
 }
 
 priv fn release_visit(mut crew: Crew, mut c: Client, reason: str) {
+    if c.job.name == "approach" { c.approached = true }
     if c.visit is .Some(i) {
         crew.boxes[i].busy = false
         if reason != "done" {
@@ -142,6 +143,14 @@ priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now:
         let bag = stock(c.bot.menu, f, j)
         let deliver = !crew.boxes.is_empty() && !bag.deliver.is_empty() && (closing || bag.slots >= 31 || bag.wood >= 256)
         if !deliver && (closing || bag.tool && bag.food) { continue }
+        if deliver && !c.approached {
+            let p = crew.boxes[c.bot.view.id % crew.boxes.len()].at
+            if location(c.bot).distance(p) > 10.0 {
+                c.job = Job { name: "approach", to: .Some(p) }
+                c.since = now
+                return true
+            }
+        }
         if send_to_store(mut crew, mut c, bag, j, deliver, now) { return true }
     }
     false

@@ -50,3 +50,26 @@ priv fn remember(mut ways: Ways, mut c: Client, now: u64) {
     }
 }
 
+priv fn solid(w: World, p: sinew.Pos) -> bool {
+    let state = block(w, p.x, p.y, p.z) ?? return false
+    let name = w.facts.states[state.to_u64()].name
+    name == "minecraft:stone" || name == "minecraft:dirt" || name.starts_with("minecraft:grass_block") || name == "minecraft:granite" || name == "minecraft:andesite"
+}
+
+priv fn entrance(w: World, b: Bot, target: sinew.Pos) -> Option<sinew.Pos> {
+    let from = location(b)
+    if from.y < 60 || from.y <= target.y + 3 { return .None }
+    let choice: Option<sinew.Pos> = .None
+    let price = 1.0e20f64
+    for z in -5i32..=5 { for x in -5i32..=5 {
+        for h in -10i32..=4 {
+            let p = target.plus(x, from.y - target.y + h, z)
+            if !solid(w, p.down()) || !solid(w, p.down(2)) { continue }
+            if read_block(w, p.x, p.y, p.z) != 0 || read_block(w, p.x, p.y + 1, p.z) != 0 { continue }
+            if reserved(w.ways, p.down(), b.view.id) { continue }
+            let cost = p.distance(from) + 2.0 * p.distance(target)
+            if cost < price { choice = .Some(p); price = cost }
+        }
+    } }
+    choice
+}

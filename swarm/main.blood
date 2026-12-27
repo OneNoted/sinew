@@ -172,6 +172,7 @@ priv struct Client {
     visit: Option<u64> = .None
     waiting: bool = false
     crafted: bool = false
+    approached: bool = false
     lot: Option<u64> = .None
     job: Job = Job {}
     saved: u64 = 0
@@ -193,7 +194,7 @@ priv fn eof(rx: std.bytes.Bytes) -> Bad {
     Bad { why: if rx.is_empty() { "connection closed" } else { "cut frame" } }
 }
 
-priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: World, mut stats: Stats, walk: bool, o: Options) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { Bad } {
+priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: World, mut stats: Stats, walk: bool, o: Options, mut boxes: Vec<Chest>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { Bad } {
     let now = std.sys.Clock.now()
     if c.ready {
         c.ready = false
@@ -204,6 +205,7 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
         c.last = now
         stats.bytes += n
         receive(mut d, mut w, mut c.bot, mut c.rx, now)?
+        if c.visit is .Some(k) { observe(mut boxes[k], c.bot.menu, w.facts) }
         if stats.start != 0 && c.bot.hand.start != 0 && !c.bot.finished { stats.time.wire += std.sys.Clock.now() - now }
     }
     if now - c.last > 45000000000 { fail Bad { why: "server timed out" } }
@@ -335,7 +337,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
             if clients[i].ready || clients[i].bot.due <= now || !clients[i].bot.out.data.is_empty() {
                 let reason = ""
                 if sockets.view_linear()[i] is .Some(fd) {
-                    service_client(fd, mut clients[i], mut d, mut world, mut stats, o.walk && stats.start > 0, o) catch {
+                    service_client(fd, mut clients[i], mut d, mut world, mut stats, o.walk && stats.start > 0, o, mut crew.boxes) catch {
                         Bad { why } => { reason = if why.is_empty() { "disconnected" } else { why.clone() } }
                     }
                     if !reason.is_empty() {
@@ -371,7 +373,6 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
                 release_visit(mut crew, mut clients[i], "died")
                 clients[i].brain = sinew.Bot.new()
             }
-            if clients[i].visit is .Some(k) { observe(mut crew.boxes[k], clients[i].bot.menu, world.facts) }
             if clients[i].bot.loaded {
                 loaded += 1
                 if clients[i].bot.v.flags & marrow.PLAYER_FLAG_DEAD == 0 { clients[i].reviving = false }

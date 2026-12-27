@@ -133,14 +133,14 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
     if now < crew.next { return false }
     crew.next = now + 5000000
     if crew.started == 0 {
-        if o.wait && !started(clients[0].bot.scene) { return false }
+        if o.wait && !clients.any({ c => started(c.bot.scene) }) { return false }
         crew.started = now
     }
     if !crew.divided && survey(mut crew, w, clients[0].bot, o.job.item) { return false }
     let pending = false
     for c in mut clients {
         if c.bot.phase is .Closed && c.retries < 3 { pending = true }
-        if c.bot.phase is .Login | .Configure || c.reviving { pending = true }
+        if !(c.bot.phase is .Closed) && !eligible(c) { pending = true }
         let .Some(k) = c.lot else {
             if c.job.name.is_empty() { continue }
             if c.bot.finished {
@@ -174,6 +174,10 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         let (i, k) = pair
         clients[i].lot = .Some(k)
         assign(mut crew.lots[k], mut clients[i], now)
+        if clients[i].job.mining {
+            let start = entrance(w, clients[i].bot, crew.lots[k].at)
+            clients[i].job.to = start
+        }
         crew.dispatch = now + 25000000
         return false
     }
