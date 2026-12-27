@@ -1,0 +1,59 @@
+namespace stand_in
+
+pub fn script(mut bot: sinew.Bot, desk: Desk) needs { marrow.Files, sinew.Body } fails { sinew.Stop } {
+    bot.forever { bot =>
+        let order = bot.step<Order>("next order", std.u32.MAX) { _ =>
+            match desk.next() { .Some(o) => .Done { value: o }, .None => .More { why: "waiting for an order" } }
+        }?
+        let answer = bot.part<Answer>("order ${order.id}") { bot =>
+            if desk.orders.stop >= order.id { fail sinew.trouble("called back") }
+            Answer { id: order.id, ok: true, value: obey(mut bot, order)? }
+        } catch {
+            sinew.Stop.Trouble { kind, why } => Answer { id: order.id, ok: false, kind: "$kind", why },
+            _ => ?,
+        }
+        let _ = bot.step<bool>("answer ${order.id}", 200) { _ => if file(answer) { .Done { value: true } } else { .More { why: "writing the answer" } } }?
+    }?
+}
+
+priv fn Order.place(o: Order) -> sinew.Pos fails { sinew.Stop } {
+    if o.at.len() != 3 { fail sinew.trouble("${o.verb} needs a place") }
+    sinew.at(o.at[0], o.at[1], o.at[2])
+}
+
+priv fn Order.chest(o: Order) -> Option<sinew.Pos> { if o.at.len() == 3 { .Some(sinew.at(o.at[0], o.at[1], o.at[2])) } else { .None } }
+
+priv fn list<T: std.Json>(all: Vec<T>) -> str { std.json.encode(all) }
+
+@derive(std.Json)
+priv struct Found { name: str, x: i32, y: i32, z: i32 }
+
+priv fn obey(mut bot: sinew.Bot, o: Order) -> str needs { sinew.Body } fails { sinew.Stop } {
+    match o.verb {
+        "goto" => if o.at.len() == 2 { bot.goto(sinew.Goal.Column { x: o.at[0], z: o.at[1] })? } else { bot.goto(sinew.near(o.place()?, o.within))? },
+        "follow" => bot.follow(bot.player(o.who)?, o.ticks)?,
+        "collect" => bot.collect(o.item, o.count, from: o.from.clone(), radius: o.radius)?,
+        "dig" => bot.dig(o.place()?)?,
+        "place" => bot.place(o.item, o.place()?)?,
+        "clean_up" => bot.clean_up()?,
+        "use" => bot.use_on(o.place()?)?,
+        "pick_up" => bot.pick_up(o.place()?)?,
+        "store" => bot.store(o.item, at: o.chest())?,
+        "take" => bot.take(o.item, o.count, at: o.chest())?,
+        "craft" => bot.craft(o.item, o.count)?,
+        "smelt" => bot.smelt(o.item, o.count)?,
+        "equip" => bot.equip(o.item)?,
+        "eat" => bot.eat()?,
+        "fight" => bot.fight(bot.nearest(o.who, radius: o.radius)?)?,
+        "say" => bot.say(o.text)?,
+        "wait" => bot.wait(o.ticks)?,
+        "block" => return bot.block(o.place()?)?,
+        "find" => {
+            let out: Vec<Found> = []
+            for b in bot.find_all(o.item, radius: o.radius, count: o.count)? { out.push(Found { name: b.name.clone(), x: b.at.x, y: b.at.y, z: b.at.z }) }
+            return list(out)
+        },
+        _ => fail sinew.trouble("I do not know the order ${o.verb}"),
+    }
+    ""
+}

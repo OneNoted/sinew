@@ -1,0 +1,41 @@
+namespace stand_in
+
+priv fn desk_of(text: str) -> Desk {
+    Desk { orders: read_orders(std.bytes.of_str(text)) ?? Orders {} }
+}
+
+test "orders are read with what they leave out" {
+    let .Some(o) = read_orders(std.bytes.of_str("{\"stop\":3,\"list\":[{\"id\":4,\"verb\":\"collect\",\"item\":\"oak_log\",\"count\":16},{\"id\":5,\"verb\":\"goto\",\"at\":[1,64,-3]}]}")) else { fail std.NotFound {} }
+    assert o.stop == 3 && o.list.len() == 2
+    assert o.list[0].item == "oak_log" && o.list[0].count == 16 && o.list[0].radius == 32
+    assert o.list[1].at == [1, 64, -3]
+    assert read_orders(std.bytes.of_str("{\"stop\":")) is .None
+}
+
+test "orders are done in turn, each one once, and each one is answered" {
+    let stage = sinew.Stage.flat()
+    defer stage.close()
+    let desk = desk_of("{\"list\":[{\"id\":1,\"verb\":\"say\",\"text\":\"one\"},{\"id\":2,\"verb\":\"fly\"},{\"id\":3,\"verb\":\"say\",\"text\":\"three\"}]}")
+    provide { marrow.SimHost(stage.sim), sinew.Body.Live } {
+        stage.tap('K')
+        stage.run(300) { => sinew.play("Stand in", key: 'K') { bot => try script(mut bot, desk) } }
+        assert answered(1) && answered(2) && answered(3) && !answered(4)
+    }
+    assert stage.said == ["one", "three"]
+}
+
+test "he can be called back in the middle of an order" {
+    let stage = sinew.Stage.flat()
+    defer stage.close()
+    let long = desk_of("{\"list\":[{\"id\":1,\"verb\":\"goto\",\"at\":[20,0]}]}")
+    let back = desk_of("{\"stop\":1,\"list\":[{\"id\":2,\"verb\":\"say\",\"text\":\"here\"}]}")
+    provide { marrow.SimHost(stage.sim), sinew.Body.Live } {
+        stage.tap('K')
+        stage.run(40) { => sinew.play("Stand in", key: 'K') { bot => try script(mut bot, long) } }
+        assert !answered(1) && !stage.hands_off()
+        stage.run(60) { => sinew.play("Stand in", key: 'K') { bot => try script(mut bot, back) } }
+        assert answered(1) && answered(2)
+    }
+    assert stage.said == ["here"]
+    assert stage.hands_off()
+}

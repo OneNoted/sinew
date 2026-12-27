@@ -171,6 +171,20 @@ priv fn Cost.text(c: Cost) -> str {
     "${half * 50 + 25} us in the middle, ${c.slowest / 1000} us at most (${c.during}), $slow of $all above 2 ms"
 }
 
+pub struct Report {
+    pub name: str = ""
+    pub mode: str = "off"
+    pub doing: str = ""
+}
+
+pub fn report() -> Report needs { marrow.Core } {
+    let .Some(lease) = marrow.state_claim<Bot>({ => Bot {} }) else { return Report {} }
+    defer marrow.state_release(move lease)
+    let run = lease.value.run
+    let mode: str = match run.mode { .Off => "off", .Asking => "asks", .Running => "works", .Paused => "paused" }
+    Report { name: run.name.clone(), mode, doing: if run.mode == .Running { lease.value.status.clone() } else { run.note.clone() } }
+}
+
 priv fn Bot.speak(mut bot: Bot) needs { Body } {
     for line in bot.notes { Body.log(.Info, line) }
     bot.notes.clear()

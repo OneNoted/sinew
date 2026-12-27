@@ -2,6 +2,7 @@ Workspace {
     members: [
         "sinew",
         "lumberjack",
+        "stand_in",
         "cookbook",
         "bench",
         "live",

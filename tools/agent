@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import struct
+import sys
+import time
+from pathlib import Path
+
+KEPT = 64
+FRESH = 3
+WHOLE = (1 << 64) - 1
+P1, P2, P3, P4, P5 = 11400714785074694791, 14029467366897019727, 1609587929392839161, 9650029242287828579, 2870177450012600261
+
+VERBS = {
+    "goto": ("Walks to a place. Two numbers are x and z at any height, three are x, y and z.", ["at"], ["within"]),
+    "follow": ("Follows a player for some ticks, 20 are one second. 0 follows until he is called back.", ["who"], ["ticks"]),
+    "collect": ("Finds, digs and picks up until the bag holds this many. `from` names the block when it differs from the item.", ["item"], ["count", "from", "radius"]),
+    "dig": ("Digs one block.", ["at"], []),
+    "place": ("Places a block or a torch from the bag.", ["item", "at"], []),
+    "clean_up": ("Takes back everything he placed.", [], []),
+    "use": ("Uses a door, a lever, a bed and the like.", ["at"], []),
+    "pick_up": ("Picks up what lies around a place.", ["at"], []),
+    "store": ("Puts all of an item into a chest, the nearest one without a place.", ["item"], ["at"]),
+    "take": ("Takes an item out of a chest, the nearest one without a place.", ["item"], ["count", "at"]),
+    "craft": ("Crafts with the recipe book, also what is needed on the way.", ["item"], ["count"]),
+    "smelt": ("Smelts in a furnace until he has this many of the result.", ["item"], ["count"]),
+    "equip": ("Takes an item into the hand.", ["item"], []),
+    "eat": ("Eats until he is full.", [], []),
+    "fight": ("Fights the nearest creature of a kind, such as zombie.", ["who"], ["radius"]),
+    "say": ("Writes a line in chat, or runs a command when it starts with /.", ["text"], []),
+    "wait": ("Waits some ticks, 20 are one second.", ["ticks"], []),
+    "block": ("Answers the name of the block at a place.", ["at"], []),
+    "find": ("Answers the nearest blocks whose name fits, such as *_ore or chest.", ["item"], ["count", "radius"]),
+}
+KINDS = {"item": str, "from": str, "who": str, "text": str, "count": int, "radius": int, "within": int, "ticks": int}
+
+
+class Trouble(Exception):
+    pass
+
+
+def xxh64(raw):
+    def turn(x, r):
+        return (x << r | x >> 64 - r) & WHOLE
+
+    def mix(acc, word):
+        return turn(acc + word * P2 & WHOLE, 31) * P1 & WHOLE
+
+    at, size = 0, len(raw)
+    if size >= 32:
+        lanes = [P1 + P2 & WHOLE, P2, 0, -P1 & WHOLE]
+        while at + 32 <= size:
+            lanes = [mix(lane, word) for lane, word in zip(lanes, struct.unpack_from("<4Q", raw, at))]
+            at += 32
+        out = sum(turn(lane, r) for lane, r in zip(lanes, (1, 7, 12, 18))) & WHOLE
+        for lane in lanes:
+            out = ((out ^ mix(0, lane)) * P1 + P4) & WHOLE
+    else:
+        out = P5
+    out = out + size & WHOLE
+    while at + 8 <= size:
+        out = (turn(out ^ mix(0, struct.unpack_from("<Q", raw, at)[0]), 27) * P1 + P4) & WHOLE
+        at += 8
+    if at + 4 <= size:
+        out = (turn(out ^ struct.unpack_from("<I", raw, at)[0] * P1 & WHOLE, 23) * P2 + P3) & WHOLE
+        at += 4
+    for byte in raw[at:]:
+        out = turn(out ^ byte * P5 & WHOLE, 11) * P1 & WHOLE
+    out = (out ^ out >> 33) * P2 & WHOLE
+    out = (out ^ out >> 29) * P3 & WHOLE
+    return out ^ out >> 32
+
+
+class Desk:
+    def __init__(self, game):
+        self.box, self.out = game / "config/stand_in", game / "exports/stand_in"
+        self.names = {}
+
+    def load(self, path):
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def write(self, stop, orders):
+        self.box.mkdir(parents=True, exist_ok=True)
+        fresh = self.box / f".orders.{os.getpid()}"
+        fresh.write_text(json.dumps({"stop": stop, "list": orders}))
+        fresh.replace(self.box / "orders.json")
+
+    def orders(self):
+        old = self.load(self.box / "orders.json") or {}
+        return old.get("stop", 0), old.get("list", [])
+
+    def answer(self, order):
+        found = self.load(self.out / f"answer-{order % KEPT}.json")
+        if not found or found["id"] != order:
+            return None
+        found = {key: value for key, value in found.items() if value != ""}
+        if found.get("value", "")[:1] in ("[", "{"):
+            found["value"] = json.loads(found["value"])
+        return found
+
+    def give(self, asked):
+        checked = [check(one) for one in asked]
+        stop, old = self.orders()
+        last = max([stop, *(one["id"] for one in old)])
+        fresh = [dict(one, id=last + n) for n, one in enumerate(checked, 1)]
+        self.write(stop, [one for one in old if one["id"] > stop and not self.answer(one["id"])] + fresh)
+        return fresh
+
+    def stop(self):
+        stop, old = self.orders()
+        last = max([stop, *(one["id"] for one in old)])
+        self.write(last, [])
+        return last
+
+    def name(self, number, file):
+        if file not in self.names:
+            try:
+                lines = (self.out / file).read_text().split()
+            except OSError:
+                return str(number)
+            self.names[file] = {xxh64(line.encode()): line.removeprefix("minecraft:") for line in lines}
+        return self.names[file].get(number, str(number))
+
+    def state(self):
+        path = self.out / "state.json"
+        found = self.load(path)
+        if not found or time.time() - path.stat().st_mtime > FRESH:
+            return {"mode": "no game", "help": "The game does not run, or the mod stand_in is not in it."}
+        bag = {}
+        for pile in found.pop("bag"):
+            name = self.name(pile["item"], "items.txt")
+            bag[name] = bag.get(name, 0) + pile["count"]
+        found["bag"] = bag
+        found["around"] = [dict(one, kind=self.name(one["kind"], "creatures.txt")) for one in found["around"]]
+        found["waiting orders"] = sum(1 for one in self.orders()[1] if not self.answer(one["id"]))
+        found.pop("tick")
+        if found["mode"] in ("off", "asks"):
+            found["help"] = "The player presses K to hand over. On somebody else's server they press it twice."
+        if found["mode"] == "paused":
+            found["help"] = "The player has control. K hands over again."
+        return found
+
+    def wait(self, orders, seconds):
+        end = time.monotonic() + seconds
+        while True:
+            found = [self.answer(one["id"]) for one in orders]
+            if all(found) or time.monotonic() >= end:
+                break
+            time.sleep(0.1)
+        return {"answers": [dict({"verb": one["verb"]}, **(got or {"id": one["id"], "ok": None, "why": "still at it"})) for one, got in zip(orders, found)], "state": self.state()}
+
+
+def check(order):
+    verb = order.get("verb")
+    if verb not in VERBS:
+        raise Trouble(f"There is no order {verb!r}. These exist: {', '.join(VERBS)}")
+    _, needs, may = VERBS[verb]
+    extra = set(order) - {"verb", *needs, *may}
+    if extra:
+        raise Trouble(f"{verb} does not take {', '.join(sorted(extra))}")
+    for key in needs:
+        if key not in order:
+            raise Trouble(f"{verb} needs {key}")
+    for key, value in order.items():
+        if key == "at":
+            sizes = (2, 3) if verb == "goto" else (3,)
+            if not isinstance(value, list) or len(value) not in sizes or not all(type(part) is int for part in value):
+                raise Trouble(f"{verb} needs at as {' or '.join(map(str, sizes))} whole numbers")
+        elif key != "verb" and type(value) is not KINDS[key]:
+            raise Trouble(f"{key} has to be {'a whole number' if KINDS[key] is int else 'a text'}")
+        elif KINDS.get(key) is int and not 0 <= value < 1 << 31:
+            raise Trouble(f"{key} is too small or too large")
+    return order
+
+
+def tools():
+    lines = "\n".join(f"- {verb}: {about} Needs {', '.join(needs) or 'nothing'}{'; may have ' + ', '.join(may) if may else ''}." for verb, (about, needs, may) in VERBS.items())
+    order = {
+        "type": "object", "required": ["verb"], "additionalProperties": False,
+        "properties": {"verb": {"enum": list(VERBS)}, "at": {"type": "array", "items": {"type": "integer"}}, **{key: {"type": "integer" if kind is int else "string"} for key, kind in KINDS.items()}},
+    }
+    return [
+        {"name": "status", "description": "Where the player's body is, how it is, what it carries, which creatures are near and what it does right now.", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "do", "description": f"Gives orders. They are done one after the other, by walking and clicking like a player. Waits for the answers, at most `seconds`. A long job goes on afterwards, ask with status or wait. An order that fails says why and the next one starts.\n{lines}", "inputSchema": {"type": "object", "required": ["orders"], "properties": {"orders": {"type": "array", "minItems": 1, "maxItems": 32, "items": order}, "seconds": {"type": "number", "minimum": 0, "maximum": 300}}}},
+        {"name": "wait", "description": "Waits for the answers of orders that were given before, by their id.", "inputSchema": {"type": "object", "required": ["ids"], "properties": {"ids": {"type": "array", "items": {"type": "integer"}}, "seconds": {"type": "number", "minimum": 0, "maximum": 300}}}},
+        {"name": "stop", "description": "Calls the body back. It drops everything it was told to do and stands still.", "inputSchema": {"type": "object", "properties": {}}},
+    ]
+
+
+def call(desk, name, said):
+    if name == "status":
+        return desk.state()
+    if name == "do":
+        return desk.wait(desk.give(said["orders"]), said.get("seconds", 45))
+    if name == "wait":
+        verbs = {one["id"]: one["verb"] for one in desk.orders()[1]}
+        return desk.wait([{"id": one, "verb": verbs.get(one, "")} for one in said["ids"]], said.get("seconds", 45))
+    if name == "stop":
+        desk.stop()
+        return desk.state()
+    raise Trouble(f"There is no tool {name}")
+
+
+def serve(desk):
+    for line in sys.stdin:
+        try:
+            asked = json.loads(line)
+        except ValueError:
+            continue
+        if "id" not in asked:
+            continue
+        answer = {"jsonrpc": "2.0", "id": asked["id"]}
+        method, said = asked.get("method"), asked.get("params") or {}
+        if method == "initialize":
+            answer["result"] = {"protocolVersion": said.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "sinew", "version": "0.0.1"}, "instructions": "You steer a player in a running Minecraft. Call status first. The player can take over at any moment, then the mode is paused: do not argue, wait."}
+        elif method == "ping":
+            answer["result"] = {}
+        elif method == "tools/list":
+            answer["result"] = {"tools": tools()}
+        elif method == "tools/call":
+            try:
+                text, bad = json.dumps(call(desk, said.get("name"), said.get("arguments") or {})), False
+            except (Trouble, KeyError, TypeError) as why:
+                text, bad = f"{why}", True
+            answer["result"] = {"content": [{"type": "text", "text": text}], "isError": bad}
+        else:
+            answer["error"] = {"code": -32601, "message": f"no method {method}"}
+        print(json.dumps(answer), flush=True)
+
+
+def main():
+    ask = argparse.ArgumentParser(description="Lets an agent steer the player while the mod stand_in is in the game.")
+    ask.add_argument("--game-dir", type=Path, required=True, help="the folder of the running game")
+    does = ask.add_subparsers(dest="does", required=True)
+    does.add_parser("mcp", help="speak MCP over standard input and output")
+    does.add_parser("status")
+    does.add_parser("stop")
+    give = does.add_parser("do", help='orders as JSON, such as \'{"verb": "collect", "item": "oak_log", "count": 16}\'')
+    give.add_argument("order", nargs="+")
+    give.add_argument("--seconds", type=float, default=45)
+    said = ask.parse_args()
+    desk = Desk(said.game_dir)
+    if said.does == "mcp":
+        return serve(desk)
+    try:
+        orders = {"orders": [json.loads(one) for one in said.order], "seconds": said.seconds} if said.does == "do" else {}
+        print(json.dumps(call(desk, said.does, orders), indent=1))
+    except (Trouble, ValueError) as why:
+        sys.exit(f"error: {why}")
+
+
+if __name__ == "__main__":
+    main()

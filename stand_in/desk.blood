@@ -1,0 +1,156 @@
+namespace stand_in
+
+pub const KEPT_ANSWERS: u64 = 64
+priv const PAPER: u64 = 65_536
+priv const SEEN_FROM: f64 = 24.0
+priv const MOST_SEEN: u64 = 24
+
+@derive(std.Json)
+pub struct Order {
+    pub id: u64
+    pub verb: str
+    pub item: str = ""
+    pub from: str = ""
+    pub who: str = ""
+    pub text: str = ""
+    pub count: u32 = 1
+    pub radius: u32 = 32
+    pub within: u32 = 2
+    pub ticks: u32 = 20
+    pub at: Vec<i32> = []
+}
+
+@derive(std.Json)
+pub struct Orders {
+    pub stop: u64 = 0
+    pub list: Vec<Order> = []
+}
+
+@derive(std.Json)
+pub struct Answer {
+    pub id: u64
+    pub ok: bool
+    pub kind: str = ""
+    pub why: str = ""
+    pub value: str = ""
+}
+
+@derive(std.Json)
+priv struct Pile { item: u64, count: i64, slot: u32 }
+
+@derive(std.Json)
+priv struct Seen { id: u64, kind: u64, x: i32, y: i32, z: i32, health: f32 }
+
+@derive(std.Json)
+priv struct State {
+    tick: u64
+    mode: str
+    doing: str
+    here: Vec<i32>
+    dim: i32
+    health: f32
+    food: u32
+    held: u32
+    bag: Vec<Pile>
+    around: Vec<Seen>
+}
+
+pub struct Desk {
+    pub orders: Orders = Orders {}
+    pub tick: u64 = 0
+    pub named: bool = false
+}
+
+pub fn read_orders(raw: [u8]) -> Option<Orders> {
+    try { .Some(std.json.decode<Orders>(std.text.from_utf8_slice(raw)?)?) } catch { std.Malformed { .. } => .None, std.json.Bad { .. } => .None }
+}
+
+pub fn Desk.read(mut d: Desk) needs { marrow.Files } {
+    d.tick += 1
+    if d.tick % 4 != 1 { return }
+    let raw: Vec<u8> = Vec.filled(PAPER, 0)
+    let size = marrow.Files.read("orders.json", mut raw.view_of_mut())
+    if size <= 0 || size > PAPER.to_i64() { return }
+    if read_orders(raw.view_of()[..size.to_u64()]) is .Some(o) { d.orders = move o }
+}
+
+priv fn place_of(id: u64) -> str { "answer-${id % KEPT_ANSWERS}.json" }
+
+pub fn answered(id: u64) -> bool needs { marrow.Files } {
+    let raw: Vec<u8> = Vec.filled(PAPER, 0)
+    let size = marrow.Files.read_export(place_of(id), mut raw.view_of_mut())
+    if size <= 0 || size > PAPER.to_i64() { return false }
+    let old = try { std.json.decode<Answer>(std.text.from_utf8_slice(raw.view_of()[..size.to_u64()])?)? } catch { std.Malformed { .. } => return false, std.json.Bad { .. } => return false }
+    old.id == id
+}
+
+pub fn Desk.next(d: Desk) -> Option<Order> needs { marrow.Files } {
+    for o in d.orders.list { if o.id > d.orders.stop && !answered(o.id) { return .Some(o.clone()) } }
+    .None
+}
+
+pub fn file(a: Answer) -> bool needs { marrow.Files } {
+    marrow.Files.write_export(place_of(a.id), std.bytes.of_str(std.json.encode(a))) == marrow.FILES_EXPORT_OK
+}
+
+priv fn names(kind: str) -> Vec<u8> needs { marrow.Data } {
+    let hash = std.hash.xxh64(std.bytes.of_str(kind), 0)
+    let none: [u8; 0] = []
+    let size = marrow.Data.registry_ids(hash, mut none)
+    if size <= 0 { return [] }
+    let raw: Vec<u8> = Vec.filled(size.to_u64(), 0)
+    let _ = marrow.Data.registry_ids(hash, mut raw.view_of_mut())
+    raw
+}
+
+priv fn bag() -> Vec<Pile> needs { marrow.WorldRead } {
+    let out: Vec<Pile> = []
+    for slot in 0..41u16 {
+        let s = marrow.WorldRead.player_slot_get(marrow.LOCAL_PLAYER_ID, slot)
+        if s.amount > 0 { out.push(Pile { item: s.key.bits, count: s.amount, slot: slot.to_u32() }) }
+    }
+    out
+}
+
+priv fn around(dim: i32, p: marrow.Vec3d) -> Vec<Seen> needs { marrow.WorldRead } {
+    let ids: [ai.EntityId; 128] = [ai.ENTITY_NULL; 128]
+    let far = SEEN_FROM
+    let n = marrow.WorldRead.entity_query_box(dim, marrow.Vec3d { x: p.x - far, y: p.y - far, z: p.z - far }, marrow.Vec3d { x: p.x + far, y: p.y + far, z: p.z + far }, mut ids)
+    let found: Vec<(f64, Seen)> = []
+    for i in 0..std.num.min(n.to_u64(), 128) {
+        let .Some(e) = marrow.WorldRead.entity_get(ids[i]) else { continue }
+        let (dx, dy, dz) = (e.pos.x - p.x, e.pos.y - p.y, e.pos.z - p.z)
+        let gap = dx * dx + dy * dy + dz * dz
+        if gap < 0.01 { continue }
+        found.push((gap, Seen { id: ids[i].bits, kind: e.type_hash, x: std.f64.floor(e.pos.x).to_i32(), y: std.f64.floor(e.pos.y).to_i32(), z: std.f64.floor(e.pos.z).to_i32(), health: e.health }))
+    }
+    found.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    let out: Vec<Seen> = []
+    for (_, s) in move found { if out.len() < MOST_SEEN { out.push(move s) } }
+    out
+}
+
+pub fn Desk.report(mut d: Desk) needs { marrow.Core, marrow.Data, marrow.Files, marrow.WorldRead } {
+    if !d.named {
+        for (file, kind) in [("items.txt", "minecraft:item"), ("creatures.txt", "minecraft:entity_type")] {
+            let raw = names(kind)
+            if raw.is_empty() || marrow.Files.write_export(file, raw) != marrow.FILES_EXPORT_OK { return }
+        }
+        d.named = true
+    }
+    if d.tick % 10 != 0 { return }
+    let r = sinew.report()
+    let me = marrow.LOCAL_PLAYER_ID
+    let state = State { tick: d.tick, mode: r.mode, doing: r.doing, here: [], dim: 0, health: 0.0, food: 0, held: 0, bag: [], around: [] }
+    if marrow.WorldRead.player_vitals(me) is .Some(v) {
+        let p = marrow.WorldRead.player_pos(me)
+        state.dim = marrow.WorldRead.player_dim(me)
+        state.here = [std.f64.floor(p.x).to_i32(), std.f64.floor(p.y + 0.01).to_i32(), std.f64.floor(p.z).to_i32()]
+        state.health = v.health
+        state.food = v.food
+        state.held = marrow.WorldRead.player_selected_slot(0)
+        state.bag = bag()
+        state.around = around(state.dim, p)
+    } else { state.mode = "no world" }
+    let _ = marrow.Files.write_export("state.json", std.bytes.of_str(std.json.encode(state)))
+}
