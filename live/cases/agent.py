@@ -1,14 +1,16 @@
 import json
+import math
 import subprocess
 import sys
 import time
 
 import common
+from cases.work import chest_beside
 from rig import case
 
 
 def ask(g, *words):
-    done = subprocess.run([sys.executable, common.ROOT / "tools/agent", "--game-dir", g.me.game, *words], capture_output=True, text=True, timeout=120)
+    done = subprocess.run([sys.executable, common.ROOT / "tools/agent", "--game-dir", g.me.game, *words], capture_output=True, text=True, timeout=400)
     return json.loads(done.stdout) if done.returncode == 0 else done.stderr
 
 
@@ -48,3 +50,46 @@ def orders(g):
     talk = "\n".join(map(json.dumps, [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, {"jsonrpc": "2.0", "method": "notifications/initialized"}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "status", "arguments": {}}}]))
     said = subprocess.run([sys.executable, common.ROOT / "tools/agent", "--game-dir", g.me.game, "mcp"], input=talk + "\n", capture_output=True, text=True, timeout=20).stdout.splitlines()
     g.check("it speaks MCP", len(said) == 3 and len(json.loads(said[1])["result"]["tools"]) == 4 and "mode" in json.loads(said[2])["result"]["content"][0]["text"], said)
+
+
+def natural(g, order, kinds, seconds):
+    x, y, z = (math.floor(part + 0.01) for part in g.where())
+    chest = chest_beside(g)
+    order = dict(order, at=[x + a if i % 3 == 0 else z + a if i % 3 == 2 else a for i, a in enumerate(order["at"])], chest=list(chest))
+    g.play()
+    got = do(g, order, seconds=seconds)
+    g.note("answer", got["answers"][0])
+    g.note("carries", got["state"]["bag"])
+    g.note("doing", got["state"].get("doing"))
+    g.check("he finished", got["answers"][0]["ok"], got["answers"][0])
+    g.me.press("K", "shift")
+    g.finish(10)
+    world = g.saved()
+    x1, y1, z1, x2, y2, z2 = order["at"]
+    left = [spot for kind in kinds for spot in world.find(kind, (x, y, z), 60) if x1 <= spot[0] <= x2 and y1 <= spot[1] <= y2 and z1 <= spot[2] <= z2]
+    g.note("left in the area", left[:20])
+    return got, world, left
+
+
+@case("stand_in", places=((300, 300), (-1500, 1200)), single=False, named=True)
+def real_forest(g):
+    """Clears 40 by 40 blocks of a forest that grew by itself. It only plays when it is named."""
+    g.stand()
+    g.tell("clear Dev")
+    for slot in (0, 1, 2):
+        g.give(slot, "diamond_axe")
+    g.give(8, "bread", 64)
+    natural(g, {"verb": "fell", "at": [-20, 50, -20, 20, 110, 20]}, ["_log"], 280)
+
+
+@case("stand_in", places=((300, 300), (-1500, 1200)), single=False, named=True)
+def real_ore(g):
+    """Digs out all iron and copper of an untouched piece of ground. It only plays when it is named."""
+    g.stand()
+    g.tell("clear Dev")
+    for slot in (0, 1, 2):
+        g.give(slot, "diamond_pickaxe")
+    g.give(3, "dirt", 32)
+    g.give(4, "torch", 64)
+    g.give(8, "bread", 64)
+    natural(g, {"verb": "mine", "item": "*iron_ore", "at": [-24, 20, -24, 24, 62, 24]}, ["iron_ore"], 280)

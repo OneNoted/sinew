@@ -21,7 +21,12 @@ priv fn Order.place(o: Order) -> sinew.Pos fails { sinew.Stop } {
     sinew.at(o.at[0], o.at[1], o.at[2])
 }
 
-priv fn Order.chest(o: Order) -> Option<sinew.Pos> { if o.at.len() == 3 { .Some(sinew.at(o.at[0], o.at[1], o.at[2])) } else { .None } }
+priv fn spot(c: [i32]) -> Option<sinew.Pos> { if c.len() == 3 { .Some(sinew.at(c[0], c[1], c[2])) } else { .None } }
+
+priv fn Order.area(o: Order) -> sinew.Area fails { sinew.Stop } {
+    if o.at.len() != 6 { fail sinew.trouble("${o.verb} needs two corners") }
+    sinew.area(sinew.at(o.at[0], o.at[1], o.at[2]), sinew.at(o.at[3], o.at[4], o.at[5]))
+}
 
 priv fn list<T: std.Json>(all: Vec<T>) -> str { std.json.encode(all) }
 
@@ -38,8 +43,8 @@ priv fn obey(mut bot: sinew.Bot, o: Order) -> str needs { sinew.Body } fails { s
         "clean_up" => bot.clean_up()?,
         "use" => bot.use_on(o.place()?)?,
         "pick_up" => bot.pick_up(o.place()?)?,
-        "store" => bot.store(o.item, at: o.chest())?,
-        "take" => bot.take(o.item, o.count, at: o.chest())?,
+        "store" => bot.store(o.item, at: spot(o.at))?,
+        "take" => bot.take(o.item, o.count, at: spot(o.at))?,
         "craft" => bot.craft(o.item, o.count)?,
         "smelt" => bot.smelt(o.item, o.count)?,
         "equip" => bot.equip(o.item)?,
@@ -47,6 +52,8 @@ priv fn obey(mut bot: sinew.Bot, o: Order) -> str needs { sinew.Body } fails { s
         "fight" => bot.fight(bot.nearest(o.who, radius: o.radius)?)?,
         "say" => bot.say(o.text)?,
         "wait" => bot.wait(o.ticks)?,
+        "fell" => return std.json.encode(bot.fell(o.area()?, store: spot(o.chest))?),
+        "mine" => return std.json.encode(bot.mine(o.item, o.area()?, store: spot(o.chest))?),
         "block" => return bot.block(o.place()?)?,
         "find" => {
             let out: Vec<Found> = []

@@ -18,6 +18,7 @@ pub struct Order {
     pub within: u32 = 2
     pub ticks: u32 = 20
     pub at: Vec<i32> = []
+    pub chest: Vec<i32> = []
 }
 
 @derive(std.Json)

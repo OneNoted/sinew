@@ -16,6 +16,8 @@ VERBS = {
     "goto": ("Walks to a place. Two numbers are x and z at any height, three are x, y and z.", ["at"], ["within"]),
     "follow": ("Follows a player for some ticks, 20 are one second. 0 follows until he is called back.", ["who"], ["ticks"]),
     "collect": ("Finds, digs and picks up until the bag holds this many. `from` names the block when it differs from the item.", ["item"], ["count", "from", "radius"]),
+    "fell": ("Cuts every natural tree whose foot stands in an area. `at` holds two corners as six numbers. Full bags go into the chest, when one is named.", ["at"], ["chest"]),
+    "mine": ("Digs out every block of an ore in an area, such as *diamond_ore, through tunnels of his own. `at` holds two corners as six numbers.", ["item", "at"], ["chest"]),
     "dig": ("Digs one block.", ["at"], []),
     "place": ("Places a block or a torch from the bag.", ["item", "at"], []),
     "clean_up": ("Takes back everything he placed.", [], []),
@@ -166,10 +168,10 @@ def check(order):
         if key not in order:
             raise Trouble(f"{verb} needs {key}")
     for key, value in order.items():
-        if key == "at":
-            sizes = (2, 3) if verb == "goto" else (3,)
+        if key in ("at", "chest"):
+            sizes = (3,) if key == "chest" else (2, 3) if verb == "goto" else (6,) if verb in ("fell", "mine") else (3,)
             if not isinstance(value, list) or len(value) not in sizes or not all(type(part) is int for part in value):
-                raise Trouble(f"{verb} needs at as {' or '.join(map(str, sizes))} whole numbers")
+                raise Trouble(f"{verb} needs {key} as {' or '.join(map(str, sizes))} whole numbers")
         elif key != "verb" and type(value) is not KINDS[key]:
             raise Trouble(f"{key} has to be {'a whole number' if KINDS[key] is int else 'a text'}")
         elif KINDS.get(key) is int and not 0 <= value < 1 << 31:
@@ -181,7 +183,7 @@ def tools():
     lines = "\n".join(f"- {verb}: {about} Needs {', '.join(needs) or 'nothing'}{'; may have ' + ', '.join(may) if may else ''}." for verb, (about, needs, may) in VERBS.items())
     order = {
         "type": "object", "required": ["verb"], "additionalProperties": False,
-        "properties": {"verb": {"enum": list(VERBS)}, "at": {"type": "array", "items": {"type": "integer"}}, **{key: {"type": "integer" if kind is int else "string"} for key, kind in KINDS.items()}},
+        "properties": {"verb": {"enum": list(VERBS)}, "at": {"type": "array", "items": {"type": "integer"}}, "chest": {"type": "array", "items": {"type": "integer"}}, **{key: {"type": "integer" if kind is int else "string"} for key, kind in KINDS.items()}},
     }
     return [
         {"name": "status", "description": "Where the player's body is, how it is, what it carries, which creatures are near and what it does right now.", "inputSchema": {"type": "object", "properties": {}}},
