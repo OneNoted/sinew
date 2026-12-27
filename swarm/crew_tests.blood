@@ -61,3 +61,25 @@ test "a claimed floor survives the worker and nearby heads are protected" {
     let _ = w.feet.remove(0)
     assert !neighbour(w, 1, p.middle()) && reserved(w, p.down(), 1)
 }
+
+test "the server can slow a player to ten ticks a second" {
+    let b = test_bot(0)
+    b.active = true
+    let w = World {}
+    packet(mut w, mut b, [131, 1, 65, 32, 0, 0, 0], 0)?
+    assert b.interval == 100000000
+}
+
+test "a living player in front of a monster blocks the swing" {
+    let b = test_bot(0)
+    for i in 0..2u64 {
+        let kind = if i == 0 { prim.id_hash_full("minecraft:zombie") } else { prim.id_hash_full("minecraft:player") }
+        let pos = marrow.Vec3d { x: 0.0, y: 0.0, z: 2.5 - i.to_f64() }
+        let info = marrow.EntityInfo { type_hash: kind, dim: 0, flags: creature_flags(kind), pos, vel: zero, bb_min: zero, bb_max: zero, yaw: 0.0, pitch: 0.0, health: 20.0 }
+        let e = Thing { uuid: (0, i), size: Creature { key: kind, width: 0.6, height: 1.8, eye: 1.62 }, info }
+        box_entity(mut e)
+        b.scene.entities.insert(i, move e)
+        if i == 0 { assert facing_enemy(b, .None) == .Some(0) }
+    }
+    assert facing_enemy(b, .None).is_none()
+}

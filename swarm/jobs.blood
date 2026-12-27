@@ -89,15 +89,26 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
         b.v.target_bz = h.at.z
         b.v.target_face = h.face
     }
+    if b.member && facing_enemy(b, hit) is .Some(id) {
+        b.v.target_kind = marrow.TARGET_ENTITY
+        b.v.target_entity = ai.EntityId { bits: id }
+    }
     let input = std.sync.Shared.new_mutex(Controls { keys: b.hand.keys })
     defer std.sync.Shared.release_mutex(move input)
     let before = std.sys.Clock.now()
     provide { Wire.Client(w, b, input), sinew.Body.Remote } {
         let index = b.view.id
-        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: false }) { bot => try work(mut bot, job, index) }
+        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: b.member }) { bot => try work(mut bot, job, index) }
     }
     let after = std.sys.Clock.now()
     let c = input.with_mutex { keys => std.mem.replace(mut keys, Controls {}) }
+    if b.v.target_kind == marrow.TARGET_ENTITY && pressed(c.clicks, marrow.ACTION_ATTACK) {
+        c.clicks &= ~(1u32 << marrow.ACTION_ATTACK)
+        b.out.packet.push_byte(1)
+        put(mut b.out.packet, b.v.target_entity.bits)
+        send(mut b.out)?
+        empty(mut b.out, 46)?
+    }
     if hit is .Some(h) && pressed(c.keys | c.clicks, marrow.ACTION_ATTACK) && reserved(w.ways, h.at, b.view.id) {
         c.keys &= ~(1u32 << marrow.ACTION_ATTACK)
         c.clicks &= ~(1u32 << marrow.ACTION_ATTACK)

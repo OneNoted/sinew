@@ -217,3 +217,40 @@ priv fn movement(mut b: Bot, c: Controls, brain: sinew.Bot) fails { Bad } {
     if rotate { b.out.packet.push_u32_be(b.yaw.to_bits()); b.out.packet.push_u32_be(b.pitch.to_bits()) }
     empty(mut b.out, (b.v.flags & 3).to_u8())?
 }
+
+priv fn facing_enemy(b: Bot, hit: Option<Hit>) -> Option<u64> {
+    let (sin, cos) = std.f64.sin_cos(b.yaw.to_f64() * std.f64.PI / 180.0)
+    let (drop, level) = std.f64.sin_cos(b.pitch.to_f64() * std.f64.PI / 180.0)
+    let origin = [b.x, b.y + b.hand.eye, b.z]
+    let dir = [-sin * level, -drop, cos * level]
+    let reach = 3.0f64
+    if hit is .Some(h) {
+        let x = h.at.x.to_f64() + h.local[0].to_f64() - origin[0]
+        let y = h.at.y.to_f64() + h.local[1].to_f64() - origin[1]
+        let z = h.at.z.to_f64() + h.local[2].to_f64() - origin[2]
+        reach = std.num.min(reach, std.f64.hypot(std.f64.hypot(x, y), z))
+    }
+    let enemy: Option<u64> = .None
+    for i in 0..b.scene.entities.len() {
+        let thing = b.scene.entities.values_view()[i]
+        let e = thing.info
+        if e.health <= 0.0 && e.flags & marrow.ENTITY_FLAG_PLAYER == 0 { continue }
+        let low = [e.bb_min.x, e.bb_min.y, e.bb_min.z]
+        let high = [e.bb_max.x, e.bb_max.y, e.bb_max.z]
+        let (near, far) = (0.0f64, reach)
+        for k in 0..3u64 {
+            let a = low[k] - origin[k]
+            let d = high[k] - origin[k]
+            if std.f64.abs(dir[k]) < 1.0e-9 {
+                if a > 0.0 || d < 0.0 { far = -1.0; break }
+            } else {
+                near = std.num.max(near, std.num.min(a / dir[k], d / dir[k]))
+                far = std.num.min(far, std.num.max(a / dir[k], d / dir[k]))
+            }
+        }
+        if near > far || near >= reach { continue }
+        reach = near
+        enemy = if e.flags & marrow.ENTITY_FLAG_HOSTILE != 0 && thing.name.is_empty() { .Some(b.scene.entities.keys_view()[i]) } else { .None }
+    }
+    enemy
+}

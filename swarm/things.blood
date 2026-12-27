@@ -108,7 +108,7 @@ priv fn motion(mut r: std.bytes.Reader) -> marrow.Vec3d fails { Bad } {
 
 priv fn angle(mut r: std.bytes.Reader) -> f32 fails { Bad } { byte(mut r)?.to_i8().to_f32() * 1.40625 }
 
-priv fn Thing.box(mut e: Thing) {
+priv fn box_entity(mut e: Thing) {
     let p = e.info.pos
     let d = e.size.width.to_f64() * 0.5
     e.info.bb_min = marrow.Vec3d { x: p.x - d, y: p.y, z: p.z - d }
@@ -141,6 +141,14 @@ priv fn metadata(mut e: Thing, f: Facts, spells: [u64], mut r: std.bytes.Reader)
     }
 }
 
+priv fn creature_flags(kind: u64) -> u32 {
+    if kind == prim.id_hash_full("minecraft:player") { return marrow.ENTITY_FLAG_PLAYER }
+    for name in ["zombie", "skeleton", "creeper", "spider", "cave_spider", "drowned", "husk", "stray", "bogged", "witch", "slime", "phantom", "pillager", "vindicator", "zombie_villager", "silverfish"] {
+        if kind == prim.id_hash_full("minecraft:$name") { return marrow.ENTITY_FLAG_HOSTILE }
+    }
+    0
+}
+
 priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f: Facts, spells: [u64], id: u64, mut r: std.bytes.Reader) fails { Bad } {
     if id == 79 {
         let n = bounded(mut r, 4096)?
@@ -165,7 +173,8 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
         let vel = motion(mut r)?
         let pitch = angle(mut r)?
         let yaw = angle(mut r)?
-        let info = marrow.EntityInfo { type_hash: size.key, dim: 0, flags: 0, pos, vel, bb_min: zero, bb_max: zero, yaw, pitch, health: 0.0 }
+        let flags = creature_flags(size.key)
+        let info = marrow.EntityInfo { type_hash: size.key, dim: 0, flags, pos, vel, bb_min: zero, bb_max: zero, yaw, pitch, health: if flags == 0 { 0.0 } else { 20.0 } }
         if scene.entities.len() >= 4096 { fail Bad { why: "too many entities" } }
         scene.entities.insert(who, Thing { uuid: uid, size, info })
     }
@@ -215,5 +224,5 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
     }
     let p = all[slot].info.pos
     if std.f64.abs(p.x) > 32000000.0 || std.f64.abs(p.y) > 32000000.0 || std.f64.abs(p.z) > 32000000.0 { fail Bad { why: "entity outside world" } }
-    all[slot].box()
+    box_entity(mut all[slot])
 }

@@ -36,6 +36,7 @@ priv struct Bot {
     loaded: bool = false
     batch: u64 = 0
     tick: u64 = 0
+    interval: u64 = period
     due: u64 = 0
     step: u64 = 0
     dx: f64 = 0.0
@@ -190,6 +191,10 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
         71 | 72 => if b.active { players(mut b.scene, id == 71, mut r)? }
         76 | 77 => if b.active { recipes(mut b.book, w.facts, mut r, id == 77)? }
         138 => if b.active { tags(mut b.book, w.facts, mut r)? }
+        131 => if b.active {
+            let rate = std.num.clamp(real(mut r)?, 1.0, 20.0)
+            b.interval = (1000000000.0 / rate.to_f64()).to_u64()
+        }
         107 => if b.active {
             b.v.health = std.num.clamp(real(mut r)?, 0.0, 1024.0)
             b.v.food = bounded(mut r, 20)?.to_u32()

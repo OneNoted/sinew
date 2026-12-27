@@ -229,6 +229,7 @@ layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>
     }
     fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64 {
         let e = b.scene.entities.get_view(entity.bits) ?? return 0
+        if e.name.is_empty() { return -1 }
         copy_text(e.name, mut out)
     }
     fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32 {

@@ -210,7 +210,7 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
     if now >= c.bot.due {
         let from = std.sys.Clock.now()
         let late = from - c.bot.due
-        c.bot.due += (late / period + 1) * period
+        c.bot.due += (late / c.bot.interval + 1) * c.bot.interval
         let working = !c.bot.finished
         if c.bot.finished && !o.crew && !o.wait && c.bot.out.data.is_empty() { fail Bad { why: "script ended" } }
         if c.bot.finished { empty(mut c.bot.out, 13)? } else {
