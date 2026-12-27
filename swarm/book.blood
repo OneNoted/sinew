@@ -1,0 +1,133 @@
+namespace swarm
+
+priv struct Recipe {
+    info: marrow.RecipeInfo
+    cells: Vec<Vec<u64>> = []
+}
+
+priv struct Book {
+    tags: Map<u64, Vec<u64>> = Map.new()
+    spells: Vec<u64> = []
+    entries: Map<u32, Recipe> = Map.new()
+    revision: u64 = 0
+}
+
+priv fn registry(mut book: Book, mut r: std.bytes.Reader) fails { Bad } {
+    if text(mut r, 256)? != "minecraft:enchantment" { return }
+    book.spells.clear()
+    let count = bounded(mut r, 4096)?
+    for _ in 0..count {
+        book.spells.push(prim.id_hash_full(text(mut r, 256)?))
+        if byte(mut r)? != 0 {
+            let tag = byte(mut r)?
+            let discard = ""
+            nbt(mut r, tag, 0, mut discard)?
+        }
+    }
+}
+
+priv fn item_key(f: Facts, id: u64) -> u64 {
+    if id < f.items.len() { f.items[id].key } else { 0 }
+}
+
+priv fn tags(mut book: Book, f: Facts, mut r: std.bytes.Reader) fails { Bad } {
+    let count = bounded(mut r, 256)?
+    let total: u64 = 0
+    for _ in 0..count {
+        let items = text(mut r, 256)? == "minecraft:item"
+        if items { book.tags.clear() }
+        let n = bounded(mut r, 16384)?
+        for _ in 0..n {
+            let tag = prim.id_hash_full(text(mut r, 256)?)
+            let size = bounded(mut r, 65536)?
+            total += size
+            if total > 500000 { fail Bad { why: "too many tag values" } }
+            let values: Vec<u64> = []
+            for _ in 0..size {
+                let id = number(mut r)?
+                if items { values.push(item_key(f, id)) }
+            }
+            if items { book.tags.insert(tag, move values) }
+        }
+    }
+}
+
+priv fn ingredient(book: Book, f: Facts, mut r: std.bytes.Reader) -> Vec<u64> fails { Bad } {
+    let n = bounded(mut r, 257)?
+    if n == 0 {
+        let key = prim.id_hash_full(text(mut r, 256)?)
+        let v = book.tags.get_view(key) ?? return []
+        if v.len() > 256 { return [] }
+        return v.to_owned()
+    }
+    let out: Vec<u64> = []
+    for _ in 1..n { out.push(item_key(f, number(mut r)?)) }
+    move out
+}
+
+priv fn display(book: Book, f: Facts, mut r: std.bytes.Reader, depth: u32) -> (u64, u32) fails { Bad } {
+    if depth > 12 { fail Bad { why: "nested display" } }
+    let kind = bounded(mut r, 10)?
+    if kind <= 1 { return (0, 0) }
+    if kind == 4 { return (item_key(f, number(mut r)?), 1) }
+    if kind == 5 {
+        let s = Stack { id: number(mut r)?, count: bounded(mut r, 99)?.to_u32() }
+        patch(mut r, book.spells, mut s)?
+        return (item_key(f, s.id), s.count)
+    }
+    if kind == 6 { let items = ingredient(book, f, mut r)?; return (items.get(0) ?? 0, 1) }
+    if kind == 10 {
+        let n = bounded(mut r, 256)?
+        let a: (u64, u32) = (0, 0)
+        for _ in 0..n { let b = display(book, f, mut r, depth + 1)?; if a.0 == 0 { a = b } }
+        return a
+    }
+    let a = display(book, f, mut r, depth + 1)?
+    if kind >= 7 { let _ = display(book, f, mut r, depth + 1)? }
+    if kind == 3 || kind == 8 { let _ = number(mut r)? }
+    a
+}
+
+priv fn recipes(mut book: Book, f: Facts, mut r: std.bytes.Reader, remove: bool) fails { Bad } {
+    let n = bounded(mut r, 4096)?
+    book.revision += 1
+    let fresh: Vec<Recipe> = []
+    let total: u64 = 0
+    for _ in 0..n {
+        let info = marrow.recipe_info_empty()
+        info.id = number(mut r)?.to_u32()
+        if remove { let _ = book.entries.remove(info.id); continue }
+        let kind = bounded(mut r, 4)?
+        info.kind = if kind < 2 { (1 - kind).to_u8() } else { kind.to_u8() }
+        if kind == 1 { info.width = bounded(mut r, 3)?.to_u8(); info.height = bounded(mut r, 3)?.to_u8() }
+        let count = match kind { 2 => 2u64, 3 => 1, 4 => 3, _ => bounded(mut r, 9)? }
+        for _ in 0..count { let _ = display(book, f, mut r, 0)? }
+        let result = display(book, f, mut r, 0)?
+        info.result_hash = result.0
+        info.result_count = result.1
+        info.station_hash = display(book, f, mut r, 0)?.0
+        if kind == 2 { let _ = number(mut r)?; skip(mut r, 4)? }
+        let _ = number(mut r)?
+        let _ = number(mut r)?
+        let recipe = Recipe { info }
+        if byte(mut r)? != 0 {
+            let cells = bounded(mut r, 9)?
+            recipe.info.ingredient_count = cells.to_u32()
+            for _ in 0..cells {
+                let cell = ingredient(book, f, mut r)?
+                total += cell.len()
+                if total > 100000 { fail Bad { why: "too many recipe ingredients" } }
+                recipe.cells.push(move cell)
+            }
+        }
+        skip(mut r, 1)?
+        fresh.push(move recipe)
+    }
+    if remove { return }
+    if byte(mut r)? != 0 { book.entries.clear() }
+    while (try fresh.pop()) is .Ok(recipe) {
+        let id = recipe.info.id
+        book.entries.insert(id, move recipe)
+        if book.entries.len() > 4096 { fail Bad { why: "recipe book full" } }
+    }
+}

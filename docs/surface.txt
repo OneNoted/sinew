@@ -145,6 +145,12 @@ pub fn reach(to: Pos) -> Goal
 pub fn away_from(from: Pos, blocks: u32 = 16) -> Goal
 pub fn fits(pattern: str, name: str) -> bool
 
+remote:
+pub service Wire
+pub layer Body.Remote: Body needs { Wire }
+pub fn Bot.predicted(bot: Bot, mut v: marrow.PlayerVitals) -> Option<(marrow.Vec3d, f64)>
+pub fn Bot.new() -> Bot
+
 script:
 pub enum Kind {
     NoPath

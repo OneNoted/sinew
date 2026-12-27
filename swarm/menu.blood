@@ -1,0 +1,179 @@
+namespace swarm
+
+priv fn empty_spells() -> [(u64, u32); 16] { [(0, 0); 16] }
+
+@derive(Copy)
+struct Stack {
+    id: u64 = 0
+    count: u32 = 0
+    damage: u32 = 0
+    limit: u32 = 0
+    life: u32 = 0
+    enchanted: u32 = 0
+    spells: [(u64, u32); 16] = empty_spells()
+    flags: u32 = 0
+}
+
+fn Stack.handle(s: Stack, f: Facts) -> marrow.StackHandle {
+    if s.count == 0 || s.id >= f.items.len() { return marrow.stack_handle_empty() }
+    marrow.StackHandle { key: resource.ResourceKey { bits: f.items[s.id].key }, amount: s.count.to_i64(), aux_val: s.damage.to_u64() }
+}
+
+fn Stack.details(s: Stack, f: Facts) -> Option<marrow.ItemDetails> {
+    if s.count == 0 || s.id >= f.items.len() { return .None }
+    let item = f.items[s.id]
+    let d = marrow.item_details_empty()
+    d.damage = s.damage
+    d.max_stack = if s.limit > 0 { s.limit } else { item.stack }
+    d.max_damage = if s.life > 0 { s.life } else { item.durability }
+    d.enchant_count = s.enchanted
+    d.flags = s.flags
+    .Some(d)
+}
+
+priv fn patch(mut r: std.bytes.Reader, spells: [u64], mut s: Stack) fails { Bad } {
+    let n = bounded(mut r, 128)?
+    let removed = bounded(mut r, 128)?
+    for _ in 0..n {
+        let component = number(mut r)?
+        match component {
+            1 => s.limit = bounded(mut r, 99)?.to_u32()
+            2 => s.life = bounded(mut r, 2147483647)?.to_u32()
+            3 => s.damage = bounded(mut r, 2147483647)?.to_u32()
+            4 => s.flags |= marrow.ITEM_FLAG_UNBREAKABLE
+            0 | 6 | 9 => {
+                let tag = byte(mut r)?
+                let line = ""
+                nbt(mut r, tag, 0, mut line)?
+                if component == 6 { s.flags |= marrow.ITEM_FLAG_CUSTOM_NAME }
+            }
+            12 | 19 | 31 | 49 => { let _ = number(mut r)? }
+            13 | 46 => {
+                let size = bounded(mut r, 16)?
+                s.enchanted = size.to_u32()
+                for i in 0..size {
+                    let id = number(mut r)?
+                    let level = bounded(mut r, 255)?
+                    s.spells[i] = (if id < spells.len() { spells[id] } else { 0 }, level.to_u32())
+                }
+            }
+            21 => skip(mut r, 1)?
+            56 => {
+                let size = bounded(mut r, 128)?
+                for _ in 0..size { let _ = number(mut r)?; let _ = number(mut r)? }
+            }
+            _ => fail Bad { why: "unsupported item component $component" }
+        }
+    }
+    for _ in 0..removed { let _ = number(mut r)? }
+}
+
+priv fn stack(mut r: std.bytes.Reader, spells: [u64]) -> Stack fails { Bad } {
+    let n = bounded(mut r, 99)?
+    if n == 0 { return Stack {} }
+    let s = Stack { count: n.to_u32(), id: number(mut r)? }
+    patch(mut r, spells, mut s)?
+    s
+}
+
+struct Menu {
+    shown: bool = false
+    id: u64 = 0
+    kind: u64 = 0
+    revision: u64 = 0
+    bag_revision: u64 = 0
+    bag: Vec<Stack> = []
+    slots: Vec<Stack> = []
+    held: Stack = Stack {}
+    data: Vec<i32> = []
+}
+
+fn Menu.hide(mut m: Menu) {
+    m.shown = false
+    m.id = 0
+    m.kind = 0
+    m.slots.clear()
+    m.data.clear()
+    m.held = Stack {}
+}
+
+fn Menu.contents(m: Menu) -> [Stack] from { m } {
+    if m.id == 0 { m.bag.view_of() } else { m.slots.view_of() }
+}
+
+fn Menu.info(m: Menu) -> Option<marrow.MenuInfo> {
+    if !m.shown || m.contents().len() < 36 { return .None }
+    let info = marrow.menu_info_empty()
+    info.container_id = m.id.to_i32()
+    info.state_id = (if m.id == 0 { m.bag_revision } else { m.revision }).to_i32()
+    info.menu_type_hash = m.kind
+    info.slot_count = m.contents().len().to_u32()
+    info.player_slot_count = 36
+    info.data_count = m.data.len().to_u32()
+    .Some(info)
+}
+
+priv fn bag_slot(slot: u64) -> u64 {
+    if slot < 9 { 36 + slot } else if slot < 36 { slot } else if slot < 40 { 44 - slot } else { 45 }
+}
+
+fn Menu.item(m: Menu, slot: u64) -> Stack {
+    if slot > 40 { return Stack {} }
+    m.bag.get(bag_slot(slot)) ?? Stack {}
+}
+
+fn Menu.set(mut m: Menu, id: u64, i: u64, s: Stack) {
+    if id == 0 {
+        if i >= 46 { return }
+        if m.bag.is_empty() { m.bag = Vec.filled(46, Stack {}) }
+        m.bag[i] = s
+    } else if id == m.id && i < m.slots.len() {
+        m.slots[i] = s
+        if m.slots.len() - i <= 36 { m.set(0, 45 - (m.slots.len() - i), s) }
+    }
+}
+
+priv fn short(mut r: std.bytes.Reader) -> i32 fails { Bad } {
+    let v = r.i16_be() ?? fail Bad { why: "cut short" }
+    v.to_i32()
+}
+
+priv fn menu(mut m: Menu, spells: [u64], id: u64, mut r: std.bytes.Reader) fails { Bad } {
+    if id == 99 { m.held = stack(mut r, spells)?; return }
+    if id == 111 { let i = bounded(mut r, 40)?; m.set(0, bag_slot(i), stack(mut r, spells)?); return }
+    let which = bounded(mut r, 255)?
+    if id == 61 {
+        m.hide()
+        let kind = number(mut r)?
+        m.kind = prim.id_hash_full(match kind {
+            13 => "minecraft:crafting"
+            15 => "minecraft:furnace"
+            21 => "minecraft:shulker_box"
+            _ => "minecraft:generic_9x${kind + 1}"
+        })
+        m.id = which
+        m.shown = true
+        return
+    }
+    if which != 0 && which != m.id { return }
+    if id == 18 { m.hide(); return }
+    if id == 20 {
+        let i = short(mut r)?
+        if i < 0 || i > 255 { return }
+        while m.data.len() <= i.to_u64() { m.data.push(0) }
+        m.data[i.to_u64()] = short(mut r)?
+        return
+    }
+    let revision = bounded(mut r, 32767)?
+    if which == 0 { m.bag_revision = revision } else { m.revision = revision }
+    if id == 21 {
+        let i = short(mut r)?
+        if i >= 0 { m.set(which, i.to_u64(), stack(mut r, spells)?) }
+        return
+    }
+    let n = bounded(mut r, 256)?
+    if which == 0 && n != 46 || which != 0 && n < 36 { fail Bad { why: "invalid slot count" } }
+    if which != 0 { m.slots = Vec.filled(n, Stack {}) }
+    for i in 0..n { m.set(which, i, stack(mut r, spells)?) }
+    m.held = stack(mut r, spells)?
+}

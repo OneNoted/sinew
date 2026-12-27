@@ -5,6 +5,16 @@ priv enum Phase { Login, Configure, Play, Closed }
 
 priv struct Bot {
     name: str
+    active: bool = false
+    finished: bool = false
+    own: u64 = 0
+    uid: (u64, u64) = no_uuid()
+    v: marrow.PlayerVitals = healthy()
+    slot: u32 = 0
+    scene: Scene = Scene {}
+    menu: Menu = Menu {}
+    book: Book = Book {}
+    hand: Hand = Hand {}
     view: View
     phase: Phase = .Login
     compression: u64 = std.u64.MAX
@@ -58,7 +68,7 @@ priv fn login(mut b: Bot, id: u64, mut r: std.bytes.Reader) fails { Bad } {
         1 => fail Bad { why: "server requires account authentication" }
         3 => b.compression = bounded(mut r, 2147483647)?
         2 => {
-            skip(mut r, 16)?
+            b.uid = uuid(mut r)?
             let _ = text(mut r, 64)?
             let count = bounded(mut r, 1024)?
             for _ in 0..count {
@@ -99,6 +109,13 @@ priv fn teleport(mut b: Bot, mut r: std.bytes.Reader, now: u64) fails { Bad } {
     if !b.x.is_finite() || !b.y.is_finite() || !b.z.is_finite() || !b.yaw.is_finite() || !b.pitch.is_finite() {
         fail Bad { why: "invalid position" }
     }
+    if std.f64.abs(b.x) > 30000000.0 || std.f64.abs(b.z) > 30000000.0 || std.f64.abs(b.y) > 4096.0 || std.f32.abs(b.yaw) > 1000000.0 || std.f32.abs(b.pitch) > 1000000.0 {
+        fail Bad { why: "position outside world" }
+    }
+    b.v.vx = 0.0
+    b.v.vy = 0.0
+    b.v.vz = 0.0
+    b.hand.dig = .None
     b.teleports += 1
     if b.loaded { b.corrections += 1 }
     if !b.positioned {
@@ -120,9 +137,10 @@ priv fn accept(mut b: Bot, id: u64) fails { Bad } {
     send(mut b.out)?
 }
 
-priv fn dimension(mut r: std.bytes.Reader, initial: bool) fails { Bad } {
+priv fn dimension(mut b: Bot, mut r: std.bytes.Reader, initial: bool) fails { Bad } {
     if initial {
-        skip(mut r, 5)?
+        b.own = integer(mut r)?.to_u64()
+        skip(mut r, 1)?
         let n = bounded(mut r, 1024)?
         for _ in 0..n { let _ = text(mut r, 1024)? }
         for _ in 0..3u64 { let _ = number(mut r)? }
@@ -155,11 +173,26 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
         return send(mut b.out)?
     }
     if !play {
+        if b.active && id == 7 { registry(mut b.book, mut r)? }
+        if b.active && id == 14 { tags(mut b.book, w.facts, mut r)? }
         if id == 15 { b.out.packet.push_byte(7); empty(mut b.out, 0)? }
         if id == 3 { empty(mut b.out, 3)?; b.phase = .Play }
         return
     }
     match id {
+        1 | 36 | 55 | 56 | 58 | 79 | 102 | 104 | 105 | 129 => if b.active { entities(mut b.scene, w.facts, b.book.spells, id, mut r)? }
+        18 | 19 | 20 | 21 | 61 | 99 | 111 => if b.active { menu(mut b.menu, b.book.spells, id, mut r)? }
+        34 | 67 | 125 => if b.active { message(mut b.scene, id, mut r)? }
+        71 | 72 => if b.active { players(mut b.scene, id == 71, mut r)? }
+        76 | 77 => if b.active { recipes(mut b.book, w.facts, mut r, id == 77)? }
+        138 => if b.active { tags(mut b.book, w.facts, mut r)? }
+        107 => if b.active {
+            b.v.health = std.num.clamp(real(mut r)?, 0.0, 1024.0)
+            b.v.food = bounded(mut r, 20)?.to_u32()
+            b.v.saturation = real(mut r)?
+            if b.v.health <= 0.0 { b.v.flags |= marrow.PLAYER_FLAG_DEAD }
+        }
+        108 => if b.active { b.slot = bounded(mut r, 8)?.to_u32() }
         9 | 87 => update(mut w, b.view, mut r, id == 87)?
         12 => {
             let _ = number(mut r)?
@@ -170,7 +203,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
         }
         39 => forget(mut w, mut b.view, word(mut r)?)
         47 => chunk(mut w, mut b.view, mut r)?
-        51 => dimension(mut r, true)?
+        51 => dimension(mut b, mut r, true)?
         74 => teleport(mut b, mut r, now)?
         85 | 121 => {
             leave(mut w, mut b.view)
@@ -178,7 +211,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
             b.positioned = false
             b.pending = .None
             b.batch = 0
-            if id == 85 { dimension(mut r, false)? }
+            if id == 85 { dimension(mut b, mut r, false)?; b.v = healthy(); b.scene.entities.clear(); b.menu.hide() }
             else { empty(mut b.out, 16)?; configure(mut b)? }
         }
         _ => ()
@@ -205,12 +238,12 @@ priv fn decode(mut d: Decoder, mut w: World, mut b: Bot, data: [u8], now: u64) f
         let prefix = std.bytes.Reader.new(d.buffer.view_of())
         let id = number(mut prefix)?
         if b.phase is .Configure {
-            if id != 2 && id != 3 && id != 4 && id != 5 && id != 15 { return }
+            if !b.active && id != 2 && id != 3 && id != 4 && id != 5 && id != 15 { return }
         } else if b.phase is .Play {
             match id {
                 47 => if share_chunk(mut w, mut b.view, read_key(mut prefix)?)? { return }
                 9 | 12 | 33 | 39 | 46 | 51 | 63 | 74 | 85 | 87 | 121 => ()
-                _ => return
+                _ => if !b.active { return }
             }
         }
     }
@@ -230,4 +263,17 @@ priv fn receive(mut d: Decoder, mut w: World, mut b: Bot, mut rx: std.bytes.Byte
     }
     rx.consume(used)
     if rx.len() > 2097154 { fail Bad { why: "receive queue full" } }
+}
+
+priv fn no_uuid() -> (u64, u64) { (0, 0) }
+
+priv fn healthy() -> marrow.PlayerVitals {
+    let v = marrow.player_vitals_empty()
+    v.flags = marrow.PLAYER_FLAG_ON_GROUND
+    v.food = 20
+    v.health = 20.0
+    v.max_health = 20.0
+    v.air = 300
+    v.max_air = 300
+    v
 }

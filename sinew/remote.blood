@@ -1,0 +1,128 @@
+namespace sinew
+
+pub service Wire {
+    fn action_click(action: u32)
+    fn action_set_held(action: u32, held: bool)
+    fn block_boxes(first_box: u32, mut out: [f32]) -> u32
+    fn block_break_ticks(player_id: u32, slot: u32, states: [u32], mut out: [i32]) -> u32
+    fn block_tool_check(player: u32, slot: u32, state: u32) -> u32
+    fn block_changes(after_seq: u64, mut out: [marrow.BlockChange]) -> u32
+    fn block_facts(states: [u32], mut out: [marrow.BlockFacts]) -> u32
+    fn block_state_name(state: u32, mut out: [u8]) -> i64
+    fn client_message_next(after_seq: u64, mut text: [u8]) -> Option<marrow.ClientMessage>
+    fn respawn() -> bool
+    fn close_local_screen() -> bool
+    fn entity_get(entity: ai.EntityId) -> Option<marrow.EntityInfo>
+    fn entity_item(entity: ai.EntityId, hand: u8) -> marrow.StackHandle
+    fn entity_query_box(dim: i32, min_p: marrow.Vec3d, max_p: marrow.Vec3d, mut out: [ai.EntityId]) -> u32
+    fn entity_uuid(entity: ai.EntityId) -> Option<(u64, u64)>
+    fn get_block(dim: i32, x: i32, y: i32, z: i32) -> u32
+    fn get_blocks(dim: i32, x: i32, y: i32, z: i32, size_x: u32, size_y: u32, size_z: u32, mut out: [u32]) -> u32
+    fn gui_screen_open() -> bool
+    fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool
+    fn key_just_pressed(key: u32) -> bool
+    fn log(level: marrow.LogLevel, msg: str)
+    fn menu_carried() -> marrow.StackHandle
+    fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool
+    fn menu_info() -> Option<marrow.MenuInfo>
+    fn menu_item_details(slot: u32) -> Option<marrow.ItemDetails>
+    fn menu_slots(mut out: [marrow.StackHandle]) -> u32
+    fn now_ns() -> u64
+    fn player_item_details(player_id: u32, slot: u16) -> Option<marrow.ItemDetails>
+    fn player_list(mut out: [u32]) -> u32
+    fn player_name(player_id: u32) -> str
+    fn player_pose(player_id: u32) -> Option<(marrow.Vec3d, f32, f32)>
+    fn player_selected_slot(player_id: u64) -> u32
+    fn player_slot_get(player_id: u32, slot: u16) -> marrow.StackHandle
+    fn player_uuid(player_id: u32) -> Option<(u64, u64)>
+    fn player_vitals(player_id: u32) -> Option<marrow.PlayerVitals>
+    fn recipes(start: u32, mut out: [marrow.RecipeInfo]) -> u32
+    fn recipes_revision() -> u64
+    fn recipe_ingredient(id: u32, index: u32, mut out: [u64]) -> u32
+    fn menu_place_recipe(container_id: i32, recipe_id: u32, use_max_items: bool) -> bool
+    fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64>
+    fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64
+    fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32
+    fn menu_data(mut out: [i32]) -> u32
+    fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool
+    fn send_chat(text: str) -> bool
+    fn turn_view(delta_yaw: f32, delta_pitch: f32)
+}
+
+pub layer Body.Remote: Body needs { Wire } {
+    fn action_click(action: u32) { Wire.action_click(action) }
+    fn action_raw_down(action: u32) -> bool { false }
+    fn action_set_held(action: u32, held: bool) { Wire.action_set_held(action, held) }
+    fn block_boxes(first_box: u32, mut out: [f32]) -> u32 { Wire.block_boxes(first_box, mut out) }
+    fn block_break_ticks(player_id: u32, slot: u32, states: [u32], mut out: [i32]) -> u32 { Wire.block_break_ticks(player_id, slot, states, mut out) }
+    fn block_tool_check(player: u32, slot: u32, state: u32) -> u32 { Wire.block_tool_check(player, slot, state) }
+    fn block_changes(after_seq: u64, mut out: [marrow.BlockChange]) -> u32 { Wire.block_changes(after_seq, mut out) }
+    fn block_facts(states: [u32], mut out: [marrow.BlockFacts]) -> u32 { Wire.block_facts(states, mut out) }
+    fn block_state_name(state: u32, mut out: [u8]) -> i64 { Wire.block_state_name(state, mut out) }
+    fn client_message_next(after_seq: u64, mut text: [u8]) -> Option<marrow.ClientMessage> { Wire.client_message_next(after_seq, mut text) }
+    fn respawn() -> bool { Wire.respawn() }
+    fn dismiss() -> bool { Wire.close_local_screen() }
+    fn close_local_screen() -> bool { Wire.close_local_screen() }
+    fn entity_get(entity: ai.EntityId) -> Option<marrow.EntityInfo> { Wire.entity_get(entity) }
+    fn entity_item(entity: ai.EntityId, hand: u8) -> marrow.StackHandle { Wire.entity_item(entity, hand) }
+    fn entity_query_box(dim: i32, min_p: marrow.Vec3d, max_p: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 { Wire.entity_query_box(dim, min_p, max_p, mut out) }
+    fn entity_uuid(entity: ai.EntityId) -> Option<(u64, u64)> { Wire.entity_uuid(entity) }
+    fn get_block(dim: i32, x: i32, y: i32, z: i32) -> u32 { Wire.get_block(dim, x, y, z) }
+    fn get_blocks(dim: i32, x: i32, y: i32, z: i32, size_x: u32, size_y: u32, size_z: u32, mut out: [u32]) -> u32 { Wire.get_blocks(dim, x, y, z, size_x, size_y, size_z, mut out) }
+    fn gui_screen_open() -> bool { Wire.gui_screen_open() }
+    fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool { Wire.is_loaded(dim, cx, cz) }
+    fn key_just_pressed(key: u32) -> bool { Wire.key_just_pressed(key) }
+    fn log(level: marrow.LogLevel, msg: str) { Wire.log(level, msg) }
+    fn menu_carried() -> marrow.StackHandle { Wire.menu_carried() }
+    fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool { Wire.menu_click(container_id, slot, button, kind) }
+    fn menu_info() -> Option<marrow.MenuInfo> { Wire.menu_info() }
+    fn menu_item_details(slot: u32) -> Option<marrow.ItemDetails> { Wire.menu_item_details(slot) }
+    fn menu_slots(mut out: [marrow.StackHandle]) -> u32 { Wire.menu_slots(mut out) }
+    fn mods_mask() -> u8 { 0 }
+    fn mouse_buttons() -> u32 { 0 }
+    fn mouse_pos() -> (f32, f32) { (0.0, 0.0) }
+    fn now_ns() -> u64 { Wire.now_ns() }
+    fn player_dim(player_id: u32) -> i32 { 0 }
+    fn player_item_details(player_id: u32, slot: u16) -> Option<marrow.ItemDetails> { Wire.player_item_details(player_id, slot) }
+    fn player_list(mut out: [u32]) -> u32 { Wire.player_list(mut out) }
+    fn player_name(player_id: u32) -> str { Wire.player_name(player_id) }
+    fn player_pos(player_id: u32) -> marrow.Vec3d { if Wire.player_pose(player_id) is .Some(p) { p.0 } else { marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 } } }
+    fn player_pose(player_id: u32) -> Option<(marrow.Vec3d, f32, f32)> { Wire.player_pose(player_id) }
+    fn player_selected_slot(player_id: u64) -> u32 { Wire.player_selected_slot(player_id) }
+    fn player_slot_get(player_id: u32, slot: u16) -> marrow.StackHandle { Wire.player_slot_get(player_id, slot) }
+    fn player_uuid(player_id: u32) -> Option<(u64, u64)> { Wire.player_uuid(player_id) }
+    fn player_vitals(player_id: u32) -> Option<marrow.PlayerVitals> { Wire.player_vitals(player_id) }
+    fn recipes(start: u32, mut out: [marrow.RecipeInfo]) -> u32 { Wire.recipes(start, mut out) }
+    fn recipes_revision() -> u64 { Wire.recipes_revision() }
+    fn recipe_ingredient(id: u32, index: u32, mut out: [u64]) -> u32 { Wire.recipe_ingredient(id, index, mut out) }
+    fn item_tooltip_lines(item_hash: u64, meta_id: u32, mut out: [u8]) -> i64 { 0 }
+    fn menu_place_recipe(container_id: i32, recipe_id: u32, use_max_items: bool) -> bool { Wire.menu_place_recipe(container_id, recipe_id, use_max_items) }
+    fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64> { Wire.item_attribute_modifier(item_hash, meta_id, attr_hash, slot) }
+    fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64 { Wire.entity_custom_name(entity, mut out) }
+    fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32 { Wire.player_item_enchantments(player_id, slot, mut out) }
+    fn menu_data(mut out: [i32]) -> u32 { Wire.menu_data(mut out) }
+    fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool { Wire.menu_slot_may_place(dst_slot, src_slot) }
+    fn send_chat(text: str) -> bool { Wire.send_chat(text) }
+    fn server_address(mut out: [u8]) -> u32 { 0 }
+    fn turn_view(delta_yaw: f32, delta_pitch: f32) { Wire.turn_view(delta_yaw, delta_pitch) }
+    fn view_angles() -> (f32, f32) { let p = Wire.player_pose(ME) ?? return (0.0, 0.0); (p.1, p.2) }
+}
+
+pub fn Bot.predicted(bot: Bot, mut v: marrow.PlayerVitals) -> Option<(marrow.Vec3d, f64)> {
+    let .Some(b) = bot.kit.expect else { return .None }
+    if !bot.kit.ground.knows(pos_of(b.pos), 1) { return .None }
+    v.vx = b.vel.x
+    v.vy = b.vel.y
+    v.vz = b.vel.z
+    v.flags = 0
+    if b.grounded { v.flags |= marrow.PLAYER_FLAG_ON_GROUND }
+    if b.bumped { v.flags |= marrow.PLAYER_FLAG_HORIZONTAL_COLLISION }
+    if b.sprints { v.flags |= marrow.PLAYER_FLAG_SPRINTING }
+    if b.swims { v.flags |= marrow.PLAYER_FLAG_SWIMMING }
+    if b.ducks { v.flags |= marrow.PLAYER_FLAG_SNEAKING }
+    if b.under { v.flags |= marrow.PLAYER_FLAG_UNDER_WATER }
+    if bot.kit.ground.pool(b).wet { v.flags |= marrow.PLAYER_FLAG_IN_WATER }
+    .Some((b.pos, b.eye() - b.pos.y))
+}
+
+pub fn Bot.new() -> Bot { Bot {} }

@@ -1,0 +1,216 @@
+namespace swarm
+
+priv struct Hand {
+    keys: u32 = 0
+    seq: u64 = 0
+    eye: f64 = 1.62
+    dig: Option<Hit> = .None
+    progress: f32 = 0.0
+    sent: u64 = 0
+    used: u64 = 0
+    start: u64 = 0
+}
+
+@derive(Copy)
+priv struct Hit {
+    at: sinew.Pos
+    face: u8
+    local: [f32; 3]
+    state: u32
+}
+
+priv fn crosshair(w: World, b: Bot) -> Option<Hit> {
+    let (sin, cos) = std.f64.sin_cos(b.yaw.to_f64() * std.f64.PI / 180.0)
+    let (drop, level) = std.f64.sin_cos(b.pitch.to_f64() * std.f64.PI / 180.0)
+    let from = [b.x, b.y + b.hand.eye, b.z]
+    let dir = [-sin * level, -drop, cos * level]
+    let (lo, hi): ([i32; 3], [i32; 3]) = ([0; 3], [0; 3])
+    for i in 0..3u64 {
+        let end = from[i] + dir[i] * 4.5
+        lo[i] = std.f64.floor(std.num.min(from[i], end)).to_i32()
+        hi[i] = std.f64.floor(std.num.max(from[i], end)).to_i32()
+    }
+    let best: Option<Hit> = .None
+    let dist: f64 = 4.5
+    for y in lo[1]..=hi[1] { for z in lo[2]..=hi[2] { for x in lo[0]..=hi[0] {
+        let state = block(w, x, y, z) ?? continue
+        if state == 0 || state.to_u64() >= w.facts.states.len() { continue }
+        let shape = w.facts.states[state.to_u64()].outline
+        let (start, count) = w.facts.shapes[shape]
+        let origin = [from[0] - x.to_f64(), from[1] - y.to_f64(), from[2] - z.to_f64()]
+        for n in 0..count {
+            let at = (start + n).to_u64() * 6
+            let (near, far, face): (f64, f64, u8) = (0.0, dist, 0)
+            for i in 0..3u64 {
+                let a = w.facts.boxes[at + i].to_f64() - origin[i]
+                let d = w.facts.boxes[at + i + 3].to_f64() - origin[i]
+                if std.f64.abs(dir[i]) < 1.0e-9 {
+                    if a > 0.0 || d < 0.0 { far = -1.0; break }
+                    continue
+                }
+                let t = std.num.min(a / dir[i], d / dir[i])
+                far = std.num.min(far, std.num.max(a / dir[i], d / dir[i]))
+                if t > near {
+                    near = t
+                    face = (if i == 0 { 4u8 } else if i == 1 { 0 } else { 2 }) + (if dir[i] < 0.0 { 1 } else { 0 })
+                }
+            }
+            if near > far || near >= dist { continue }
+            dist = near
+            let local: [f32; 3] = [0.0; 3]
+            for i in 0..3u64 { local[i] = (origin[i] + dir[i] * near).to_f32() }
+            best = .Some(Hit { at: sinew.at(x, y, z), face, local, state: state.to_u32() })
+        }
+    } } }
+    best
+}
+
+priv fn packed(p: sinew.Pos) -> u64 {
+    (p.x.to_u64() << 38) | ((p.z.to_u64() & 67108863) << 12) | (p.y.to_u64() & 4095)
+}
+
+priv fn action(mut b: Bot, kind: u8, hit: Option<Hit>) fails { Bad } {
+    b.out.packet.push_byte(41)
+    b.out.packet.push_byte(kind)
+    if hit is .Some(h) { b.out.packet.push_u64_be(packed(h.at)); b.out.packet.push_byte(h.face) }
+    else { b.out.packet.push_u64_be(0); b.out.packet.push_byte(0) }
+    b.hand.seq += 1
+    put(mut b.out.packet, b.hand.seq)
+    send(mut b.out)?
+}
+
+priv fn pressed(keys: u32, key: u32) -> bool { keys & (1u32 << key) != 0 }
+
+priv fn dig(mut b: Bot, f: Facts, hit: Option<Hit>, attack: bool) fails { Bad } {
+    if b.hand.dig is .Some(old) {
+        let same = if hit is .Some(h) { old.at == h.at && old.state == h.state } else { false }
+        if !attack || !same {
+            action(mut b, 2, .Some(old))?
+            b.hand.dig = .None
+        }
+    }
+    if !attack { return }
+    let .Some(h) = hit else { return }
+    let rate = tool(b, f, b.slot, h.state).1
+    if b.hand.dig.is_none() {
+        action(mut b, 0, hit)?
+        b.hand.progress = 0.0
+        if rate < 1.0 { b.hand.dig = hit }
+    } else {
+        b.hand.progress += rate
+        if b.hand.progress >= 1.0 {
+            action(mut b, 3, hit)?
+            b.hand.dig = .None
+        }
+    }
+    empty(mut b.out, 46)?
+}
+
+priv fn use_item(mut b: Bot, hit: Option<Hit>, held: bool) fails { Bad } {
+    b.hand.seq += 1
+    if !held && hit is .Some(h) {
+        b.out.packet.push_bytes([66, 0])
+        b.out.packet.push_u64_be(packed(h.at))
+        b.out.packet.push_byte(h.face)
+        for v in h.local { b.out.packet.push_u32_be(v.to_bits()) }
+        b.out.packet.push_bytes([0, 0])
+        put(mut b.out.packet, b.hand.seq)
+    } else {
+        b.out.packet.push_bytes([67, 0])
+        put(mut b.out.packet, b.hand.seq)
+        b.out.packet.push_u32_be(b.yaw.to_bits())
+        b.out.packet.push_u32_be(b.pitch.to_bits())
+    }
+    send(mut b.out)?
+    if !held { empty(mut b.out, 46)? }
+}
+
+priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) needs { std.sys.Clock } fails { Bad } {
+    if c.respawn { b.out.packet.push_byte(12); empty(mut b.out, 0)? }
+    for line in c.chat {
+        if line.starts_with("/") { b.out.packet.push_byte(7); put_text(mut b.out.packet, line[1..]) }
+        else {
+            b.out.packet.push_byte(9)
+            put_text(mut b.out.packet, line)
+            b.out.packet.push_u64_be((std.time.wall_ns() / 1000000).to_u64())
+            b.out.packet.push_u64_be(0)
+            b.out.packet.push_bytes([0, 0, 0, 0, 0, 0])
+        }
+        send(mut b.out)?
+    }
+    if pressed(c.clicks, marrow.ACTION_INVENTORY) { b.menu.shown = true }
+    if c.recipe is .Some(recipe) {
+        b.out.packet.push_byte(39)
+        put(mut b.out.packet, b.menu.id)
+        put(mut b.out.packet, recipe.0.to_u64())
+        empty(mut b.out, if recipe.1 { 1 } else { 0 })?
+    }
+    for op in c.menu {
+        b.out.packet.push_byte(18)
+        put(mut b.out.packet, b.menu.id)
+        put(mut b.out.packet, if b.menu.id == 0 { b.menu.bag_revision } else { b.menu.revision })
+        b.out.packet.push_u16_be(op.0.to_u16())
+        b.out.packet.push_byte(op.1.to_u8())
+        put(mut b.out.packet, op.2.to_u64())
+        b.out.packet.push_bytes([0, 0])
+        send(mut b.out)?
+        b.menu.held = Stack {}
+    }
+    if c.close {
+        b.out.packet.push_byte(19)
+        put(mut b.out.packet, b.menu.id)
+        send(mut b.out)?
+        b.menu.hide()
+    }
+    for i in 0..9u32 {
+        if pressed(c.clicks, marrow.ACTION_HOTBAR_1 + i) && b.slot != i {
+            b.slot = i
+            b.out.packet.push_byte(54)
+            b.out.packet.push_u16_be(i.to_u16())
+            send(mut b.out)?
+        }
+    }
+    if pressed(c.clicks, marrow.ACTION_DROP) { action(mut b, 5, .None)?; empty(mut b.out, 46)? }
+    if pressed(c.clicks, marrow.ACTION_SWAP_HANDS) { action(mut b, 8, .None)? }
+    dig(mut b, f, hit, pressed(c.keys | c.clicks, marrow.ACTION_ATTACK))?
+    let held = pressed(c.keys, marrow.ACTION_USE)
+    if !held && b.hand.used > 0 { action(mut b, 6, .None)?; b.hand.used = 0 }
+    if pressed(c.clicks, marrow.ACTION_USE) || held && (b.hand.used == 0 || b.tick - b.hand.used >= 33) {
+        use_item(mut b, hit, held)?
+        if held { b.hand.used = b.tick }
+    }
+}
+
+priv fn movement(mut b: Bot, c: Controls, brain: sinew.Bot) fails { Bad } {
+    let old = b.v.flags
+    let moved = brain.predicted(mut b.v)
+    if (b.hand.keys ^ c.keys) & 127 != 0 {
+        b.out.packet.push_byte(43)
+        empty(mut b.out, (c.keys & 127).to_u8())?
+    }
+    b.hand.keys = c.keys
+    if (b.v.flags ^ old) & marrow.PLAYER_FLAG_SPRINTING != 0 {
+        b.out.packet.push_byte(42)
+        put(mut b.out.packet, b.own)
+        b.out.packet.push_byte(if b.v.flags & marrow.PLAYER_FLAG_SPRINTING != 0 { 1 } else { 2 })
+        empty(mut b.out, 0)?
+    }
+    let rotate = c.yaw != 0.0 || c.pitch != 0.0
+    b.yaw += c.yaw
+    b.pitch = std.num.clamp(b.pitch + c.pitch, -90.0, 90.0)
+    let dirty = b.tick - b.hand.sent >= 20
+    if moved is .Some(next) {
+        let p = next.0
+        let (dx, dy, dz) = (p.x - b.x, p.y - b.y, p.z - b.z)
+        dirty = dirty || dx * dx + dy * dy + dz * dz > 4.0e-8
+        b.x = p.x
+        b.y = p.y
+        b.z = p.z
+        b.hand.eye = next.1
+    }
+    if !dirty && !rotate && (old ^ b.v.flags) & 3 == 0 { return }
+    b.out.packet.push_byte(if dirty { if rotate { 31 } else { 30 } } else if rotate { 32 } else { 33 })
+    if dirty { position(mut b.out, b.x, b.y, b.z); b.hand.sent = b.tick }
+    if rotate { b.out.packet.push_u32_be(b.yaw.to_bits()); b.out.packet.push_u32_be(b.pitch.to_bits()) }
+    empty(mut b.out, (b.v.flags & 3).to_u8())?
+}

@@ -79,6 +79,9 @@ priv struct Chunk {
 }
 
 priv struct World {
+    facts: Facts = Facts {}
+    journal: Vec<marrow.BlockChange> = []
+    seq: u64 = 0
     chunks: Map<u64, Chunk> = Map.new<u64, Chunk>()
     decoded: u64 = 0
     shared: u64 = 0
@@ -176,12 +179,26 @@ priv fn update(mut w: World, v: View, mut r: std.bytes.Reader, many: bool) fails
         for e in entries {
             let i = ((e >> 8) & 15) | (e & 240) | ((e & 15) << 8)
             change(mut chunks[slot].sections[section], i, (e >> 12).to_u16())
+            record(mut w.journal, mut w.seq, k, sy.to_i32(), i, (e >> 12).to_u32())
         }
         w.many += n
     } else {
         let state = bounded(mut r, 37839)?
         let i = ((p >> 38) & 15) | ((p >> 8) & 240) | ((p & 15) << 8)
         change(mut chunks[slot].sections[section], i, state.to_u16())
+        record(mut w.journal, mut w.seq, k, sy.to_i32(), i, state.to_u32())
         w.singles += 1
     }
+}
+
+const HISTORY: u64 = 8192
+
+priv fn record(mut log: Vec<marrow.BlockChange>, mut seq: u64, k: u64, sy: i32, i: u64, state: u32) {
+    let x = k.to_i32() * 16 + (i & 15).to_i32()
+    let z = (k >> 32).to_i32() * 16 + ((i >> 4) & 15).to_i32()
+    let y = sy * 16 + (i >> 8).to_i32()
+    let slot = seq % HISTORY
+    seq += 1
+    let event = marrow.BlockChange { seq, dim: 0, x, y, z, state }
+    if log.len() < HISTORY { log.push(event) } else { log[slot] = event }
 }

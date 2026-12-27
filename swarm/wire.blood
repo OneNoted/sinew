@@ -52,6 +52,10 @@ priv fn nbt(mut r: std.bytes.Reader, tag: u8, depth: u64, mut reason: str) fails
         2 => skip(mut r, 2)?
         3 | 5 => skip(mut r, 4)?
         4 | 6 => skip(mut r, 8)?
+        7 | 11 | 12 => {
+            let count = integer(mut r)?.to_u64()
+            skip(mut r, count * (if tag == 7 { 1 } else if tag == 11 { 4 } else { 8 }))?
+        }
         8 => {
             let n = r.u16_be() ?? fail Bad { why: "cut NBT text" }
             reason.push(string(mut r, n.to_u64())?)

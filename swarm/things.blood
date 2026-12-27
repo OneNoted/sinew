@@ -1,0 +1,210 @@
+namespace swarm
+
+priv const zero: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
+
+priv struct Thing {
+    uuid: (u64, u64)
+    size: Creature
+    info: marrow.EntityInfo
+    name: str = ""
+    main: marrow.StackHandle = marrow.stack_handle_empty()
+    off: marrow.StackHandle = marrow.stack_handle_empty()
+}
+
+priv struct Message { info: marrow.ClientMessage, line: str }
+
+priv struct Scene {
+    entities: Map<u64, Thing> = Map.new()
+    players: Map<(u64, u64), str> = Map.new()
+    chat: Vec<Message> = []
+    seq: u64 = 0
+}
+
+priv fn component(mut r: std.bytes.Reader) -> str fails { Bad } {
+    let line = ""
+    let tag = byte(mut r)?
+    nbt(mut r, tag, 0, mut line)?
+    move line
+}
+
+priv fn message(mut scene: Scene, id: u64, mut r: std.bytes.Reader) fails { Bad } {
+    let info = marrow.client_message_empty()
+    let line = ""
+    if id == 67 {
+        let _ = number(mut r)?
+        info.sender_hi = word(mut r)?
+        info.sender_lo = word(mut r)?
+        let _ = number(mut r)?
+        if byte(mut r)? != 0 { skip(mut r, 256)? }
+        line = text(mut r, 1024)?
+    } else {
+        line = component(mut r)?
+        if id == 125 { info.kind = if byte(mut r)? != 0 { marrow.MSG_KIND_ACTIONBAR } else { marrow.MSG_KIND_SYSTEM } }
+    }
+    scene.seq += 1
+    info.seq = scene.seq
+    info.text_len = line.len().to_u32()
+    if scene.chat.len() >= 64 { let _ = try scene.chat.remove(0) }
+    scene.chat.push(Message { info, line })
+}
+
+priv fn uuid(mut r: std.bytes.Reader) -> (u64, u64) fails { Bad } {
+    let high = word(mut r)?
+    (high, word(mut r)?)
+}
+
+priv fn players(mut scene: Scene, remove: bool, mut r: std.bytes.Reader) fails { Bad } {
+    let flags = if remove { 0u8 } else { byte(mut r)? }
+    let count = bounded(mut r, 1024)?
+    for _ in 0..count {
+        let key = uuid(mut r)?
+        if remove { let _ = scene.players.remove(key); continue }
+        if flags & 1 != 0 {
+            scene.players.insert(key, text(mut r, 64)?)
+            if scene.players.len() > 1024 { fail Bad { why: "too many players" } }
+            let n = bounded(mut r, 256)?
+            for _ in 0..n {
+                let _ = text(mut r, 256)?
+                let _ = text(mut r, 131068)?
+                if byte(mut r)? != 0 { let _ = text(mut r, 131068)? }
+            }
+        }
+        if flags & 2 != 0 && byte(mut r)? != 0 {
+            skip(mut r, 24)?
+            for _ in 0..2 { let n = bounded(mut r, 8192)?; skip(mut r, n)? }
+        }
+        if flags & 4 != 0 { let _ = number(mut r)? }
+        if flags & 8 != 0 { skip(mut r, 1)? }
+        if flags & 16 != 0 { let _ = number(mut r)? }
+        if flags & 32 != 0 && byte(mut r)? != 0 { let _ = component(mut r)? }
+        if flags & 64 != 0 { let _ = number(mut r)? }
+        if flags & 128 != 0 { skip(mut r, 1)? }
+    }
+}
+
+priv fn coord(mut r: std.bytes.Reader) -> f64 fails { Bad } {
+    let v = std.f64.from_bits(word(mut r)?)
+    if !v.is_finite() || std.f64.abs(v) > 32000000.0 { fail Bad { why: "invalid coordinate" } }
+    v
+}
+
+priv fn point(mut r: std.bytes.Reader) -> marrow.Vec3d fails { Bad } {
+    let x = coord(mut r)?
+    let y = coord(mut r)?
+    let z = coord(mut r)?
+    marrow.Vec3d { x, y, z }
+}
+
+priv fn motion(mut r: std.bytes.Reader) -> marrow.Vec3d fails { Bad } {
+    let head = byte(mut r)?.to_u64()
+    if head == 0 { return zero }
+    let next = byte(mut r)?.to_u64()
+    let bits = head | (next << 8) | (integer(mut r)?.to_u64() << 16)
+    let scale = (head & 3) + (if head & 4 != 0 { number(mut r)? << 2 } else { 0 })
+    let v: [f64; 3] = [0.0; 3]
+    for i in 0..3u64 { v[i] = (std.num.min((bits >> (3 + 15 * i)) & 32767, 32766).to_f64() / 16383.0 - 1.0) * scale.to_f64() }
+    marrow.Vec3d { x: v[0], y: v[1], z: v[2] }
+}
+
+priv fn angle(mut r: std.bytes.Reader) -> f32 fails { Bad } { byte(mut r)?.to_i8().to_f32() * 1.40625 }
+
+priv fn Thing.box(mut e: Thing) {
+    let p = e.info.pos
+    let d = e.size.width.to_f64() * 0.5
+    e.info.bb_min = marrow.Vec3d { x: p.x - d, y: p.y, z: p.z - d }
+    e.info.bb_max = marrow.Vec3d { x: p.x + d, y: p.y + e.size.height.to_f64(), z: p.z + d }
+}
+
+priv fn metadata(mut e: Thing, f: Facts, spells: [u64], mut r: std.bytes.Reader) fails { Bad } {
+    for _ in 0..256 {
+        let i = byte(mut r)?
+        if i == 255 { return }
+        let kind = number(mut r)?
+        match kind {
+            0 | 8 => skip(mut r, 1)?
+            1 | 12 | 14 | 15 | 19 | 20 => {
+                let v = number(mut r)?
+                if i == 6 && e.info.type_hash == prim.id_hash_full("minecraft:player") {
+                    e.size.height = match v { 3 => 0.6, 5 => 1.5, _ => 1.8 }
+                }
+            }
+            3 => { let value = real(mut r)?; if i == 9 { e.info.health = value } }
+            4 => { let _ = text(mut r, 4096)? }
+            5 => { let _ = component(mut r)? }
+            6 => { let value = if byte(mut r)? != 0 { component(mut r)? } else { "" }; if i == 2 { e.name = move value } }
+            7 => {
+                let item = stack(mut r, spells)?
+                if i == 8 { e.main = item.handle(f) }
+            }
+            _ => return
+        }
+    }
+}
+
+priv fn entities(mut scene: Scene, f: Facts, spells: [u64], id: u64, mut r: std.bytes.Reader) fails { Bad } {
+    if id == 79 {
+        let n = bounded(mut r, 4096)?
+        for _ in 0..n { let _ = scene.entities.remove(number(mut r)?) }
+        return
+    }
+    let who = number(mut r)?
+    if id == 1 {
+        let uid = uuid(mut r)?
+        let kind = number(mut r)?
+        let size = f.creatures.get(kind) ?? return
+        let pos = point(mut r)?
+        let vel = motion(mut r)?
+        let pitch = angle(mut r)?
+        let yaw = angle(mut r)?
+        let info = marrow.EntityInfo { type_hash: size.key, dim: 0, flags: 0, pos, vel, bb_min: zero, bb_max: zero, yaw, pitch, health: 0.0 }
+        if scene.entities.len() >= 4096 { fail Bad { why: "too many entities" } }
+        scene.entities.insert(who, Thing { uuid: uid, size, info })
+    }
+    let slot = scene.entities.index_of_opt(who) ?? return
+    let all = scene.entities.values_view_mut()
+    match id {
+        55 | 56 => {
+            let n = bounded(mut r, 513)? >> 1
+            if n > 0 { skip(mut r, 1)? }
+            for _ in 0..std.num.max(n, 1) {
+                if n > 0 { let _ = number(mut r)? }
+                all[slot].info.pos.x += short(mut r)?.to_f64() / 4096.0
+                all[slot].info.pos.y += short(mut r)?.to_f64() / 4096.0
+                all[slot].info.pos.z += short(mut r)?.to_f64() / 4096.0
+            }
+            if id == 56 { all[slot].info.yaw = angle(mut r)?; all[slot].info.pitch = angle(mut r)? }
+        }
+        58 => { skip(mut r, 1)?; all[slot].info.yaw = angle(mut r)?; all[slot].info.pitch = angle(mut r)? }
+        36 => {
+            if bounded(mut r, 1)? == 0 { all[slot].info.pos = point(mut r)? }
+            else {
+                let count = bounded(mut r, 256)?
+                for _ in 0..count { all[slot].info.pos = point(mut r)?; let _ = number(mut r)? }
+                skip(mut r, 1)?
+            }
+            all[slot].info.yaw = real(mut r)?
+            all[slot].info.pitch = real(mut r)?
+        }
+        102 => metadata(mut all[slot], f, spells, mut r)?
+        104 => all[slot].info.vel = motion(mut r)?
+        105 => {
+            for _ in 0..8 {
+                let hand = byte(mut r)?
+                let s = stack(mut r, spells)?
+                if hand & 127 == 0 { all[slot].main = s.handle(f) }
+                if hand & 127 == 1 { all[slot].off = s.handle(f) }
+                if hand < 128 { break }
+            }
+        }
+        129 => {
+            all[slot].info.pos = point(mut r)?
+            all[slot].info.vel = point(mut r)?
+            all[slot].info.yaw = real(mut r)?
+            all[slot].info.pitch = real(mut r)?
+        }
+        _ => ()
+    }
+    let p = all[slot].info.pos
+    if std.f64.abs(p.x) > 32000000.0 || std.f64.abs(p.y) > 32000000.0 || std.f64.abs(p.z) > 32000000.0 { fail Bad { why: "entity outside world" } }
+    all[slot].box()
+}

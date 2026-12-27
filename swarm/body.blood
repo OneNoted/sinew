@@ -1,0 +1,246 @@
+namespace swarm
+
+priv struct Controls {
+    keys: u32 = 0
+    clicks: u32 = 0
+    yaw: f32 = 0.0
+    pitch: f32 = 0.0
+    close: bool = false
+    respawn: bool = false
+    chat: Vec<str> = []
+    menu: Vec<(i32, i32, u32)> = []
+    recipe: Option<(u32, bool)> = .None
+}
+
+priv fn copy_text(s: str, mut out: [u8]) -> i64 {
+    for i in 0..std.num.min(s.len(), out.len()) { out[i] = s.byte(i) }
+    s.len().to_i64()
+}
+
+priv fn read_block(w: World, x: i32, y: i32, z: i32) -> u32 {
+    if y < -64 || y >= 320 { return 0 }
+    let id = block(w, x, y, z) ?? return marrow.BLOCK_UNLOADED
+    id.to_u32()
+}
+
+priv fn read_blocks(w: World, x: i32, y: i32, z: i32, sx: u32, sy: u32, sz: u32, mut out: [u32]) -> u32 {
+    if sx == 16 && sy == 16 && sz == 16 && (x | y | z) & 15 == 0 && out.len() >= 4096 && y >= -64 && y < 320 {
+        if w.chunks.get_view(key(x >> 4, z >> 4)) is .Some(c) {
+            let section = c.sections[((y + 64) >> 4).to_u64()]
+            for i in 0..4096u64 { out[i] = state_at(section, i).to_u32() }
+            return 4096
+        }
+    }
+    let n: u64 = 0
+    for dy in 0..sy { for dz in 0..sz { for dx in 0..sx {
+        if n == out.len() { return n.to_u32() }
+        out[n] = read_block(w, x + dx.to_i32(), y + dy.to_i32(), z + dz.to_i32())
+        n += 1
+    } } }
+    n.to_u32()
+}
+
+priv fn tool(b: Bot, f: Facts, slot: u32, state: u32) -> (u32, f32) {
+    let s = f.states.get_view(state.to_u64()) ?? return (0, 0.0)
+    let stack = b.menu.item(slot.to_u64())
+    let speed = Speed {}
+    let flags = marrow.TOOL_CHECK_KNOWN
+    if stack.count != 0 && stack.id < f.items.len() {
+        let item = f.items[stack.id]
+        speed = item.tools.get(s.block) ?? Speed {}
+        flags |= (item.wear & 255) << 8
+    }
+    if s.facts.flags & marrow.BLOCK_NEEDS_TOOL != 0 { flags |= marrow.TOOL_CHECK_NEEDS_TOOL }
+    if speed.correct { flags |= marrow.TOOL_CHECK_ITEM_CORRECT }
+    let harvest = speed.correct || flags & marrow.TOOL_CHECK_NEEDS_TOOL == 0
+    if harvest { flags |= marrow.TOOL_CHECK_CAN_HARVEST }
+    let rate = speed.speed
+    if rate > 1.0 {
+        flags |= marrow.TOOL_CHECK_FAST_TOOL
+        for i in 0..stack.enchanted.to_u64() {
+            let (key, level) = stack.spells[i]
+            if key == prim.id_hash_full("minecraft:efficiency") { rate += (level * level + 1).to_f32() }
+        }
+    }
+    if b.v.flags & marrow.PLAYER_FLAG_UNDER_WATER != 0 { rate *= 0.2 }
+    if b.v.flags & marrow.PLAYER_FLAG_ON_GROUND == 0 { rate *= 0.2 }
+    let h = s.facts.hardness
+    (flags, if h < 0.0 { 0.0 } else if h == 0.0 { 1.0 } else { rate / h / (if harvest { 30.0 } else { 100.0 }) })
+}
+
+priv fn nearby(scene: Scene, a: marrow.Vec3d, b: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 {
+    let n: u64 = 0
+    for i in 0..scene.entities.len() {
+        if n == out.len() { break }
+        let e = scene.entities.values_view()[i].info
+        if e.bb_min.x > b.x || e.bb_min.y > b.y || e.bb_min.z > b.z || e.bb_max.x < a.x || e.bb_max.y < a.y || e.bb_max.z < a.z { continue }
+        out[n] = ai.EntityId { bits: scene.entities.keys_view()[i] }
+        n += 1
+    }
+    n.to_u32()
+}
+
+priv fn may_place(m: Menu, dst: u64, src: u64) -> bool {
+    if dst >= m.contents().len() || src >= m.contents().len() { return false }
+    if m.id == 0 { return dst != 0 && (dst < 5 || dst > 8) }
+    if m.kind == prim.id_hash_full("minecraft:crafting") { return dst != 0 }
+    if m.kind == prim.id_hash_full("minecraft:furnace") { return dst != 2 }
+    true
+}
+
+layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>): sinew.Wire needs { std.sys.Clock, std.sys.Stdio } {
+    fn action_click(action: u32) { c.with_mutex { a => a.clicks |= 1u32 << action } }
+    fn action_set_held(action: u32, held: bool) {
+        c.with_mutex { a => if held { a.keys |= 1u32 << action } else { a.keys &= ~(1u32 << action) } }
+    }
+    fn block_boxes(first_box: u32, mut out: [f32]) -> u32 {
+        let start = first_box.to_u64() * 6
+        let n = std.num.min(out.len(), w.facts.boxes.len().saturating_sub(start))
+        for i in 0..n { out[i] = w.facts.boxes[start + i] }
+        (n / 6).to_u32()
+    }
+    fn block_break_ticks(player_id: u32, slot: u32, states: [u32], mut out: [i32]) -> u32 {
+        let n = std.num.min(states.len(), out.len())
+        for i in 0..n {
+            let rate = tool(b, w.facts, slot, states[i]).1
+            out[i] = if rate <= 0.0 { -1 } else { std.num.clamp(std.f32.ceil(1.0 / rate), 1.0, 1000000.0).to_i32() }
+        }
+        n.to_u32()
+    }
+    fn block_tool_check(player: u32, slot: u32, state: u32) -> u32 { tool(b, w.facts, slot, state).0 }
+    fn block_changes(after_seq: u64, mut out: [marrow.BlockChange]) -> u32 {
+        let start = std.num.max(after_seq, w.seq - w.journal.len())
+        let n = std.num.min(out.len(), w.seq.saturating_sub(start))
+        for i in 0..n { out[i] = w.journal[(start + i) % HISTORY] }
+        n.to_u32()
+    }
+    fn block_facts(states: [u32], mut out: [marrow.BlockFacts]) -> u32 {
+        let n = std.num.min(states.len(), out.len())
+        for i in 0..n { out[i] = if w.facts.states.get_view(states[i].to_u64()) is .Some(s) { s.facts } else { marrow.block_facts_empty() } }
+        n.to_u32()
+    }
+    fn block_state_name(state: u32, mut out: [u8]) -> i64 {
+        let s = w.facts.states.get_view(state.to_u64()) ?? return 0
+        copy_text(s.name, mut out)
+    }
+    fn client_message_next(after_seq: u64, mut text: [u8]) -> Option<marrow.ClientMessage> {
+        for m in b.scene.chat { if m.info.seq > after_seq { let _ = copy_text(m.line, mut text); return .Some(m.info) } }
+        .None
+    }
+    fn respawn() -> bool { c.with_mutex { a => a.respawn = true }; true }
+    fn close_local_screen() -> bool { c.with_mutex { a => a.close = true }; b.menu.shown }
+    fn entity_get(entity: ai.EntityId) -> Option<marrow.EntityInfo> {
+        let e = b.scene.entities.get_view(entity.bits) ?? return .None
+        .Some(e.info)
+    }
+    fn entity_item(entity: ai.EntityId, hand: u8) -> marrow.StackHandle {
+        let e = b.scene.entities.get_view(entity.bits) ?? return marrow.stack_handle_empty()
+        if hand == 0 { e.main } else { e.off }
+    }
+    fn entity_query_box(dim: i32, min_p: marrow.Vec3d, max_p: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 { nearby(b.scene, min_p, max_p, mut out) }
+    fn entity_uuid(entity: ai.EntityId) -> Option<(u64, u64)> {
+        let e = b.scene.entities.get_view(entity.bits) ?? return .None
+        .Some(e.uuid)
+    }
+    fn get_block(dim: i32, x: i32, y: i32, z: i32) -> u32 { read_block(w, x, y, z) }
+    fn get_blocks(dim: i32, x: i32, y: i32, z: i32, size_x: u32, size_y: u32, size_z: u32, mut out: [u32]) -> u32 {
+        read_blocks(w, x, y, z, size_x, size_y, size_z, mut out)
+    }
+    fn gui_screen_open() -> bool { b.menu.shown }
+    fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool { w.chunks.contains(key(cx, cz)) }
+    fn key_just_pressed(key: u32) -> bool { b.hand.start == 0 && key == 'K' }
+    fn log(level: marrow.LogLevel, msg: str) { std.sys.Stdio.eprintln("${b.name} $msg") }
+    fn menu_carried() -> marrow.StackHandle { b.menu.held.handle(w.facts) }
+    fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool {
+        if container_id != b.menu.id.to_i32() || slot < 0 || slot.to_u64() >= b.menu.contents().len() { return false }
+        c.with_mutex { a => a.menu.push((slot, button, kind)) }
+        true
+    }
+    fn menu_info() -> Option<marrow.MenuInfo> { b.menu.info() }
+    fn menu_item_details(slot: u32) -> Option<marrow.ItemDetails> {
+        let slots = b.menu.contents()
+        if slot.to_u64() >= slots.len() { return .None }
+        slots[slot.to_u64()].details(w.facts)
+    }
+    fn menu_slots(mut out: [marrow.StackHandle]) -> u32 {
+        let slots = b.menu.contents()
+        let n = std.num.min(out.len(), slots.len())
+        for i in 0..n { out[i] = slots[i].handle(w.facts) }
+        n.to_u32()
+    }
+    fn now_ns() -> u64 { std.sys.Clock.now() }
+    fn player_item_details(player_id: u32, slot: u16) -> Option<marrow.ItemDetails> { b.menu.item(slot.to_u64()).details(w.facts) }
+    fn player_list(mut out: [u32]) -> u32 {
+        let n = std.num.min(b.scene.players.len(), out.len())
+        for i in 0..n { out[i] = i.to_u32() + 1 }
+        n.to_u32()
+    }
+    fn player_name(player_id: u32) -> str {
+        if player_id == 0 { return b.name.clone() }
+        if player_id.to_u64() > b.scene.players.len() { return "" }
+        b.scene.players.values_view()[player_id.to_u64() - 1].clone()
+    }
+    fn player_pose(player_id: u32) -> Option<(marrow.Vec3d, f32, f32)> {
+        if player_id == 0 { return .Some((marrow.Vec3d { x: b.x, y: b.y, z: b.z }, b.yaw, b.pitch)) }
+        if player_id.to_u64() > b.scene.players.len() { return .None }
+        let uid = b.scene.players.keys_view()[player_id.to_u64() - 1]
+        for e in b.scene.entities.values_view() { if e.uuid == uid { return .Some((e.info.pos, e.info.yaw, e.info.pitch)) } }
+        .None
+    }
+    fn player_selected_slot(player_id: u64) -> u32 { b.slot }
+    fn player_slot_get(player_id: u32, slot: u16) -> marrow.StackHandle { b.menu.item(slot.to_u64()).handle(w.facts) }
+    fn player_uuid(player_id: u32) -> Option<(u64, u64)> {
+        if player_id == 0 { return .Some(b.uid) }
+        if player_id.to_u64() > b.scene.players.len() { return .None }
+        .Some(b.scene.players.keys_view()[player_id.to_u64() - 1])
+    }
+    fn player_vitals(player_id: u32) -> Option<marrow.PlayerVitals> { if player_id == 0 { .Some(b.v) } else { .None } }
+    fn recipes(start: u32, mut out: [marrow.RecipeInfo]) -> u32 {
+        let n = std.num.min(out.len(), b.book.entries.len().saturating_sub(start.to_u64()))
+        for i in 0..n { out[i] = b.book.entries.values_view()[start.to_u64() + i].info }
+        n.to_u32()
+    }
+    fn recipes_revision() -> u64 { b.book.revision }
+    fn recipe_ingredient(id: u32, index: u32, mut out: [u64]) -> u32 {
+        let recipe = b.book.entries.get_view(id) ?? return 0
+        let items = recipe.cells.get_view(index.to_u64()) ?? return 0
+        for i in 0..std.num.min(out.len(), items.len()) { out[i] = items[i] }
+        items.len().to_u32()
+    }
+    fn menu_place_recipe(container_id: i32, recipe_id: u32, use_max_items: bool) -> bool {
+        if container_id != b.menu.id.to_i32() || !b.book.entries.contains(recipe_id) { return false }
+        c.with_mutex { a => a.recipe = .Some((recipe_id, use_max_items)) }
+        true
+    }
+    fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64> {
+        for item in w.facts.items {
+            if item.key != item_hash { continue }
+            for attr in item.attributes {
+                if attr.key == attr_hash && attr.op == 0 && (attr.slot == "any" || attr.slot == "hand" || attr.slot == (if slot == 0 { "mainhand" } else { "offhand" })) { return .Some(attr.amount) }
+            }
+        }
+        .None
+    }
+    fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64 {
+        let e = b.scene.entities.get_view(entity.bits) ?? return 0
+        copy_text(e.name, mut out)
+    }
+    fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32 {
+        let s = b.menu.item(slot.to_u64())
+        let n = std.num.min(s.enchanted.to_u64(), out.len())
+        for i in 0..n { out[i] = marrow.ItemEnchantment { hash: s.spells[i].0, level: s.spells[i].1 } }
+        n.to_u32()
+    }
+    fn menu_data(mut out: [i32]) -> u32 {
+        let n = std.num.min(b.menu.data.len(), out.len())
+        for i in 0..n { out[i] = b.menu.data[i] }
+        n.to_u32()
+    }
+    fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool { may_place(b.menu, dst_slot.to_u64(), src_slot.to_u64()) }
+    fn send_chat(text: str) -> bool {
+        if text.is_empty() || text.len() > 256 { return false }
+        c.with_mutex { a => a.chat.push(text.clone()) }
+        true
+    }
+    fn turn_view(delta_yaw: f32, delta_pitch: f32) { c.with_mutex { a => a.yaw += delta_yaw; a.pitch += delta_pitch } }
+}
