@@ -321,14 +321,14 @@ priv fn progress(crew: Crew, clients: Vec<Client>, now: u64) needs { std.sys.Std
     std.sys.Stdio.eprintln("$what $done done $left left $skipped skipped | $busy working ${clients.len() - busy - gone} waiting $gone gone | chests ${contents(crew)} | ETA $eta")
 }
 
-priv fn report_blocks(piece: sinew.Piece, w: World) needs { std.sys.Stdio } {
+priv fn report_blocks(piece: sinew.Piece, w: World, done: bool) needs { std.sys.Stdio } {
     for b in piece.blocks {
         let p = b.at
         let s = block(w, p.x, p.y, p.z)
         if s is .Some(id) {
             if !w.facts.states[id.to_u64()].name.starts_with("minecraft:${b.name}") { continue }
             std.sys.Stdio.eprintln("remaining ${b.name} ${p.x} ${p.y} ${p.z}")
-        } else {
+        } else if !done {
             std.sys.Stdio.eprintln("unverified ${b.name} ${p.x} ${p.y} ${p.z}")
         }
     }
@@ -336,8 +336,10 @@ priv fn report_blocks(piece: sinew.Piece, w: World) needs { std.sys.Stdio } {
 
 priv fn remaining(crew: Crew, w: World) needs { std.sys.Stdio } {
     let trunks = crew.census.trunks()
-    for trunk in trunks { report_blocks(trunk, w) }
+    for i in 0..trunks.len() {
+        report_blocks(trunks[i], w, crew.lots.any({ l => l.group == i + 1 }) && !crew.lots.any({ l => l.group == i + 1 && !l.done }))
+    }
     for l in crew.lots {
-        if l.group == 0 && l.piece is .Some(piece) { report_blocks(piece, w) }
+        if l.group == 0 && l.piece is .Some(piece) { report_blocks(piece, w, l.done) }
     }
 }

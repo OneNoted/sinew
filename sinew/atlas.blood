@@ -189,20 +189,25 @@ priv fn Atlas.doorway(a: Atlas, c: Pos, gate: u8) -> Foot {
     Foot { how: .Dry, high: c.y * 16, low: c.y * 16, gate }
 }
 
+priv fn side_at(c: i32, step: i32, eye: f64, way: f64, to: i32) -> f64 {
+    if c == to { 9.0e9 } else { ((if step > 0 { c + 1 } else { c }).to_f64() - eye) / way }
+}
+
 /// True when a straight line from the eye to the middle of a block meets nothing solid within reach.
 fn Atlas.sees(a: Atlas, eye: marrow.Vec3d, to: Pos) -> bool {
     let end = to.middle()
-    let far = apart(eye, end)
-    if far > REACH { return false }
-    let steps = (far * 10.0).to_u64() + 1
-    for i in 0..steps {
-        let t = i.to_f64() / steps.to_f64()
-        let c = cell(eye.x + (end.x - eye.x) * t, eye.y + (end.y - eye.y) * t, eye.z + (end.z - eye.z) * t)
+    if apart(eye, end) > REACH { return false }
+    let way = [end.x - eye.x, end.y - eye.y, end.z - eye.z]
+    let c = cell(eye.x, eye.y, eye.z)
+    let step = [std.num.clamp(to.x - c.x, -1, 1), std.num.clamp(to.y - c.y, -1, 1), std.num.clamp(to.z - c.z, -1, 1)]
+    for _ in 0..16 {
         if c == to { return true }
         let kind = a.kind(c)
         if kind == UNREAD || kind > STREAM { return false }
+        let next = [side_at(c.x, step[0], eye.x, way[0], to.x), side_at(c.y, step[1], eye.y, way[1], to.y), side_at(c.z, step[2], eye.z, way[2], to.z)]
+        if next[0] <= next[1] && next[0] <= next[2] { c.x += step[0] } else if next[1] <= next[2] { c.y += step[1] } else { c.z += step[2] }
     }
-    true
+    false
 }
 
 @derive(Copy, Eq)

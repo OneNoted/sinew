@@ -251,11 +251,7 @@ fn Bot.bore_to(mut bot: Bot, block: Block, o: Mine) needs { Body } fails { Stop 
     let walked = bot.work<bool>("walk to ${target.text()}", 3200) { bot =>
         walk(mut bot, reach(target))
     } catch { Stop.Trouble { kind: .NoPath | .Stuck, .. } => false, _ => ? }
-    let seen = walked && (bot.drive<bool>("see ${target.text()}", 60) { bot =>
-        if !settled(bot) { return .More { why: "standing still to look" } }
-        .Done { value: aim_at(mut bot, eye_of(bot.tick.now.feet), target, 4).is_some() }
-    }?)
-    if !seen { bot.dig_way(target, o)? }
+    if !walked { bot.dig_way(target, o)? }
 }
 
 fn Bot.dig_way(mut bot: Bot, target: Pos, o: Mine) needs { Body } fails { Stop } {
