@@ -92,10 +92,22 @@ priv fn keep_road(mut ways: Ways, mut way: Vec<sinew.Pos>) {
 }
 
 priv fn lost(reason: str, spent: u64) -> bool {
-    reason.contains("could not get to the mine") || spent < 2000000000 && reason.contains("no safe tunnel")
+    reason.contains("could not get to the mine") || reason.contains("water carries me off") || spent < 2000000000 && reason.contains("no safe tunnel")
 }
 
-priv const NOT_THE_PIECE: [str; 5] = ["a player is in the way", "a player needs this block", "died", "time limit", "shift"]
+priv fn walled_in(reason: str) -> bool {
+    reason.contains("I am shut in") || reason.contains("could not get to the mine: nothing leads")
+}
+
+priv fn climbed(mut c: Client, reason: str, now: u64) {
+    if reason == "done" { c.climbs = 0; return }
+    c.climbs += 1
+    c.trapped = true
+    c.rests = now + 10000000000
+    if c.climbs > 3 { c.stranded = true; c.trapped = false }
+}
+
+priv const NOT_THE_PIECE: [str; 7] = ["I am shut in", "water carries me off", "a player is in the way", "a player needs this block", "died", "time limit", "shift"]
 
 priv fn slipped(reason: str, spent: u64) -> bool {
     for part in NOT_THE_PIECE { if reason.contains(part) { return true } }

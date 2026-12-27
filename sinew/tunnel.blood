@@ -59,7 +59,7 @@ priv fn around_cut(mut bot: Bot, p: Pos, tree: bool) -> Option<str> needs { Body
 }
 
 priv fn unsafe_cut(mut bot: Bot, p: Pos, name: str) -> Option<str> needs { Body } {
-    if Body.reserved(p) { return .Some("a player needs this block") }
+    if Body.reserved(p) && !is_ore(name) { return .Some("a player needs this block") }
     if !rock(name) && !planted(name) || is_mine(bot, p) { return .Some("$name is not natural ground") }
     if bot.kit.ground.shapes.of(state_at(bot, p)).water > 0.0 { return .Some("water in $name") }
     let here = stands(bot)
@@ -211,6 +211,7 @@ priv fn enemies(dim: i32, c: Pos) -> Vec<Pos> needs { Body } {
 priv fn Bot.route_to(mut bot: Bot, target: Pos) -> Vec<Pos> needs { Body } fails { Stop } {
     bot.drive<Vec<Pos>>("tunnel to ${target.text()}", 3200) { bot =>
         let here = stands(bot)
+        if adrift(bot) { return .Failed { kind: .NoPath, why: "water carries me off" } }
         if !bot.tick.now.on_ground || !bot.kit.ground.knows(here, 3) { return .More { why: "waiting for solid ground" } }
         if bot.fresh || !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != target.goal() || bot.kit.plan.lo != bot.kit.ground.atlas.lo {
             bot.kit.bore = Bore { avoid: enemies(bot.kit.dim, here), shut: bot.kit.shut.clone(), trail: Set.new() }
@@ -232,6 +233,7 @@ fn Bot.open_rock(mut bot: Bot, c: Pos, o: Mine, ore: str = "") needs { Body } fa
     bot.make_room(name, o)?
     for attempt in 0..2 {
         let opened = bot.work<bool>("open ${c.text()}", 800) { bot =>
+            if adrift(bot) { return .Failed { kind: .Danger, why: "water carries me off" } }
             if !bot.tick.now.on_ground { return .More { why: "landing before digging" } }
             dig(mut bot, c, true)
         } catch {

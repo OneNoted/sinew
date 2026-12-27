@@ -400,7 +400,7 @@ fn strike(mut bot: Bot, mining: bool = false) -> Option<(Kind, str)> needs { Bod
     let .Some(aim) = bot.kit.hands.aim else { return .None }
     let seen = bot.tick.now.target
     let work = if aim.soft > 0 && seen != .Some(aim.to) { aim.first } else { aim.to }
-    if seen is .Some(c) && c != aim.to && stuff_at(mut bot, c) is .Plant {
+    if seen is .Some(c) && c != aim.to && (stuff_at(mut bot, c) is .Plant || mining && block_name(bot, c).ends_with("torch")) {
         let (turn, tilt) = turn_to(bot, aim.point)
         bot.tick.look(aim.point)
         if std.f32.abs(turn) + std.f32.abs(tilt) > 2.0 { return .None }

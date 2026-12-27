@@ -475,14 +475,19 @@ fn Bot.pick_for(mut bot: Bot, b: Block) needs { Body } fails { Stop } {
 
 priv fn Bot.take_ore(mut bot: Bot, b: Block, o: Mine) needs { Body } fails { Stop } {
     let p = b.at
-    if bot.block(p)? == "air" { return }
+    let gone = bot.drive<bool>("look at ${p.text()}", 40) { bot =>
+        if bot.kit.ground.state(p).is_none() && stands(bot).distance(p) < 24.0 && bot.tick.ticks < 20 { return .More { why: "looking at the ore" } }
+        .Done { value: bot.kit.ground.state(p).is_some() && block_name(bot, p) != b.name }
+    }?
+    if gone { return }
     bot.pick_for(b)?
     bot.seal_lava(p)?
-    let _ = bot.drive<bool>("inspect ${p.text()}", 1) { bot =>
-        if block_name(bot, p) != b.name { return .Failed { kind: .Missing, why: "the block changed" } }
+    let there = bot.drive<bool>("inspect ${p.text()}", 1) { bot =>
+        if block_name(bot, p) != b.name { return .Done { value: false } }
         if around_cut(mut bot, p, false) is .Some(reason) { return .Failed { kind: .Danger, why: reason } }
         .Done { value: true }
     }?
+    if !there { return }
     bot.make_room(b.name, o)?
     bot.bore_to(b, o)?
     bot.pick_for(b)?
@@ -509,6 +514,7 @@ priv fn Bot.seal_lava(mut bot: Bot, p: Pos) needs { Body } fails { Stop } {
     let open = bot.drive<Vec<Pos>>("lava by ${p.text()}", 80) { bot =>
         let out: Vec<Pos> = []
         if stands(bot).distance(p) > 7.0 { return .Done { value: out } }
+        if adrift(bot) { return .Done { value: out } }
         if !bot.tick.now.on_ground || !bot.kit.ground.knows(stands(bot), 2) { return .More { why: "checking the ground" } }
         for c in sides(p) {
             if block_name(bot, c) == "lava" && bot.tick.now.on_ground && !touches_me(bot, c) && face_for(mut bot, eye_of(bot.tick.now.feet), c).is_some() { out.push(c) }

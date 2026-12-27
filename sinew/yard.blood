@@ -137,7 +137,7 @@ fn Stage.use_at(mut g: Stage, on: Pos, face: u8, feet: marrow.Vec3d, sneaks: boo
     let cell = if planted(short(name)) { on } else { on.plus(if face == prim.FACE_EAST { 1 } else if face == prim.FACE_WEST { -1 } else { 0 }, if face == prim.FACE_UP { 1 } else if face == prim.FACE_DOWN { -1 } else { 0 }, if face == prim.FACE_SOUTH { 1 } else if face == prim.FACE_NORTH { -1 } else { 0 }) }
     let m = cell.middle()
     let inside = std.f64.abs(feet.x - m.x) < 0.8 && std.f64.abs(feet.z - m.z) < 0.8 && feet.y < cell.y.to_f64() + 0.999 && feet.y + 1.8 > cell.y.to_f64()
-    if inside || g.solid(cell) && g.block(cell) != "lava" { return }
+    if inside || g.solid(cell) && g.block(cell) != "lava" && g.block(cell) != "water" { return }
     let was = marrow.WorldRead.get_block(0, cell.x, cell.y, cell.z)
     marrow.WorldWrite.set_block(0, cell.x, cell.y, cell.z, g.state(block))
     if g.guarded.contains(cell) { g.repairs.push(Repair { at: cell, state: was, tick: g.ticks + 2 }); return }

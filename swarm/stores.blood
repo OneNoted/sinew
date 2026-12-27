@@ -108,7 +108,7 @@ priv fn supplies(box: Chest, bag: Bag, j: Job) -> Vec<str> {
 }
 
 priv fn release_visit(mut crew: Crew, mut c: Client, reason: str) {
-    if c.job.name == "approach" { c.approached = true }
+    if c.job.name == "approach" { c.approached = !c.trapped }
     if c.visit is .Some(i) {
         crew.boxes[i].busy = false
         if reason != "done" {
@@ -163,7 +163,7 @@ priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: 
 
 priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now: u64, closing: bool) -> bool {
     for c in mut clients {
-        if !eligible(c) || c.stranded || !c.job.name.is_empty() { continue }
+        if !eligible(c) || c.stranded || c.trapped || !c.job.name.is_empty() { continue }
         c.waiting = false
         let bag = stock(c.bot.menu, f, j)
         if bag.tool { c.crafted = false }

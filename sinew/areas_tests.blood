@@ -560,3 +560,40 @@ test "areas dig on when the ore is in reach but covered, past a torch as well" {
         }
     }
 }
+
+test "areas the way out of a closed or flooded shaft leads straight up" {
+    for wet in [false, true] {
+        let g = Stage.flat()
+        defer g.close()
+        miner(mut g)
+        if wet { g.give(1, "cobblestone", 32) }
+        g.build("stone", at(-9, 56, -9), at(9, 72, 9))
+        g.build("air", HOME, HOME.up())
+        if wet { g.build("air", HOME, HOME.up(2)); g.build("water", HOME, HOME.up()) }
+        provide { marrow.SimHost(g.sim), Body.Live } {
+            assert plays(mut g, 1500) { bot => try bot.dig_out() } == "test: done"
+            assert g.body.pos.y >= 72.0
+        }
+    }
+}
+
+priv fn took(mut bot: Bot, piece: Piece) needs { Body } fails { Stop } {
+    let r = bot.harvest_piece(piece)?
+    if r.left > 0 { fail trouble("counted as left ${std.text.join(r.why, " ")}") }
+}
+
+test "areas a torch on the ore comes off and ore that is gone counts as done" {
+    let g = Stage.flat()
+    defer g.close()
+    quarry(mut g)
+    g.build("air", HOME, at(0, 65, 2))
+    let p = at(0, 64, 3)
+    g.put(GEM, p)
+    g.put("wall_torch", at(0, 64, 2))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 600) { bot => try job(mut bot, area(p, p), 1) } == "test: done"
+        assert g.carries(GEM) == 1
+        let gone = Piece { blocks: [Block { at: p, name: GEM }] }
+        assert plays(mut g, 200) { bot => try took(mut bot, gone) } == "test: done"
+    }
+}

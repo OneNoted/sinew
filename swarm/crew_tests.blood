@@ -231,3 +231,16 @@ test "a vein is not blamed for a worker in a bad spot" {
     release_lot(mut crew, mut bots[0], "gave up, lava or danger", 1000)
     assert crew.lots[0].tried.len() == 1
 }
+
+test "a trapped miner digs himself out before he gets new work" {
+    let crew = Crew { lots: [Lot { at: sinew.at(0, 0, 0) }] }
+    let bots: Vec<Client> = [worker(0, 0.0)]
+    bots[0].lot = .Some(0)
+    release_lot(mut crew, mut bots[0], "gave up, could not get to the mine: I am shut in at 0 0 0", 0)
+    assert bots[0].trapped && crew.lots[0].tried.is_empty()
+    for i in 0..3u64 { climbed(mut bots[0], "gave up, lava or danger over my head", i); assert bots[0].trapped && !bots[0].stranded }
+    climbed(mut bots[0], "gave up, lava or danger over my head", 3)
+    assert !bots[0].trapped && bots[0].stranded
+    climbed(mut bots[0], "done", 4)
+    assert bots[0].climbs == 0
+}

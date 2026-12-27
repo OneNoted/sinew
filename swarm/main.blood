@@ -175,6 +175,8 @@ priv struct Client {
     approached: bool = false
     stranded: bool = false
     lost: u64 = 0
+    trapped: bool = false
+    climbs: u64 = 0
     over: bool = false
     rests: u64 = 0
     way: Vec<sinew.Pos> = []
@@ -376,6 +378,8 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
                 clients[i].reviving = true
                 keep_road(mut world.ways, mut clients[i].way)
                 clients[i].stranded = false
+                clients[i].trapped = false
+                clients[i].lost = 0
                 clients[i].approached = false
                 release_lot(mut crew, mut clients[i], "died", now)
                 release_visit(mut crew, mut clients[i], "died")

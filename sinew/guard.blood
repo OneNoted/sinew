@@ -71,8 +71,9 @@ priv fn view_after(bot: Bot) -> (f64, f64) {
     let (yaw, pitch) = (bot.tick.now.yaw, bot.tick.now.pitch)
     if bot.tick.look is .Some(to) {
         let (dy, dp) = turn_to(bot, to)
-        yaw += std.num.clamp(dy, - bot.rules.turn, bot.rules.turn)
-        pitch += std.num.clamp(dp, - bot.rules.turn, bot.rules.turn)
+        let most: f32 = if bot.rules.snaps { 180.0 } else { bot.rules.turn }
+        yaw += std.num.clamp(dy, - most, most)
+        pitch += std.num.clamp(dp, - most, most)
     }
     (yaw.to_f64(), pitch.to_f64())
 }
