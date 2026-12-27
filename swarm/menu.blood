@@ -41,10 +41,8 @@ priv fn pass_direct(mut r: std.bytes.Reader) fails { Bad } {
 }
 
 priv fn pass_filtered(mut r: std.bytes.Reader) fails { Bad } {
-    for _ in 0..2 {
-        let _ = text(mut r, 32767)?
-        if byte(mut r)? == 0 { return }
-    }
+    let _ = text(mut r, 32767)?
+    if byte(mut r)? != 0 { let _ = text(mut r, 32767)? }
 }
 
 priv fn pass_burst(mut r: std.bytes.Reader) fails { Bad } {
@@ -59,12 +57,15 @@ priv fn pass_brew(mut r: std.bytes.Reader) fails { Bad } {
     let effects = bounded(mut r, 256)?
     for _ in 0..effects {
         let _ = number(mut r)?
+        let hidden = true
         for _ in 0..64 {
             let _ = number(mut r)?
             let _ = number(mut r)?
             skip(mut r, 3)?
-            if byte(mut r)? == 0 { break }
+            hidden = byte(mut r)? != 0
+            if !hidden { break }
         }
+        if hidden { fail Bad { why: "effects behind effects without an end" } }
     }
     if byte(mut r)? != 0 { let _ = text(mut r, 32767)? }
 }
@@ -90,13 +91,13 @@ priv fn patch(mut r: std.bytes.Reader, spells: [u64], mut s: Stack, deep: u64 = 
             2 => s.life = bounded(mut r, 2147483647)?.to_u32()
             3 => s.damage = bounded(mut r, 2147483647)?.to_u32()
             4 => s.flags |= marrow.ITEM_FLAG_UNBREAKABLE
-            0 | 6 | 9 | 50 | 62 => {
+            0 | 6 | 9 | 22 | 50 | 62 => {
                 pass_tag(mut r)?
                 if component == 6 { s.flags |= marrow.ITEM_FLAG_CUSTOM_NAME }
             }
             10 => { let _ = text(mut r, 32767)? }
             11 => { let lines = bounded(mut r, 256)?; for _ in 0..lines { pass_tag(mut r)? } }
-            12 | 19 | 31 | 49 | 66 | 76 => { let _ = number(mut r)? }
+            12 | 19 | 31 | 49 | 66 | 76 | 94 | 96 | 97 | 98 | 112 => { let _ = number(mut r)? }
             13 | 46 => {
                 let size = bounded(mut r, 256)?
                 let stored = component == 46

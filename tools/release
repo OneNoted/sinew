@@ -36,6 +36,6 @@ for name in ask.parse_args().mod:
     if done.returncode:
         stop(f"marrow pack failed\n{done.stdout}{done.stderr}")
     layer = json.loads(done.stdout.strip().splitlines()[-1])["layers"][0]
-    version = layer["file"].removeprefix(f"{name}-").removesuffix(".marrow")
+    version = layer["file"].removeprefix(name.replace("_", "-") + "-").removesuffix(".marrow")
     print(OUT / layer["file"])
     print(json.dumps({"kind": layer["kind"], "blake3": layer["blake3"], "size": layer["size"], "urls": [f"{HOME}/v{version}/{layer['file']}"]}, indent=2))

@@ -416,6 +416,11 @@ test "items as the game writes them are read to their last byte" {
         ("chest", "01a00301003f010a030001780000000100"),
         ("bees", "01960c010050010b0a0005d804"),
         ("pot", "01940301004d000000018e09010000"),
+        ("three arrows", "01ed0b0100340288080100008808010100160a00"),
+        ("tropical fish", "018a090300608108610e620b"),
+        ("salmon", "01880901005e02"),
+        ("axolotl", "018b09020070043e0a0300034167650000000100"),
+        ("book with a filter", "01f40a0100390102686901026869"),
     ]
     let none = Vec.new<u64>()
     let wrong = Vec.new<str>()
