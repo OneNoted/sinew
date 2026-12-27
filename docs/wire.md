@@ -2,9 +2,9 @@
 
 `Bot.advance` runs one tick with state held by the caller. Marrow supplies that state to `play`. The wire client holds a bot per connection and provides `Body.Remote`. The library already works out the next movement from the final keys, the turn and nearby collision boxes. The client takes that movement once and sends the position, rotation and flags. The server's position always wins.
 
-The shared map keeps one copy of each section. Its first viewer writes changes to a ring of 8,192 entries. A gap makes the library reread its local ground. Each player still keeps an atlas, the nearby sections in the planner's format, routes, entities, recipes and inventory. Splitting one job among players will also need to reserve trees, veins and chest space and to release each reservation on failure.
+The shared map keeps one copy of each section. Its first viewer writes changes to a ring of 8,192 entries. A gap makes the library reread its local ground. Each player still keeps an atlas, the nearby sections in the planner's format, routes, entities, recipes and inventory. The foreman reserves work, paths and storage for a shared order.
 
-The client waits for the server to change blocks and inventory. Menu clicks report no predicted changes and an empty cursor. A changed slot or a nonempty cursor comes back from the server. Each client knows only the recipes the server has sent it. A stack patch it cannot read ends that connection. There is no physical keyboard, mouse, rendered tooltip or access to another player's bag. Block shapes are the game's sample at the origin. Unusual shapes can depend on neighbours. Combat, other dimensions, arbitrary component patches and the effects of potions are outside the tested scope.
+The client waits for the server to change blocks and inventory. Menu clicks report no predicted changes and an empty cursor. A changed slot or a nonempty cursor comes back from the server. Each client knows only the recipes the server has sent it. A stack patch it cannot read ends that connection. There is no physical keyboard, mouse, rendered tooltip or access to another player's bag. Block shapes are the game's sample at the origin. Unusual shapes can depend on neighbours. Other dimensions, arbitrary component patches and the effects of potions are outside the tested scope.
 
 ## Reading the numbers
 
@@ -32,3 +32,28 @@ The natural forest run took 134.32 seconds. The report counted 21 trees, with no
 * Section 4.1 squares the threshold twice. The server compares squared displacement less squared velocity with 100 times the movement packet count, or 300 times that count during fall flight. The constants come from the server's movement handler.
 * Section 4.3 gives 45 ticks for stone by hand. Stone needs a correct tool for drops. The divisor in the game's destroy progress calculation is 100 without one and 30 with one. With hardness 1.5 and speed 1 that is 150 ticks by hand.
 * Section 6.1 lists the crafting slots in columns. Both grids run across a row first. The player's slots 1 and 2 are the top row, 3 and 4 the bottom row. On a table, 1 through 3 are the top row. The positions come from the game's crafting menu.
+
+## Giving the crew an order
+
+Use a local offline survival server. Put down the chests first. The launcher builds the wire program and replaces itself with that process. The server runs separately.
+
+```sh
+tools/swarm fell --area "240 50 240 360 120 360" --store "295 66 305" --store "303 66 305" --bots 100 --server localhost:25565
+tools/swarm mine "*iron_ore" --area "252 10 252 347 60 347" --store "295 66 305" --bots 20 --server localhost:25565
+```
+
+The corners are inclusive. Quote the ore pattern. Each horizontal side can span up to 1,024 blocks, with heights from -64 through 319. The survey stops above 65,536 entries, counting both trunks and roots. The crew can keep its harvest in its bags if no storage is given. Ctrl-C releases the controls, closes menus and leaves. An interrupted or incomplete order exits with a failure. The five-second display estimates the time left from the rate of completed pieces. It can be optimistic while workers retry hard pieces or return to storage. Chest counts are the last contents seen, with unopened chests listed separately.
+
+The foreman reads each visible chunk column once. It sends the nearest available scout to an unseen column. The library groups ore in touching veins and trees by their feet. A lock on connected logs keeps two workers out of the same crown. A free worker gets the cheapest available piece by horizontal distance plus twice the height change. Starts are at least 25 ms apart. A failed tree can pass its checked trunk to the next worker even after the foot is gone. A piece has up to three distinct workers, with 180 seconds per attempt. A visit has 120 seconds. Disconnected clients can rejoin up to three times. The final report lists failed attempts, including refusals to cut a structure, and labels blocks outside the current view as unverified. A report can include logs in the test houses.
+
+One thread shares the world and the collision shapes. Each bot has its own nearby atlas and allocates planner nodes in pages of 512. The planner and the last check before swinging protect tunnel floors for the order. The miners avoid opening rock in the column of another worker or its eight neighbours from the worker's floor upward. A miner records points along the walk for coming back to the surface. A failed route home leaves the worker with its inventory and lets the others carry on. The client follows server corrections. It does not simulate player pushes.
+
+A chest has one visitor at a time, including the final approach and all slot changes. Other carriers can walk to a staging distance of seven blocks. This reserves all free space for the visitor. A worker checks its bag, tools in known chests, and crafting materials. Crafting takes priority over a trip longer than 20 blocks if the worker has materials. This distance is an estimate. Workers can cut wood by hand. Miners without a suitable pick wait for supplies. Food requests take one item at a time. A recent cut gives the worker first choice of nearby drops for eight seconds. Merging stacks and automatic collection can change ownership. Workers record visible drops and try to collect the last ones separately. High leaves, water and holes can keep drops out of reach.
+
+The server supplies the tick rate, down to one tick a second. Workers use the library's survival routines during jobs and when exposed while waiting. The wire body recognizes common hostile types and checks the crosshair against blocks and other living entities before swinging. Death releases the piece and requests a respawn. A replacement tool may be needed. Recovering a dead worker's whole inventory is not guaranteed.
+
+## Checking a crew
+
+Run `live/cases/crew.py` with the compiled binary, a fresh output directory and the number of workers. Use a private `TMPDIR` and prepare its first world before starting other cases. The case copies the same saved world from that directory for every crew. Use `--mine` for natural iron, `--fault` for ten kicks and ten kills, and `--night` for normal difficulty. A limit sends Ctrl-C and fails the check. The small `--supplies`, `--supplies --mine` and `--full` cases use two players, two chests and ten ticks a second.
+
+The large cases use an unmodified 26.4.1 survival server with seed 4242, view and simulation distances of three chunks, 110 slots and a heap limit of 2300M or 3500M for 50 or more players. Each worker starts with an Efficiency V netherite tool and 32 bread. The five chests start empty. The forest covers 121 by 121 blocks from heights 50 to 120. The iron area covers 96 by 96 from 10 to 60. The checks read the saved terrain, all the blocks of both houses and the chest inventories after shutdown. They reject stalls, missing coordinates and missing goods. A benchmark line prints even when the check fails.
