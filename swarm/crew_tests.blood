@@ -32,3 +32,32 @@ test "adjoining trunks wait even when another worker is idle" {
     crew.lots[0].done = true
     assert choose(crew, bots) == .Some((1, 1))
 }
+test "chest space and tools belong to one visitor until release" {
+    let p = sinew.at(1, 64, 0)
+    let crew = Crew { boxes: [Chest { at: p, known: true }] }
+    crew.boxes[0].items.insert("iron_pickaxe", 1)
+    crew.boxes[0].space.insert("raw_iron", 2)
+    assert !fits(crew.boxes[0], "diamond") && fits(crew.boxes[0], "raw_iron")
+    let a = worker(0, 0.0)
+    let b = worker(1, 2.0)
+    let j = Job { name: "mine", item: "*iron_ore" }
+    assert send_to_store(mut crew, mut a, Bag {}, j, false, 1)
+    assert a.job.take[0] == "iron_pickaxe"
+    assert !send_to_store(mut crew, mut b, Bag {}, j, false, 1) && b.waiting
+    release_visit(mut crew, mut a, "done")
+    assert !crew.boxes[0].busy
+}
+test "a claimed floor survives the worker and nearby heads are protected" {
+    let p = sinew.at(2, 30, -1)
+    let w = Ways {}
+    let _ = w.floors.insert(p.down())
+    w.feet.insert(0, p)
+    assert reserved(w, p.down(), 0)
+    assert reserved(w, p.up(10), 1)
+    assert reserved(w, p.plus(1, 0, 0), 1)
+    assert !reserved(w, p.plus(1, 0, 0), 0)
+    w.cuts.push(Cut { at: p, owner: 0, until: 10 })
+    assert neighbour(w, 1, p.middle()) && !neighbour(w, 0, p.middle())
+    let _ = w.feet.remove(0)
+    assert !neighbour(w, 1, p.middle()) && reserved(w, p.down(), 1)
+}

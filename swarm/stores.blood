@@ -1,0 +1,156 @@
+namespace swarm
+
+priv struct Chest {
+    at: sinew.Pos
+    busy: bool = false
+    known: bool = false
+    room: u64 = 0
+    items: Map<str, u32> = Map.new()
+    space: Map<str, u32> = Map.new()
+    failures: Vec<u64> = []
+}
+
+priv fn observe(mut chest: Chest, m: Menu, f: Facts) {
+    if m.id == 0 || m.slots.len() <= 36 { return }
+    chest.known = true
+    chest.items.clear()
+    chest.space.clear()
+    chest.room = 0
+    for i in 0..m.slots.len() - 36 {
+        let s = m.slots[i]
+        if s.count == 0 { chest.room += 1; continue }
+        let item = f.items.get_view(s.id) ?? continue
+        let n = chest.items.get(item.name) ?? 0
+        chest.items.insert(item.name.clone(), n + s.count)
+        let free = chest.space.get(item.name) ?? 0
+        chest.space.insert(item.name.clone(), free + item.stack.saturating_sub(s.count))
+    }
+}
+
+priv fn fits(chest: Chest, name: str) -> bool {
+    !chest.known || chest.room > 0 || (chest.space.get(name) ?? 0) > 0
+}
+
+priv struct Bag {
+    deliver: Vec<str> = []
+    wood: u32 = 0
+    slots: u64 = 0
+    tool: bool = false
+    food: bool = false
+}
+
+priv fn tier(name: str) -> u64 {
+    if name.contains("diamond") || name.contains("gold_ore") || name.contains("emerald") || name.contains("redstone") { return 3 }
+    if name.contains("iron_ore") || name.contains("lapis") || name.contains("copper") { return 2 }
+    if name.contains("ancient_debris") { return 4 }
+    1
+}
+
+priv fn useful(name: str, j: Job) -> bool {
+    if j.name == "fell" { return name.ends_with("_axe") }
+    if !name.ends_with("_pickaxe") { return false }
+    let level = if name.starts_with("diamond") || name.starts_with("netherite") { 4u64 } else if name.starts_with("iron") { 3 } else if name.starts_with("stone") || name.starts_with("copper") { 2 } else { 1 }
+    level >= tier(j.item)
+}
+
+priv fn stock(m: Menu, f: Facts, j: Job) -> Bag {
+    let bag = Bag {}
+    for i in 0..36u64 {
+        let slot = bag_slot(i)
+        if slot >= m.bag.len() || m.bag[slot].count == 0 { continue }
+        let s = m.bag[slot]
+        let item = f.items.get_view(s.id) ?? continue
+        bag.slots += 1
+        bag.food = bag.food || item.food > 0
+        bag.tool = bag.tool || useful(item.name, j)
+        let wood = item.name.ends_with("_log") || item.name.ends_with("_stem")
+        if wood { bag.wood += s.count }
+        let ore = item.name.ends_with("_ore") || item.name.starts_with("raw_") || item.name is "coal" | "diamond" | "redstone" | "lapis_lazuli" | "emerald" | "quartz" | "gold_nugget" | "ancient_debris"
+        if (wood || ore) && !bag.deliver.contains(item.name) { bag.deliver.push(item.name.clone()) }
+    }
+    move bag
+}
+
+priv fn supplies(box: Chest, bag: Bag, j: Job) -> Vec<str> {
+    let out: Vec<str> = []
+    if !bag.tool {
+        for material in ["netherite", "diamond", "iron", "copper", "stone", "wooden", "golden"] {
+            let item = if j.name == "fell" { "${material}_axe" } else { "${material}_pickaxe" }
+            if useful(item, j) && box.items.contains(item) { out.push(move item); break }
+        }
+    }
+    if !bag.food {
+        for food in ["cooked_beef", "cooked_porkchop", "golden_carrot", "bread", "baked_potato", "apple"] {
+            if box.items.contains(food) { out.push(food.clone()); break }
+        }
+    }
+    move out
+}
+
+priv fn release_visit(mut crew: Crew, mut c: Client, reason: str) {
+    if c.visit is .Some(i) {
+        crew.boxes[i].busy = false
+        if reason != "done" {
+            crew.boxes[i].failures.push(c.bot.view.id)
+            crew.boxes[i].known = false
+        }
+    }
+    c.visit = .None
+    c.job = Job {}
+    c.bot.finished = false
+    c.bot.hand.start = 0
+}
+
+priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: bool, now: u64) -> bool {
+    let (price, choice) = (1.0e20f64, 0u64)
+    let job = Job {}
+    let waiting = false
+    for i in 0..crew.boxes.len() {
+        let box = crew.boxes[i]
+        if box.failures.contains(c.bot.view.id) { continue }
+        let give: Vec<str> = []
+        if deliver { for name in bag.deliver { if fits(box, name) { give.push(name.clone()) } } }
+        let take = if deliver { Vec.new<str>() } else { supplies(box, bag, j) }
+        if deliver && give.is_empty() || !deliver && box.known && take.is_empty() { continue }
+        if box.busy { waiting = true; continue }
+        let distance = location(c.bot).distance(box.at)
+        if distance >= price { continue }
+        price = distance
+        choice = i
+        job = Job { name: "chest", store: .Some(box.at), give, take }
+    }
+    if !deliver && j.name == "fell" && !bag.tool && bag.wood >= 3 && !c.crafted && price > 20.0 {
+        c.crafted = true
+        c.job = Job { name: "craft", item: "wooden_axe" }
+    } else if job.name != "" {
+        c.visit = .Some(choice)
+        crew.boxes[choice].busy = true
+        c.job = move job
+    } else {
+        if deliver && !waiting { crew.stop = "No reachable chest has room for ${bag.deliver[0]}." }
+        c.waiting = waiting && (deliver || !bag.tool && j.name == "mine")
+        return false
+    }
+    c.since = now
+    true
+}
+
+priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now: u64, closing: bool) -> bool {
+    for c in mut clients {
+        if !eligible(c) || !c.job.name.is_empty() { continue }
+        c.waiting = false
+        let bag = stock(c.bot.menu, f, j)
+        let deliver = !crew.boxes.is_empty() && !bag.deliver.is_empty() && (closing || bag.slots >= 31 || bag.wood >= 256)
+        if !deliver && (closing || bag.tool && bag.food) { continue }
+        if send_to_store(mut crew, mut c, bag, j, deliver, now) { return true }
+    }
+    false
+}
+
+priv fn visit(mut bot: sinew.Bot, j: Job, p: sinew.Pos) needs { sinew.Body } fails { sinew.Stop } {
+    if bot.here()?.distance(p) > 16.0 { bot.goto(sinew.near(p, 4))? }
+    if j.give.is_empty() && j.take.is_empty() { bot.open(p)?; bot.close_screen()? }
+    for name in j.take { bot.take(name, 1, at: .Some(p))? }
+    for name in j.give { bot.store(name, at: .Some(p))? }
+}
+

@@ -2,6 +2,8 @@ namespace swarm
 
 priv struct Job {
     name: str = ""
+    take: Vec<str> = []
+    give: Vec<str> = []
     piece: Option<sinew.Piece> = .None
     home: bool = false
     area: Option<sinew.Area> = .None
@@ -39,6 +41,7 @@ priv fn started(scene: Scene) -> bool {
 }
 
 priv fn work(mut bot: sinew.Bot, j: Job, index: u64) needs { sinew.Body } fails { sinew.Stop } {
+    if j.name == "chest" && j.store is .Some(p) { visit(mut bot, j, p)?; return }
     if j.piece is .Some(piece) {
         let report = bot.harvest_piece(piece)?
         if report.left > 0 { fail .Trouble { kind: .NoPath, why: std.text.join(report.why, ", ") } }
@@ -91,7 +94,7 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
     let before = std.sys.Clock.now()
     provide { Wire.Client(w, b, input), sinew.Body.Remote } {
         let index = b.view.id
-        brain.advance(job.name, rules: sinew.Rules { alone: true, defends: false }) { bot => try work(mut bot, job, index) }
+        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: false }) { bot => try work(mut bot, job, index) }
     }
     let after = std.sys.Clock.now()
     let c = input.with_mutex { keys => std.mem.replace(mut keys, Controls {}) }

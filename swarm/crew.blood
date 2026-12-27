@@ -12,6 +12,8 @@ priv struct Lot {
 }
 
 priv struct Crew {
+    boxes: Vec<Chest> = []
+    stop: str = ""
     census: sinew.Census = sinew.Census.new()
     lots: Vec<Lot> = []
     divided: bool = false
@@ -85,7 +87,7 @@ priv fn choose(crew: Crew, clients: Vec<Client>) -> Option<(u64, u64)> {
     let busy: Set<u64> = Set.new()
     for l in crew.lots { if l.owner.is_some() && l.group != 0 { let _ = busy.insert(l.group) } }
     for i in 0..clients.len() {
-        if !eligible(clients[i]) || clients[i].lot.is_some() { continue }
+        if !eligible(clients[i]) || clients[i].lot.is_some() || !clients[i].job.name.is_empty() || clients[i].waiting { continue }
         let here = location(clients[i].bot)
         for k in 0..crew.lots.len() {
             let l = crew.lots[k]
@@ -139,7 +141,17 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
     for c in mut clients {
         if c.bot.phase is .Closed && c.retries < 3 { pending = true }
         if c.bot.phase is .Login | .Configure || c.reviving { pending = true }
-        let .Some(k) = c.lot else { continue }
+        let .Some(k) = c.lot else {
+            if c.job.name.is_empty() { continue }
+            if c.bot.finished {
+                let end = c.brain.standing()
+                release_visit(mut crew, mut c, end.doing)
+            } else if now - c.since > 120000000000 {
+                release_visit(mut crew, mut c, "time limit")
+                stop_work(mut c)?
+            } else { pending = true }
+            continue
+        }
         if crew.lots[k].piece is .Some(piece) && piece.checkpoint(c.brain) is .Some(saved) {
             crew.lots[k].piece = .Some(saved.clone())
         }
@@ -152,6 +164,12 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         } else { pending = true }
     }
     if now < crew.dispatch { return false }
+    let closing = crew.divided && !crew.lots.any({ l => available(l, clients.len()) })
+    if crew.divided && errands(mut crew, mut clients, w.facts, o.job, now, closing) {
+        crew.dispatch = now + 25000000
+        return false
+    }
+    if !crew.stop.is_empty() { return true }
     if choose(crew, clients) is .Some(pair) {
         let (i, k) = pair
         clients[i].lot = .Some(k)
@@ -183,5 +201,6 @@ priv fn finished_order(crew: Crew) -> bool needs { std.sys.Stdio } {
         std.sys.Stdio.eprintln("left ${p.x} ${p.y} ${p.z} $why")
     }
     std.sys.Stdio.eprintln("order $done done $left left ${crew.dead} dead ${crew.gone} disconnected")
-    crew.divided && left == 0
+    if !crew.stop.is_empty() { std.sys.Stdio.eprintln(crew.stop) }
+    crew.divided && left == 0 && crew.stop.is_empty()
 }

@@ -14,6 +14,7 @@ priv struct Speed { speed: f32 = 1.0, correct: bool = false }
 priv struct Attribute { key: u64, slot: str, op: u32, amount: f64 }
 
 priv struct Item {
+    name: str = ""
     key: u64
     stack: u32
     durability: u32
@@ -79,12 +80,13 @@ priv fn facts(data: [u8]) -> Facts fails { Bad } {
         s.facts.box_count = count
     }
     for _ in 0..integer(mut r)? {
-        let key = prim.id_hash_full(label(mut r)?)
+        let label_text = label(mut r)?
+        let key = prim.id_hash_full(label_text)
         let stack = integer(mut r)?
         let durability = integer(mut r)?
         let food = integer(mut r)?
         let saturation = real(mut r)?
-        let item = Item { key, stack, durability, food, saturation }
+        let item = Item { name: label_text.replace("minecraft:", ""), key, stack, durability, food, saturation }
         for _ in 0..integer(mut r)? {
             let attr = prim.id_hash_full(label(mut r)?)
             let slot = label(mut r)?

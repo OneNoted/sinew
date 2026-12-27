@@ -50,17 +50,3 @@ priv fn remember(mut ways: Ways, mut c: Client, now: u64) {
     }
 }
 
-test "a claimed floor survives the worker and nearby heads are protected" {
-    let p = sinew.at(2, 30, -1)
-    let w = Ways {}
-    let _ = w.floors.insert(p.down())
-    w.feet.insert(0, p)
-    assert reserved(w, p.down(), 0)
-    assert reserved(w, p.up(10), 1)
-    assert reserved(w, p.plus(1, 0, 0), 1)
-    assert !reserved(w, p.plus(1, 0, 0), 0)
-    w.cuts.push(Cut { at: p, owner: 0, until: 10 })
-    assert neighbour(w, 1, p.middle()) && !neighbour(w, 0, p.middle())
-    let _ = w.feet.remove(0)
-    assert !neighbour(w, 1, p.middle()) && reserved(w, p.down(), 1)
-}
