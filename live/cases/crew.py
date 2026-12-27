@@ -146,7 +146,7 @@ def run(folder, seed, binary, count, mine, fault, rate, night, limit):
     assert len(before) == amount + len(left)
 
 
-def supplies(folder, binary):
+def supplies(folder, binary, mine, full):
     server = Server(folder, FLAT, heap="1800M")
     log = folder / "crew.log"
     boxes = [(-3, -60, -3), (3, -60, -3)]
@@ -155,32 +155,51 @@ def supplies(folder, binary):
         server.tell("forceload add -32 -32 32 32")
         time.sleep(2)
         server.tell("gamerule random_tick_speed 0")
-        args = [binary, "fell", "--area", "-16 -60 2 16 -45 22", "--wait", "--bots", "2", "--server", f"localhost:{server.port}"]
+        order = ["mine", "*iron_ore"] if mine else ["fell"]
+        tool = "netherite_pickaxe" if mine else "netherite_axe"
+        args = [binary, *order, "--area", "-16 -60 2 16 -45 22", "--wait", "--bots", "2", "--server", f"localhost:{server.port}"]
         for p in boxes:
             server.tell(f"setblock {coords(p)} chest")
-            server.tell(f"item replace block {coords(p)} container.0 with netherite_axe[enchantments={{efficiency:5}}]")
-            server.tell(f"item replace block {coords(p)} container.1 with bread 4")
+            if full:
+                for slot in range(27):
+                    server.tell(f"item replace block {coords(p)} container.{slot} with cobblestone 64")
+            else:
+                server.tell(f"item replace block {coords(p)} container.0 with {tool}[enchantments={{efficiency:5}}]")
+                server.tell(f"item replace block {coords(p)} container.1 with bread 4")
             args += ["--store", coords(p)]
         for x in (-5, 5):
-            server.tell(f"fill {x-1} -58 3 {x+1} -56 5 oak_leaves[persistent=false,distance=1]")
-            server.tell(f"fill {x} -60 4 {x} -57 4 oak_log")
+            if mine:
+                server.tell(f"fill {x} -60 4 {x} -59 5 iron_ore")
+            else:
+                server.tell(f"fill {x-1} -58 3 {x+1} -56 5 oak_leaves[persistent=false,distance=1]")
+                server.tell(f"fill {x} -60 4 {x} -57 4 oak_log")
         with log.open("w") as out, subprocess.Popen(args, stdout=out, stderr=out) as client:
             try:
                 until(lambda: "ready 2 " in log.read_text(), 45, "both players")
+                if full:
+                    server.tell(f"give @a {tool}[enchantments={{efficiency:5}}]")
+                    server.tell("give @a bread 2")
                 server.tell("tick rate 10")
                 time.sleep(.5)
                 server.tell("say sinew-go")
-                assert client.wait(120) == 0
+                assert client.wait(120) == int(full)
             finally:
                 if client.poll() is None:
                     client.kill()
     finally:
         server.stop()
     world = World(folder / "world")
-    assert not world.find("_log", (0, -60, 4), 12)
-    totals = {name: sum(world.items(p).get(name, 0) for p in boxes) for name in ("bread", "netherite_axe", "oak_log")}
-    assert totals == {"bread": 6, "netherite_axe": 0, "oak_log": 8}, totals
-    assert "order 2 done 0 left" in log.read_text() and "stuck" not in log.read_text().lower()
+    lines = log.read_text()
+    assert "stuck" not in lines.lower() and "time limit" not in lines and "took more than" not in lines
+    if full:
+        assert "No reachable chest has room for" in lines
+        assert all(world.items(p) == {"cobblestone": 27*64} for p in boxes)
+        return
+    assert not world.find("iron_ore" if mine else "_log", (0, -60, 4), 12)
+    product = "raw_iron" if mine else "oak_log"
+    totals = {name: sum(world.items(p).get(name, 0) for p in boxes) for name in ("bread", tool, product)}
+    assert totals == {"bread": 6, tool: 0, product: 8}, totals
+    assert "order 2 done 0 left" in lines
 
 
 if __name__ == "__main__":
@@ -189,14 +208,15 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("count", type=int)
     parser.add_argument("--supplies", action="store_true")
+    parser.add_argument("--full", action="store_true")
     parser.add_argument("--mine", action="store_true")
     parser.add_argument("--fault", action="store_true")
     parser.add_argument("--night", action="store_true")
     parser.add_argument("--rate", type=int, default=20)
     parser.add_argument("--limit", type=int, default=1800)
     args = parser.parse_args()
-    if args.supplies:
-        supplies(args.folder, args.binary)
+    if args.supplies or args.full:
+        supplies(args.folder, args.binary, args.mine, args.full)
         sys.exit(0)
     seed = Path(os.environ["TMPDIR"]) / "seed"
     if not (seed / "world").exists():
