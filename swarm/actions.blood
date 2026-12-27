@@ -9,6 +9,7 @@ priv struct Hand {
     sent: u64 = 0
     used: u64 = 0
     start: u64 = 0
+    setup: u64 = 0
 }
 
 @derive(Copy)
@@ -182,6 +183,7 @@ priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) needs { st
 }
 
 priv fn movement(mut b: Bot, c: Controls, brain: sinew.Bot) fails { Bad } {
+    if b.v.flags & marrow.PLAYER_FLAG_DEAD != 0 { return }
     let old = b.v.flags
     let moved = brain.predicted(mut b.v)
     if (b.hand.keys ^ c.keys) & 127 != 0 {

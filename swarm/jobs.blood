@@ -1,0 +1,98 @@
+namespace swarm
+
+priv struct Job {
+    name: str = ""
+    home: bool = false
+    area: Option<sinew.Area> = .None
+    to: Option<sinew.Pos> = .None
+    store: Option<sinew.Pos> = .None
+    item: str = ""
+    count: u32 = 1
+}
+
+priv fn coords(raw: str, n: u64) -> Option<Vec<i32>> {
+    let v: Vec<i32> = []
+    for part in raw.split(" ") {
+        if part.is_empty() { continue }
+        let x = std.num.parse_i64(part) ?? return .None
+        if x < -30000000 || x > 30000000 { return .None }
+        v.push(x.to_i32())
+    }
+    if v.len() != n { return .None }
+    .Some(move v)
+}
+
+priv fn valid(j: Job) -> bool {
+    match j.name {
+        "" | "lumber" => true
+        "goto" | "spread" => j.to.is_some()
+        "fell" | "mine" => j.area.is_some()
+        "craft" | "collect" => !j.item.is_empty()
+        _ => false
+    }
+}
+
+priv fn started(scene: Scene) -> bool {
+    for msg in scene.chat { if msg.line.contains("sinew-go") { return true } }
+    false
+}
+
+priv fn work(mut bot: sinew.Bot, j: Job, index: u64) needs { sinew.Body } fails { sinew.Stop } {
+    if j.to is .Some(p) {
+        if j.name == "spread" { bot.goto(sinew.Goal.Column { x: p.x + (index % 10).to_i32(), z: p.z + (index / 10).to_i32() })? }
+        else { bot.goto(p)? }
+    }
+    if j.name == "craft" { bot.craft(j.item, j.count)? }
+    if j.name == "collect" || j.name == "lumber" {
+        let item = if j.name == "lumber" { "oak_log" } else { j.item.clone() }
+        bot.collect(item, if j.name == "lumber" { 17 } else { j.count })?
+        if j.name == "lumber" { bot.craft("crafting_table")? }
+        if j.store.is_some() || j.name == "lumber" { bot.store(item, at: j.store)? }
+    }
+    if j.area is .Some(area) {
+        let home = bot.here()?
+        let mine = j.name == "mine"
+        let store = j.store
+        let ore = if j.item.is_empty() { "*diamond_ore" } else { j.item.clone() }
+        let report = if mine { bot.mine(ore, area, store: store)? } else { bot.fell(area, store: store)? }
+        bot.log("area report ${report.done} done ${report.left} left ${report.unseen} unseen ${std.text.show(report.why)}")?
+        if j.home { bot.goto(home)? }
+    }
+}
+
+priv struct Timing {
+    library: u64 = 0
+    body: u64 = 0
+    wire: u64 = 0
+    ticks: u64 = 0
+}
+
+@inline
+priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job: Job) needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
+    let from = std.sys.Clock.now()
+    let hit = crosshair(w, b)
+    b.v.target_kind = marrow.TARGET_NONE
+    if hit is .Some(h) {
+        b.v.target_kind = marrow.TARGET_BLOCK
+        b.v.target_bx = h.at.x
+        b.v.target_by = h.at.y
+        b.v.target_bz = h.at.z
+        b.v.target_face = h.face
+    }
+    let input = std.sync.Shared.new_mutex(Controls { keys: b.hand.keys })
+    defer std.sync.Shared.release_mutex(move input)
+    let before = std.sys.Clock.now()
+    provide { Wire.Client(w, b, input), sinew.Body.Remote } {
+        let index = b.view.id
+        brain.advance(job.name, rules: sinew.Rules { alone: true, defends: false }) { bot => try work(mut bot, job, index) }
+    }
+    let after = std.sys.Clock.now()
+    let c = input.with_mutex { keys => std.mem.replace(mut keys, Controls {}) }
+    interact(mut b, w.facts, c, hit)?
+    movement(mut b, c, brain)?
+    if !c.report.is_empty() { b.report = c.report.clone() }
+    if b.hand.start == 0 { b.hand.start = b.tick }
+    time.ticks += 1
+    time.library += after - before
+    time.body += before - from + (std.sys.Clock.now() - after)
+}

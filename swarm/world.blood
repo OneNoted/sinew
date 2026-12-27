@@ -47,24 +47,24 @@ priv fn change(mut s: Section, i: u64, state: u16) {
     write_index(mut s, i, k)
 }
 
-priv fn container(mut r: std.bytes.Reader, blocks: bool) -> Section fails { Bad } {
+priv fn container(mut r: std.bytes.Reader, blocks: bool, states: u64 = 37840) -> Section fails { Bad } {
     let bits = byte(mut r)?.to_u64()
     let s = Section { bits }
     if bits > 8 && bits != 16 { fail Bad { why: "impossible palette width $bits" } }
     if bits == 0 {
-        s.palette.push(bounded(mut r, 37839)?.to_u16())
+        s.palette.push(bounded(mut r, states - 1)?.to_u16())
         return move s
     }
     if bits <= 8 {
         let n = bounded(mut r, 1u64 << bits)?
         if n == 0 { fail Bad { why: "empty palette" } }
-        for _ in 0..n { s.palette.push(bounded(mut r, 37839)?.to_u16()) }
+        for _ in 0..n { s.palette.push(bounded(mut r, states - 1)?.to_u16()) }
     }
     let per = 64 / bits
     let count = 4095 / per + 1
     if !blocks { skip(mut r, count * 8)?; return move s }
     for _ in 0..count { s.words.push(word(mut r)?) }
-    let limit = if bits == 16 { 37840u64 } else { s.palette.len() }
+    let limit = if bits == 16 { states } else { s.palette.len() }
     if limit < 1u64 << bits {
         for i in 0..4096u64 {
             if index_at(s, i) >= limit { fail Bad { why: "invalid palette index" } }
@@ -79,6 +79,7 @@ priv struct Chunk {
 }
 
 priv struct World {
+    states: u64 = 37840
     facts: Facts = Facts {}
     journal: Vec<marrow.BlockChange> = []
     seq: u64 = 0
@@ -152,7 +153,7 @@ priv fn chunk(mut w: World, mut v: View, mut r: std.bytes.Reader) fails { Bad } 
     let c = Chunk {}
     for _ in 0..24u64 {
         skip(mut sections, 4)?
-        c.sections.push(container(mut sections, true)?)
+        c.sections.push(container(mut sections, true, w.states)?)
         let _ = container(mut sections, false)?
     }
     if !sections.is_empty() { fail Bad { why: "excess chunk bytes" } }
@@ -175,7 +176,7 @@ priv fn update(mut w: World, v: View, mut r: std.bytes.Reader, many: bool) fails
     if many {
         let n = bounded(mut r, 4096)?
         let entries = Vec.new<u64>()
-        for _ in 0..n { entries.push(bounded(mut r, (37840 << 12) - 1)?) }
+        for _ in 0..n { entries.push(bounded(mut r, (w.states << 12) - 1)?) }
         for e in entries {
             let i = ((e >> 8) & 15) | (e & 240) | ((e & 15) << 8)
             change(mut chunks[slot].sections[section], i, (e >> 12).to_u16())
@@ -183,7 +184,7 @@ priv fn update(mut w: World, v: View, mut r: std.bytes.Reader, many: bool) fails
         }
         w.many += n
     } else {
-        let state = bounded(mut r, 37839)?
+        let state = bounded(mut r, w.states - 1)?
         let i = ((p >> 38) & 15) | ((p >> 8) & 240) | ((p & 15) << 8)
         change(mut chunks[slot].sections[section], i, state.to_u16())
         record(mut w.journal, mut w.seq, k, sy.to_i32(), i, state.to_u32())

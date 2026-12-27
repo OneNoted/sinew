@@ -141,13 +141,22 @@ priv fn metadata(mut e: Thing, f: Facts, spells: [u64], mut r: std.bytes.Reader)
     }
 }
 
-priv fn entities(mut scene: Scene, f: Facts, spells: [u64], id: u64, mut r: std.bytes.Reader) fails { Bad } {
+priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f: Facts, spells: [u64], id: u64, mut r: std.bytes.Reader) fails { Bad } {
     if id == 79 {
         let n = bounded(mut r, 4096)?
         for _ in 0..n { let _ = scene.entities.remove(number(mut r)?) }
         return
     }
     let who = number(mut r)?
+    if id == 102 && who == own {
+        let index = byte(mut r)?
+        if index == 0 && number(mut r)? == 0 {
+            skip(mut r, 1)?
+            index = byte(mut r)?
+        }
+        if index == 1 && number(mut r)? == 1 { vitals.air = number(mut r)?.to_i32() }
+        return
+    }
     if id == 1 {
         let uid = uuid(mut r)?
         let kind = number(mut r)?

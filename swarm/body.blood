@@ -6,6 +6,7 @@ priv struct Controls {
     yaw: f32 = 0.0
     pitch: f32 = 0.0
     close: bool = false
+    report: str = ""
     respawn: bool = false
     chat: Vec<str> = []
     menu: Vec<(i32, i32, u32)> = []
@@ -149,7 +150,10 @@ layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>
     fn gui_screen_open() -> bool { b.menu.shown }
     fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool { w.chunks.contains(key(cx, cz)) }
     fn key_just_pressed(key: u32) -> bool { b.hand.start == 0 && key == 'K' }
-    fn log(level: marrow.LogLevel, msg: str) { std.sys.Stdio.eprintln("${b.name} $msg") }
+    fn log(level: marrow.LogLevel, msg: str) {
+        if msg.starts_with("area report ") { c.with_mutex { a => a.report = msg.clone() } }
+        else { std.sys.Stdio.eprintln("${b.name} $msg") }
+    }
     fn menu_carried() -> marrow.StackHandle { b.menu.held.handle(w.facts) }
     fn menu_click(container_id: i32, slot: i32, button: i32, kind: u32) -> bool {
         if container_id != b.menu.id.to_i32() || slot < 0 || slot.to_u64() >= b.menu.contents().len() { return false }

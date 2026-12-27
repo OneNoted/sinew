@@ -7,6 +7,7 @@ priv struct Bot {
     name: str
     active: bool = false
     finished: bool = false
+    report: str = ""
     own: u64 = 0
     uid: (u64, u64) = no_uuid()
     v: marrow.PlayerVitals = healthy()
@@ -118,7 +119,7 @@ priv fn teleport(mut b: Bot, mut r: std.bytes.Reader, now: u64) fails { Bad } {
     b.hand.dig = .None
     b.teleports += 1
     if b.loaded { b.corrections += 1 }
-    if !b.positioned {
+    if !b.positioned || b.active && !b.loaded {
         b.pending = .Some(id)
         b.accept_at = now + 100000000
         return
@@ -180,7 +181,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
         return
     }
     match id {
-        1 | 36 | 55 | 56 | 58 | 79 | 102 | 104 | 105 | 129 => if b.active { entities(mut b.scene, w.facts, b.book.spells, id, mut r)? }
+        1 | 36 | 55 | 56 | 58 | 79 | 102 | 104 | 105 | 129 => if b.active { entities(mut b.scene, b.own, mut b.v, w.facts, b.book.spells, id, mut r)? }
         18 | 19 | 20 | 21 | 61 | 99 | 111 => if b.active { menu(mut b.menu, b.book.spells, id, mut r)? }
         34 | 67 | 125 => if b.active { message(mut b.scene, id, mut r)? }
         71 | 72 => if b.active { players(mut b.scene, id == 71, mut r)? }
@@ -205,6 +206,13 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
         47 => chunk(mut w, mut b.view, mut r)?
         51 => dimension(mut b, mut r, true)?
         74 => teleport(mut b, mut r, now)?
+        75 => if b.active {
+            let yaw = real(mut r)?
+            b.yaw = if byte(mut r)? == 0 { yaw } else { b.yaw + yaw }
+            let pitch = real(mut r)?
+            b.pitch = if byte(mut r)? == 0 { pitch } else { pitch + b.pitch }
+            if std.f32.abs(b.yaw) > 1000000.0 || std.f32.abs(b.pitch) > 1000000.0 { fail Bad { why: "invalid rotation" } }
+        }
         85 | 121 => {
             leave(mut w, mut b.view)
             b.loaded = false

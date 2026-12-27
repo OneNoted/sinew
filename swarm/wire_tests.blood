@@ -140,7 +140,9 @@ test "partial play packets never read past their frame" {
             let b = test_bot(0)
             b.active = true
             data[0] = id.to_u8()
-            let _ = try packet(mut w, mut b, data[..size], 1)
+            let received = try packet(mut w, mut b, data[..size], 1)
+            assert id != 74 || received.is_ok() == (size >= 62)
+            assert received.is_ok() || b.out.data.is_empty()
         }
     }
 }
@@ -182,4 +184,25 @@ test "under water and off the ground slow the same tool" {
     assert std.f32.abs(rate - 16.0 / 90.0) < 0.00001
     b.v.flags = marrow.PLAYER_FLAG_UNDER_WATER
     assert std.f32.abs(tool(b, f, 0, 0).1 * 25.0 - rate) < 0.00001
+}
+
+test "the player gets air from the server and accepts a correction immediately" {
+    let w = World {}
+    let b = test_bot(0)
+    b.active = true
+    b.own = 47
+    b.loaded = true
+    b.positioned = true
+    packet(mut w, mut b, [102, 47, 0, 0, 0, 1, 1, 17, 255], 0)?
+    assert b.v.air == 17
+    packet(mut w, mut b, [102, 48, 1, 1, 36, 255], 0)?
+    assert b.v.air == 17
+    let frame = std.bytes.Bytes.new()
+    frame.push_bytes([74, 12])
+    frame.push_u64_be(17.5f64.to_bits())
+    for _ in 0..52 { frame.push_byte(0) }
+    b.v.vy = 0.3
+    packet(mut w, mut b, frame.view_of(), 1)?
+    assert b.x == 17.5 && b.v.vy == 0.0 && b.corrections == 1
+    assert b.out.data.view_of()[2] == 12
 }

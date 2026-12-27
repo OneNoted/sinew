@@ -150,7 +150,22 @@ WantedBy=default.target
 
 ## A hundred players on one machine
 
-The [swarm probe](swarm) speaks Minecraft 26.4.1 directly. It joins a local offline server, shares one map of the overworld and stays until the server closes. It has no accounts and runs no scripts yet.
+The [swarm](swarm) speaks Minecraft 26.4.1 directly. Each player runs a script of his own. All players share one map of the overworld. The server must run on this machine with account checks off.
+
+Run `tools/facts` once for a game build. It uses the JDK and Minecraft folder from `local.env`, starts a temporary game without a window and saves the registries in `.work/facts.bin`. Give it `--agent path.jar` for each game agent that adds blocks. Repeat after changing the game, its tags or its mods. Give both the tool and the swarm a separate file for each build with `-o file` and `--facts file`.
+
+```sh
+tools/facts
+blood run swarm.main -- --server localhost:25565 --bots 1 --script fell --area "280 50 280 320 110 320"
+blood run swarm.main -- --script mine --item "*diamond_ore" --area "-2 -33 1 2 -31 14" --store "-2 -32 0" --home
+blood run swarm.main -- --script collect --item oak_log --count 16 --store "302 65 302"
+blood run swarm.main -- --script craft --item crafting_table
+blood run swarm.main -- --bots 100 --script spread --to "75 64 0"
+```
+
+All coordinates are absolute. The player starts where the server puts him. Both corners belong to an area. For `fell` and `mine`, `--store` gives the chest for when the bag fills and `--home` brings him back. For `collect` he stores the item at the end. `lumber` gathers at least 17 oak logs, crafts a table and stores the logs left over. `goto` walks to `--to`. `spread` gives each player a different column in a ten by ten square starting at the given x and z. A script prints its result and leaves. The [live checks](live/wire.py) use `--wait` to start with a server announcement of `sinew-go` and keep the player online for inspection.
+
+Without a script the players stay until the server closes. This needs no facts file.
 
 ```sh
 blood run swarm.main -- --server localhost:25565 --bots 100 --name Worker
@@ -159,6 +174,8 @@ blood run swarm.main -- --server localhost:25565 --bots 100 --name Worker
 Add `--walk` on flat ground to walk ten blocks in a different direction for each player, wait six seconds and come back. The names run from Worker1 to Worker100.
 
 `tools/live swarm` starts its own servers and checks the map, both ends of each walk and what happens when one player is kicked. On Linux it measures 1, 10 and 100 players standing for a minute each. Memory is the highest resident size sampled once a second. A client tick times one player's actions and socket write. Receiving packets runs between ticks. Traffic counts bytes in both directions after joining. Server tick time averages twelve `tick query` readings.
+
+Run `python3 live/wire.py` with `TMPDIR` set to a working directory to run the five area cases on the wire. Name `lumber`, `table`, `real-forest`, `walk`, `one` or `hundred` for the other checks. See [the wire notes](docs/wire.md) for what the client understands.
 
 ## An agent takes over
 
