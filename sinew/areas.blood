@@ -29,7 +29,7 @@ pub fn Bot.mine(mut bot: Bot, ore: str, where: Area, o: Mine = Mine {}) -> Repor
 }
 
 @derive(std.Json)
-struct Piece { blocks: Vec<Block>, thick: bool = false }
+pub struct Piece { pub blocks: Vec<Block>, priv thick: bool = false }
 
 @derive(std.Json)
 struct Surveyed { found: Vec<Block> = [], missing: Vec<Pos> = [] }
@@ -44,7 +44,7 @@ fn Area.contains(a: Area, c: Pos) -> bool {
     c.x >= a.low.x && c.x <= a.high.x && c.y >= a.low.y && c.y <= a.high.y && c.z >= a.low.z && c.z <= a.high.z
 }
 
-fn Survey.read(mut s: Survey, dim: i32, a: Area, ore: str) -> bool needs { Body } {
+fn Survey.read(mut s: Survey, dim: i32, a: Area, ore: str, all_logs: bool = false) -> bool needs { Body } {
     let end = Body.now_ns() + 430_000
     let low = corner(a.low)
     let nx = ((a.high.x - low.x) / SIDE + 1).to_u64()
@@ -85,12 +85,47 @@ fn Survey.read(mut s: Survey, dim: i32, a: Area, ore: str) -> bool needs { Body 
             if name == "" { continue }
             let p = c.plus((i & 15).to_i32(), (i >> 8).to_i32(), (i >> 4 & 15).to_i32())
             if !a.contains(p) { continue }
-            if ore == "" && !is_earth(short(state_name(Body.get_block(dim, p.x, p.y - 1, p.z)))) { continue }
+            if ore == "" && !all_logs && !is_earth(short(state_name(Body.get_block(dim, p.x, p.y - 1, p.z)))) { continue }
             s.out.found.push(Block { at: p, name: name.clone() })
         }
         if Body.now_ns() >= end { break }
     }
     false
+}
+
+pub struct Census {
+    priv survey: Survey = Survey {}
+    priv roots: Vec<Block> = []
+    priv logs: Vec<Block> = []
+}
+
+pub fn Census.column(mut c: Census, a: Area, ore: str) -> bool needs { Body } {
+    if a.low.x >> 4 != a.high.x >> 4 || a.low.z >> 4 != a.high.z >> 4 { return false }
+    c.survey.next = 0
+    c.survey.out = Surveyed {}
+    while !c.survey.read(0, a, ore, true) {}
+    if !c.survey.out.missing.is_empty() { return false }
+    for b in c.survey.out.found {
+        if ore == "" {
+            c.logs.push(b.clone())
+            if !is_earth(short(state_name(Body.get_block(0, b.at.x, b.at.y - 1, b.at.z)))) { continue }
+        }
+        c.roots.push(b.clone())
+    }
+    true
+}
+
+pub fn Census.divide(c: Census, woods: bool) -> Vec<Piece> { pieces(c.roots, woods) }
+
+pub fn Census.trunks(c: Census) -> Vec<Piece> { pieces(c.logs, false) }
+
+pub fn Bot.harvest_piece(mut bot: Bot, piece: Piece) -> Report needs { Body } fails { Stop } {
+    if piece.blocks.is_empty() { fail trouble("empty piece") }
+    let woods = is_log(piece.blocks[0].name)
+    for b in piece.blocks {
+        if !(if woods { is_log(b.name) } else { is_ore(b.name) }) { fail trouble("expected a tree or a vein") }
+    }
+    bot.do_piece(piece, woods, Mine {})?
 }
 
 struct Stock {

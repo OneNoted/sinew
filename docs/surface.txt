@@ -11,6 +11,13 @@ pub struct Report {
 }
 pub fn Bot.fell(mut bot: Bot, where: Area, o: Mine = Mine {}) -> Report needs { Body } fails { Stop }
 pub fn Bot.mine(mut bot: Bot, ore: str, where: Area, o: Mine = Mine {}) -> Report needs { Body } fails { Stop }
+pub struct Piece { pub blocks: Vec<Block>, priv thick: bool = false }
+pub struct Census {
+}
+pub fn Census.column(mut c: Census, a: Area, ore: str) -> bool needs { Body }
+pub fn Census.divide(c: Census, woods: bool) -> Vec<Piece>
+pub fn Census.trunks(c: Census) -> Vec<Piece>
+pub fn Bot.harvest_piece(mut bot: Bot, piece: Piece) -> Report needs { Body } fails { Stop }
 
 bag:
 pub struct Stack { pub slot: u32, pub item: u64, pub count: u32 }

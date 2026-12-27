@@ -503,3 +503,27 @@ test "areas know the ground of other mods and not what was made of it" {
     for name in ["gtceu:red_granite", "create:limestone", "gtceu:marble", "stone", "grass_block", "quark:jasper_stone"] { assert rock(name) }
     for name in ["gtceu:marble_bricks", "create:cut_limestone", "gtceu:polished_marble", "gtceu:light_concrete", "create:limestone_pillar", "stone_bricks", "cobblestone", "ae2:sky_stone_block"] { assert !rock(name) }
 }
+
+test "one census joins ore across columns and delegates just one vein" {
+    let g = Stage.flat()
+    defer g.close()
+    quarry(mut g)
+    let p = at(0, 64, 15)
+    g.put(GEM, p)
+    g.put(DEEP, p.plus(0, 0, 1))
+    g.put(GEM, p.plus(0, 0, 4))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let c = Census {}
+        assert c.column(area(p, p), "*diamond_ore")
+        assert c.column(area(p.plus(0, 0, 1), p.plus(0, 0, 4)), "*diamond_ore")
+        let todo = c.divide(false)
+        assert todo.len() == 2 && todo[0].blocks.len() == 2
+        g.tap('T')
+        g.run(1400) { => play("test", key: 'T') { bot => try {
+            let r = bot.harvest_piece(todo[0])?
+            if r.done != 2 || r.left != 0 { fail trouble("wrong count") }
+        } } }
+        assert last(g) == "test: done" && g.carries(GEM) == 1 && g.carries(DEEP) == 1
+        assert g.block(p.plus(0, 0, 4)) == GEM
+    }
+}
