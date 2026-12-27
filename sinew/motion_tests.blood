@@ -102,3 +102,17 @@ fn drift(keys: [str], way: [str]) -> f64 needs { Body } {
 }
 
 fn numbers(text: str) -> Vec<f64> { [(std.num.parse_f64(word) ?? 0.0) for word in text.split(" ")] }
+
+test "a correction under low leaves in water keeps the body below the ceiling" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.put("water", at(0, 64, 0))
+    stage.put("oak_leaves", at(0, 66, 0))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        let (g, near): (Ground, Vec<Cube>) = (Ground {}, [])
+        for _ in 0..40 { g.follow(0, at(0, 64, 0)) }
+        let b = Moving { grounded: false, pos: marrow.Vec3d { x: 0.5, y: 64.5, z: 0.5 } }
+        b.step(1u32 << marrow.ACTION_JUMP, 0.0, mut g, mut near)
+        assert b.pos.y <= 64.5 && b.tall == DUCKING
+    }
+}

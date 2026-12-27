@@ -267,6 +267,9 @@ fn Moving.step(mut b: Moving, keys: u32, yaw: f64, mut g: Ground, mut near: Vec<
     if hangs { v = marrow.Vec3d { x: std.num.clamp(v.x, -0.15, 0.15), y: std.num.max(v.y, if sneak { 0.0 } else { -0.15 }), z: std.num.clamp(v.z, -0.15, 0.15) } }
     let start = b.pos
     g.walls(b.cube(b.tall), v, mut near)
+    if pool.wet && b.tall == STANDING && overlaps(b.cube(STANDING), near) && !overlaps(b.cube(DUCKING), near) {
+        b.tall = DUCKING
+    }
     let way = if sneak && b.grounded && v.y <= 0.0 { timid(b.cube(b.tall), near, v) } else { v }
     let hit = b.slide(mut v, way, b.tall, near)
     let (mx, mz) = (b.pos.x - start.x, b.pos.z - start.z)
