@@ -113,6 +113,19 @@ test "a branch out of reach does not keep him from the rest of the trunk" {
     }
 }
 
+test "a branch over the lake is reached from a column on the shore" {
+    let stage = Stage.flat()
+    defer stage.close()
+    stage.build("water", at(-12, 60, 7), at(12, 63, 20))
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        plant(mut stage, at(0, 64, 6), 5)
+        for b in [at(0, 68, 7), at(0, 69, 8), at(1, 70, 9)] { stage.put("oak_log", b) }
+        let _ = plays(mut stage, 4000) { bot => try bot.collect("oak_log", 1) }
+        assert stage.block(at(1, 70, 9)) != "oak_log"
+        assert logs_around(stage, at(0, 64, 6)) == 0
+    }
+}
+
 test "leaves down to the ground are no reason to stand still" {
     let stage = Stage.flat()
     defer stage.close()

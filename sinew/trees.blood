@@ -333,10 +333,11 @@ priv fn plan_tower(mut bot: Bot, todo: [Pos]) -> Option<(Pos, i32)> needs { Body
 priv fn column_to(mut bot: Bot, around: Vec<(Pos, u32)>, log: Pos) -> Option<(Pos, i32)> needs { Body } {
     let (best, least): (Option<(Pos, i32)>, u32) = (.None, std.u32.MAX)
     for (c, ticks) in around {
-        if std.i32.abs(c.x - log.x) > 2 || std.i32.abs(c.z - log.z) > 2 || c.y >= log.y || ticks >= least || bot.kit.ground.atlas.foot(c).how is .Wet { continue }
+        if std.i32.abs(c.x - log.x) > 4 || std.i32.abs(c.z - log.z) > 4 || c.y >= log.y || ticks >= least || bot.kit.ground.atlas.foot(c).how is .Wet { continue }
         for h in 1..28i32 {
             if !(stuff_at(mut bot, c.up(h + 1)) is .Free | .Plant | .Leaves) { break }
             let eye = eye_of(marrow.Vec3d { y: (c.y + h).to_f64(), ..c.middle() })
+            if apart(eye, log.middle()) > ARM + 1.0 { continue }
             let .Some(soft) = soft_before(mut bot, eye, log, true) else { continue }
             let cost = ticks + h.to_u32() * 14 + soft * SOFT_TICKS
             if soft < 4 && cost < least { least = cost; best = .Some((c, h)) }
