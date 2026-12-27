@@ -88,7 +88,7 @@ priv fn turn_head(mut bot: Bot) -> (f32, f32) {
 /// It follows a long straight, but not every corner: in front of a corner it only turns when the way leads elsewhere behind it.
 priv fn on_the_way(bot: Bot, point: marrow.Vec3d, yaw: f32, pitch: f32) -> (f32, f32, f32) {
     let tilt = if bot.tick.now.in_water { pitch } else { pitch - std.num.clamp(pitch, -8.0, 8.0) }
-    if flat(bot.tick.now.feet, point) >= CLOSE { return (yaw, tilt, 3.0) }
+    if flat(bot.tick.now.feet, point) >= CLOSE || bot.kit.body.bumped { return (yaw, tilt, 3.0) }
     let route = bot.kit.legs.route.view_of()
     if route.len() == 0 { return (0.0, 0.0, 3.0) }
     let later = route[std.num.min(bot.kit.legs.next + 6, route.len() - 1)].middle()

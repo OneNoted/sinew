@@ -77,6 +77,9 @@ pub fn Bot.here(mut bot: Bot) -> Pos fails { Stop }
 pub fn Bot.health(mut bot: Bot) -> f32 fails { Stop }
 pub fn Bot.food(mut bot: Bot) -> u32 fails { Stop }
 
+out:
+pub fn Bot.dig_out(mut bot: Bot) needs { Body } fails { Stop }
+
 place:
 pub fn Bot.place<P: Spot>(mut bot: Bot, item: str, at: P) needs { Body } fails { Stop }
 pub fn Bot.clean_up(mut bot: Bot) needs { Body } fails { Stop }

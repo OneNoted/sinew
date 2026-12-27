@@ -690,14 +690,20 @@ test "a block far away is within reach at every height" {
 }
 
 test "a corner beside the feet does not hold him up whatever way he looks" {
-    for turn in [-22i32, -12, 12, 22, 68, 112, 158, -158] {
+    for snaps in [false, true] { for off in [0.1455f64, 0.291] { for turn in 0..24i32 {
         let stage = Stage.flat()
         defer stage.close()
-        stage.build("stone", at(-3, 64, -3), at(3, 67, 6))
-        stage.build("air", at(0, 64, 0), at(1, 66, 0))
-        stage.build("air", at(0, 64, 1), at(0, 66, 1))
-        stage.body.pos = marrow.Vec3d { x: 0.709, y: 64.0, z: 0.7 }
-        stage.sim.with_mutex { st => st.yaw = turn.to_f32() }
-        provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 200) { bot => try bot.goto(at(0, 64, 1)) } == "test: done" }
-    }
+        stage.build("stone", at(-3, 64, -3), at(3, 67, 3))
+        stage.build("air", at(0, 64, -1), at(0, 66, 0))
+        stage.build("air", at(-1, 64, 0), at(-1, 66, 0))
+        stage.body.pos = marrow.Vec3d { x: 0.3, y: 64.0, z: off }
+        stage.sim.with_mutex { st => st.yaw = (turn * 15 - 180).to_f32() }
+        provide { marrow.SimHost(stage.sim), Body.Live } {
+            stage.tap('T')
+            stage.run(160) { => play("test", key: 'T', rules: Rules { snaps }) { bot => try bot.goto(at(-1, 64, 0)) } }
+            let log = stage.log()
+            if log[log.len() - 1] != "test: done" { dbg("$snaps $off ${turn * 15 - 180} ${log[log.len() - 1]}") }
+            assert log[log.len() - 1] == "test: done"
+        }
+    } } }
 }
