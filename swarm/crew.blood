@@ -14,6 +14,8 @@ priv struct Lot {
 priv struct Crew {
     boxes: Vec<Chest> = []
     stop: str = ""
+    loose: Map<u64, sinew.Pos> = Map.new()
+    looked: u64 = 0
     swept: Set<u64> = Set.new()
     products: Set<u64> = Set.new()
     census: sinew.Census = sinew.Census.new()
@@ -146,6 +148,10 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
     }
     if crew.census.count() > 65536 { crew.stop = "Too many matches. Choose a smaller area."; return true }
     if !crew.divided && survey(mut crew, w, clients[0].bot, o.job.item) { return false }
+    if crew.divided && now >= crew.looked && o.job.area is .Some(a) {
+        remember_drops(mut crew, clients, a)
+        crew.looked = now + 500000000
+    }
     let pending = false
     for c in mut clients {
         if c.bot.phase is .Closed && c.retries < 3 { pending = true }
@@ -174,7 +180,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
     }
     if now < crew.dispatch { return false }
     let closing = crew.divided && !crew.lots.any({ l => available(l, clients.len()) })
-    if closing && !clients.any({ c => c.lot.is_some() }) && o.job.area is .Some(a) && leftover(mut crew, mut clients, a, now) {
+    if closing && !clients.any({ c => c.lot.is_some() }) && leftover(mut crew, mut clients, now) {
         crew.dispatch = now + 25000000
         return false
     }
@@ -254,18 +260,23 @@ priv fn progress(crew: Crew, clients: Vec<Client>, now: u64) needs { std.sys.Std
     std.sys.Stdio.eprintln("$what $done done $left left | $busy working ${clients.len() - busy - gone} waiting $gone gone | chests ${contents(crew)} | ETA $eta")
 }
 
+priv fn report_blocks(piece: sinew.Piece, w: World) needs { std.sys.Stdio } {
+    for b in piece.blocks {
+        let p = b.at
+        let s = block(w, p.x, p.y, p.z)
+        if s is .Some(id) {
+            if !w.facts.states[id.to_u64()].name.starts_with("minecraft:${b.name}") { continue }
+            std.sys.Stdio.eprintln("remaining ${b.name} ${p.x} ${p.y} ${p.z}")
+        } else {
+            std.sys.Stdio.eprintln("unverified ${b.name} ${p.x} ${p.y} ${p.z}")
+        }
+    }
+}
+
 priv fn remaining(crew: Crew, w: World) needs { std.sys.Stdio } {
     let trunks = crew.census.trunks()
-    for trunk in trunks {
-        for b in trunk.blocks {
-            let p = b.at
-            let s = block(w, p.x, p.y, p.z)
-            if s is .Some(id) {
-                if !w.facts.states[id.to_u64()].name.starts_with("minecraft:${b.name}") { continue }
-                std.sys.Stdio.eprintln("remaining ${b.name} ${p.x} ${p.y} ${p.z}")
-            } else {
-                std.sys.Stdio.eprintln("unverified ${b.name} ${p.x} ${p.y} ${p.z}")
-            }
-        }
+    for trunk in trunks { report_blocks(trunk, w) }
+    for l in crew.lots {
+        if l.group == 0 && l.piece is .Some(piece) { report_blocks(piece, w) }
     }
 }

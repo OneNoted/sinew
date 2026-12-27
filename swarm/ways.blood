@@ -74,14 +74,10 @@ priv fn entrance(w: World, b: Bot, target: sinew.Pos) -> Option<sinew.Pos> {
     choice
 }
 
-priv fn leftover(mut crew: Crew, mut clients: Vec<Client>, a: sinew.Area, now: u64) -> bool {
-    if crew.swept.len() >= 4096 { return false }
-    let choice: Option<(u64, u64, sinew.Pos)> = .None
-    let best = 40.0f64
-    for i in 0..clients.len() {
-        let c = clients[i]
-        if !eligible(c) || !c.job.name.is_empty() { continue }
-        let here = location(c.bot)
+priv fn remember_drops(mut crew: Crew, clients: Vec<Client>, a: sinew.Area) {
+    let seen: Set<u64> = Set.new()
+    for c in clients {
+        if !eligible(c) { continue }
         let things = c.bot.scene.entities
         for k in 0..things.len() {
             let item = things.values_view()[k]
@@ -91,12 +87,38 @@ priv fn leftover(mut crew: Crew, mut clients: Vec<Client>, a: sinew.Area, now: u
             let pos = item.info.pos
             let p = sinew.at(pos.x.floor().to_i32(), pos.y.floor().to_i32(), pos.z.floor().to_i32())
             if p.x < a.low.x || p.z < a.low.z || p.x > a.high.x || p.z > a.high.z || p.y < a.low.y - 2 || p.y > a.high.y { continue }
-            let distance = here.distance(p)
+            if crew.loose.len() < 4096 || crew.loose.contains(id) {
+                crew.loose.insert(id, p)
+                let _ = seen.insert(id)
+            }
+        }
+    }
+    let gone: Vec<u64> = []
+    for i in 0..crew.loose.len() {
+        let id = crew.loose.keys_view()[i]
+        let p = crew.loose.values_view()[i]
+        if !seen.contains(id) && clients.any({ c => eligible(c) && location(c.bot).distance(p) < 16.0 }) { gone.push(id) }
+    }
+    for id in gone { let _ = crew.loose.remove(id) }
+}
+
+priv fn leftover(mut crew: Crew, mut clients: Vec<Client>, now: u64) -> bool {
+    if crew.swept.len() >= 4096 || crew.loose.is_empty() { return false }
+    let choice: Option<(u64, u64, sinew.Pos)> = .None
+    let best = 1.0e20f64
+    for k in 0..crew.loose.len() {
+        let id = crew.loose.keys_view()[k]
+        let p = crew.loose.values_view()[k]
+        if clients.any({ c => c.job.name == "pickup" && c.job.to is .Some(q) && p.distance(q) < 6.0 }) { continue }
+        for i in 0..clients.len() {
+            if !eligible(clients[i]) || !clients[i].job.name.is_empty() { continue }
+            let distance = location(clients[i].bot).distance(p)
             if distance < best { best = distance; choice = .Some((i, id, p)) }
         }
     }
     let .Some((i, id, p)) = choice else { return false }
     let _ = crew.swept.insert(id)
+    let _ = crew.loose.remove(id)
     clients[i].job = Job { name: "pickup", to: .Some(p) }
     clients[i].since = now
     true

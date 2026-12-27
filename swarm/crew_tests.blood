@@ -85,3 +85,16 @@ test "a living player in front of a monster blocks the swing" {
     }
     assert facing_enemy(b, .None).is_none()
 }
+
+test "a drop out of view stays on the list until a worker can check it" {
+    let crew = Crew {}
+    let p = sinew.at(100, 64, 0)
+    crew.loose.insert(1, p)
+    crew.loose.insert(2, sinew.at(2, 0, 0))
+    let bots: Vec<Client> = [worker(0, 0.0), worker(1, 25.0)]
+    remember_drops(mut crew, bots, sinew.area(p, p))
+    assert crew.loose.len() == 1
+    assert leftover(mut crew, mut bots, 1)
+    assert bots[1].job.to == .Some(p)
+    assert !leftover(mut crew, mut bots, 2)
+}
