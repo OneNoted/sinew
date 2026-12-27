@@ -199,7 +199,7 @@ priv fn Bot.shun(mut bot: Bot, at: Pos, why: str) fails { Stop } {
 }
 
 /// Walks to the items that lie within 5 blocks of a place. One without a way to it is left.
-pub fn Bot.pick_up(mut bot: Bot, at: Pos) needs { Body } fails { Stop } { let _ = bot.pick("*", at)? }
+pub fn Bot.pick_up(mut bot: Bot, at: Pos, item: str = "*") needs { Body } fails { Stop } { let _ = bot.pick(item, at)? }
 
 /// Picks up one kind of item around a place, leaves the rest where it is and answers how many nobody can get at.
 fn Bot.pick(mut bot: Bot, item: str, at: Pos) -> u32 needs { Body } fails { Stop } {

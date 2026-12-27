@@ -58,7 +58,7 @@ pub struct Gather {
     pub height: u32 = 16
 }
 pub fn Bot.collect(mut bot: Bot, item: str, count: u32 = 1, o: Gather = Gather {}) needs { Body } fails { Stop }
-pub fn Bot.pick_up(mut bot: Bot, at: Pos) needs { Body } fails { Stop }
+pub fn Bot.pick_up(mut bot: Bot, at: Pos, item: str = "*") needs { Body } fails { Stop }
 pub fn Bot.eat(mut bot: Bot, full: u32 = 18) needs { Body } fails { Stop }
 
 look:

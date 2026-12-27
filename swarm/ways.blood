@@ -74,6 +74,8 @@ priv fn entrance(w: World, b: Bot, target: sinew.Pos) -> Option<sinew.Pos> {
     choice
 }
 
+priv struct Drop { at: sinew.Pos, item: str, visits: u64 = 0 }
+
 priv fn remember_drops(mut crew: Crew, clients: Vec<Client>, a: sinew.Area) {
     let seen: Set<u64> = Set.new()
     for c in clients {
@@ -81,14 +83,15 @@ priv fn remember_drops(mut crew: Crew, clients: Vec<Client>, a: sinew.Area) {
         let things = c.bot.scene.entities
         for k in 0..things.len() {
             let item = things.values_view()[k]
-            if item.info.type_hash != prim.id_hash_full("minecraft:item") || !crew.products.contains(item.main.key.bits) { continue }
+            if item.info.type_hash != prim.id_hash_full("minecraft:item") { continue }
             let id = things.keys_view()[k]
-            if crew.swept.contains(id) { continue }
+            let .Some(name) = crew.products.get_view(item.main.key.bits) else { continue }
             let pos = item.info.pos
             let p = sinew.at(pos.x.floor().to_i32(), pos.y.floor().to_i32(), pos.z.floor().to_i32())
             if p.x < a.low.x || p.z < a.low.z || p.x > a.high.x || p.z > a.high.z || p.y < a.low.y - 2 || p.y > a.high.y { continue }
             if crew.loose.len() < 4096 || crew.loose.contains(id) {
-                crew.loose.insert(id, p)
+                let visits = if crew.loose.get_view(id) is .Some(old) { old.visits } else { 0u64 }
+                crew.loose.insert(id, Drop { at: p, item: name.to_owned(), visits })
                 let _ = seen.insert(id)
             }
         }
@@ -96,7 +99,7 @@ priv fn remember_drops(mut crew: Crew, clients: Vec<Client>, a: sinew.Area) {
     let gone: Vec<u64> = []
     for i in 0..crew.loose.len() {
         let id = crew.loose.keys_view()[i]
-        let p = crew.loose.values_view()[i]
+        let p = crew.loose.values_view()[i].at
         if !seen.contains(id) && clients.any({ c => eligible(c) && location(c.bot).distance(p) < 16.0 }) { gone.push(id) }
     }
     for id in gone { let _ = crew.loose.remove(id) }
@@ -108,18 +111,22 @@ priv fn leftover(mut crew: Crew, mut clients: Vec<Client>, now: u64) -> bool {
     let best = 1.0e20f64
     for k in 0..crew.loose.len() {
         let id = crew.loose.keys_view()[k]
-        let p = crew.loose.values_view()[k]
+        let drop = crew.loose.values_view()[k]
+        if drop.visits >= 3 { continue }
+        let p = drop.at
         if clients.any({ c => c.job.name == "pickup" && c.job.to is .Some(q) && p.distance(q) < 6.0 }) { continue }
         for i in 0..clients.len() {
-            if !eligible(clients[i]) || !clients[i].job.name.is_empty() { continue }
+            if !eligible(clients[i]) || !clients[i].job.name.is_empty() || crew.swept.contains((id, i)) { continue }
             let distance = location(clients[i].bot).distance(p)
             if distance < best { best = distance; choice = .Some((i, id, p)) }
         }
     }
     let .Some((i, id, p)) = choice else { return false }
-    let _ = crew.swept.insert(id)
-    let _ = crew.loose.remove(id)
-    clients[i].job = Job { name: "pickup", to: .Some(p) }
+    let .Some(drop) = crew.loose.get_cloned(id) else { return false }
+    drop.visits += 1
+    crew.loose.insert(id, drop.clone())
+    let _ = crew.swept.insert((id, i))
+    clients[i].job = Job { name: "pickup", to: .Some(p), item: drop.item.clone() }
     clients[i].since = now
     true
 }

@@ -14,10 +14,10 @@ priv struct Lot {
 priv struct Crew {
     boxes: Vec<Chest> = []
     stop: str = ""
-    loose: Map<u64, sinew.Pos> = Map.new()
+    loose: Map<u64, Drop> = Map.new()
     looked: u64 = 0
-    swept: Set<u64> = Set.new()
-    products: Set<u64> = Set.new()
+    swept: Set<(u64, u64)> = Set.new()
+    products: Map<u64, str> = Map.new()
     census: sinew.Census = sinew.Census.new()
     lots: Vec<Lot> = []
     divided: bool = false
@@ -59,10 +59,10 @@ priv fn divide(mut crew: Crew, woods: bool) {
     for part in parts {
         let p = part.blocks[0].at
         let name = part.blocks[0].name
-        let _ = crew.products.insert(prim.id_hash_full("minecraft:$name"))
+        crew.products.insert(prim.id_hash_full("minecraft:$name"), name.clone())
         if !woods {
             let product = sinew.product(name)
-            let _ = crew.products.insert(prim.id_hash_full("minecraft:$product"))
+            crew.products.insert(prim.id_hash_full("minecraft:$product"), product.clone())
         }
         crew.lots.push(Lot { at: p, piece: .Some(part.clone()), group: groups.get(p) ?? 0 })
     }
@@ -191,6 +191,9 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
     }
     if now < crew.dispatch { return false }
     let closing = crew.divided && !crew.lots.any({ l => available(l, clients.len()) })
+    if closing && !clients.any({ c => c.lot.is_some() }) && o.job.area is .Some(a) {
+        remember_drops(mut crew, clients, a)
+    }
     if closing && !clients.any({ c => c.lot.is_some() }) && leftover(mut crew, mut clients, now) {
         crew.dispatch = now + 25000000
         return false
@@ -248,6 +251,10 @@ priv fn stop_work(mut c: Client) needs { std.sys.Clock } fails { Bad } {
 
 priv fn finished_order(crew: Crew) -> bool needs { std.sys.Stdio } {
     let (done, left) = (0u64, 0u64)
+    for drop in crew.loose.values_view() {
+        let p = drop.at
+        std.sys.Stdio.eprintln("last seen on the ground ${drop.item} ${p.x} ${p.y} ${p.z}")
+    }
     for l in crew.lots {
         if l.done { if l.piece.is_some() { done += 1 }; continue }
         left += 1
@@ -257,7 +264,7 @@ priv fn finished_order(crew: Crew) -> bool needs { std.sys.Stdio } {
     }
     std.sys.Stdio.eprintln("order $done done $left left ${crew.dead} dead ${crew.gone} disconnected")
     if !crew.stop.is_empty() { std.sys.Stdio.eprintln(crew.stop) }
-    crew.divided && left == 0 && crew.stop.is_empty()
+    crew.divided && left == 0 && crew.stop.is_empty() && crew.loose.is_empty()
 }
 
 priv fn contents(crew: Crew) -> str {

@@ -89,14 +89,18 @@ test "a living player in front of a monster blocks the swing" {
 test "a drop out of view stays on the list until a worker can check it" {
     let crew = Crew {}
     let p = sinew.at(100, 64, 0)
-    crew.loose.insert(1, p)
-    crew.loose.insert(2, sinew.at(2, 0, 0))
+    crew.loose.insert(1, Drop { at: p, item: "oak_log" })
+    crew.loose.insert(2, Drop { at: sinew.at(2, 0, 0), item: "oak_log" })
     let bots: Vec<Client> = [worker(0, 0.0), worker(1, 25.0)]
     remember_drops(mut crew, bots, sinew.area(p, p))
     assert crew.loose.len() == 1
     assert leftover(mut crew, mut bots, 1)
     assert bots[1].job.to == .Some(p)
     assert !leftover(mut crew, mut bots, 2)
+    bots[1].job = Job {}
+    assert leftover(mut crew, mut bots, 3) && bots[0].job.item == "oak_log"
+    bots[0].job = Job {}
+    assert !leftover(mut crew, mut bots, 4)
 }
 
 test "waiting players keep breathing and eating" {
