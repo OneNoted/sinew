@@ -57,12 +57,14 @@ def targets(world, mine):
 
 
 def run(folder, seed, binary, count, mine, fault, rate, night, limit):
+    assert not fault or count >= 20
     shutil.copytree(seed / "world", folder / "world")
     before = targets(World(folder / "world"), mine)
     log = folder / "crew.log"
     settings = SETTINGS + ("difficulty=normal\n" if night else "")
     server = Server(folder, settings, heap="3500M" if count >= 50 else "2300M")
     samples = []
+    requested_fault = fault
     prefix = ["mine", "*iron_ore", "--area", "252 10 252 347 60 347"] if mine else ["fell", "--area", "240 50 240 360 120 360"]
     args = [binary, *prefix, "--server", f"localhost:{server.port}", "--bots", str(count), "--wait"]
     try:
@@ -123,13 +125,22 @@ def run(folder, seed, binary, count, mine, fault, rate, night, limit):
     ms = [float(t) for t in re.findall(r"Average time per tick: ([\d.]+)ms", server.text())]
     ticks = re.findall(r"ticks (\d+) median_ns (\d+) max_ns (\d+) late_ns (\d+)", lines)
     elapsed = samples[-1][0]
-    unnamed = [p for p in left if coords(p) not in lines[lines.rfind("mean_ns "):]]
+    named = {tuple(map(int, point)) for point in re.findall(r"^remaining \S+ (-?\d+) (-?\d+) (-?\d+)$", lines, re.M)}
+    unnamed = left - named
     print(dict(bots=count, exit=client.returncode, seconds=round(elapsed, 2), before=len(before), left=len(left),
                unnamed=len(unnamed), broken=len(broken), delivered=amount, per_min=round(60*amount/elapsed, 2),
                MB=round(max(t[1] for t in samples)/1e6, 2), cores=round((samples[-1][2]-cpu)/elapsed, 3),
                server_MB=round(max(t[3] for t in samples)/1e6, 2), server_ms=sum(ms)/len(ms) if ms else None,
                tps=tps, ticks=ticks, results=re.findall(r"^order .*", lines, re.M)), flush=True)
-    assert client.returncode in (0, 1) and "order " in lines and "Order interrupted" not in lines
+    assert client.returncode in (0, 1) and "Order interrupted" not in lines
+    assert re.search(r"^order \d+ done \d+ left \d+ dead \d+ disconnected$", lines, re.M)
+    assert tps is not None and abs(tps - rate) < 1
+    if requested_fault:
+        assert not fault
+        assert all(len(re.findall(rf"^loaded Worker{i} ", lines, re.M)) >= 2 for i in range(1, 21))
+        assert re.search(r"^order .* 10 dead 10 disconnected$", lines, re.M)
+    if night:
+        assert times[-1] - times[0] >= 11000
     assert not broken and not unnamed and "stuck" not in lines.lower()
     assert not any(word in lines for word in ("time limit", "took more than", "digging does nothing", "No reachable chest"))
     assert len(before) == amount + len(left)
