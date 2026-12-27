@@ -1,0 +1,10 @@
+Package {
+    name: "stand_in"
+    caps: []
+    unloaded: ["stand_in/marrow.blood"]
+    deps: [
+        Dep { name: "marrow", caps: [] },
+        Dep { name: "ai", caps: [] },
+        Dep { name: "sinew", source: .Path { path: "../sinew" }, caps: [] },
+    ]
+}

@@ -1,0 +1,19 @@
+namespace stand_in
+
+pub fn on_client_tick() needs { marrow.Core, marrow.Data, marrow.Files, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead } {
+    let .Some(lease) = marrow.state_claim_domain<Desk>(marrow.STATE_DOMAIN_CLIENT, { => Desk {} }) else { return }
+    defer marrow.state_release(move lease)
+    lease.value.read()
+    let desk = lease.value.clone()
+    provide { sinew.Body.Live } { sinew.play("Stand in", key: 'K') { bot => try script(mut bot, desk) } }
+    lease.value.report()
+}
+
+pub fn on_hud_2d() needs { marrow.Core, marrow.InputWrite, marrow.Ui } { sinew.frame() }
+pub fn on_world_render_instanced() needs { marrow.Core, marrow.Gpu } { sinew.draw_plan() }
+pub fn on_shutdown() needs { marrow.Core, marrow.InputWrite } {
+    marrow.state_drop_domain<Desk>(marrow.STATE_DOMAIN_CLIENT)
+    sinew.close()
+}
+pub fn on_state_save() -> Vec<u8> needs { marrow.Core } { sinew.save() }
+pub fn on_state_load(raw: [u8]) needs { marrow.Core } { sinew.load(raw) }

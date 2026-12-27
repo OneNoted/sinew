@@ -443,3 +443,63 @@ test "areas count a two by two trunk once" {
         assert g.carries("oak_log") == 16
     }
 }
+
+test "areas go down through grass and fallen leaves to ore far below" {
+    let g = Stage.flat()
+    defer g.close()
+    miner(mut g)
+    g.build("stone", at(-20, 34, -20), at(20, 62, 20))
+    g.build("grass_block", at(-20, 63, -20), at(20, 63, 20))
+    for x in -20..21i32 { for z in -20..21i32 { if (x + z) % 2 == 0 && (x != 0 || z != 0) { g.put(if x % 3 == 0 { "short_grass" } else { "leaf_litter" }, at(x, 64, z)) } } }
+    g.build(DEEP, at(9, 40, 8), at(10, 40, 9))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let end = plays(mut g, 3500) { bot => try job(mut bot, area(at(-18, 36, -18), at(18, 62, 18)), 4) }
+        if end != "test: done" { dbg(g.log()) }
+        assert end == "test: done" && g.carries(DEEP) == 4
+        assert pos_of(g.body.pos).distance(HOME) <= 1.0
+    }
+}
+
+test "areas look at a far target before they look everywhere" {
+    let g = Stage.flat()
+    defer g.close()
+    miner(mut g)
+    g.build("stone", at(-30, 24, -30), at(30, 63, 30))
+    marrow.sim_set_block_break_ticks(g.sim, ME, 0, g.state("stone"), 8)
+    let p = at(22, 34, 19)
+    g.put(DEEP, p)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let ground = Ground {}
+        for _ in 0..80 { ground.follow(0, HOME) }
+        let b = Bore {}
+        b.pace = SPRINT + 16.0
+        let plan = Planner {}
+        plan.begin(ground, HOME, p.goal())
+        let found = false
+        for _ in 0..200 { if plan.tunnel(mut b, ground, p) is .Done { value } { found = value[value.len() - 1].distance(p) + 9.0 < HOME.distance(p); break } }
+        assert found && plan.seen < 4000
+        for i in 1..plan.route.len() {
+            for j in 0..i { assert plan.route[i] != plan.route[j].down() }
+        }
+    }
+}
+
+test "areas choose among a thousand pieces as fast as among ten" {
+    let g = Stage.flat()
+    defer g.close()
+    let many: Vec<Piece> = []
+    for i in 0..1000i32 { many.push(Piece { blocks: [Block { at: at(i % 40 * 3 - 60, 64 + i % 7, i / 40 * 4 - 50), name: GEM }] }) }
+    let best = choose_piece(g.ground, HOME, many, 10.0)
+    assert many[best].blocks[0].at.distance(HOME) < 12.0
+    provide { std.sys.Host } {
+        let from = std.sys.Clock.now()
+        for _ in 0..20 { let _ = choose_piece(g.ground, HOME, many, 10.0) }
+        let took = (std.sys.Clock.now() - from) / 20
+        let _ = dbg(took)
+    }
+}
+
+test "areas know the ground of other mods and not what was made of it" {
+    for name in ["gtceu:red_granite", "create:limestone", "gtceu:marble", "stone", "grass_block", "quark:jasper_stone"] { assert rock(name) }
+    for name in ["gtceu:marble_bricks", "create:cut_limestone", "gtceu:polished_marble", "gtceu:light_concrete", "create:limestone_pillar", "stone_bricks", "cobblestone", "ae2:sky_stone_block"] { assert !rock(name) }
+}

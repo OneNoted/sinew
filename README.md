@@ -160,6 +160,25 @@ Add `--walk` on flat ground to walk ten blocks in a different direction for each
 
 `tools/live swarm` starts its own servers and checks the map, both ends of each walk and what happens when one player is kicked. On Linux it measures 1, 10 and 100 players standing for a minute each. Memory is the highest resident size sampled once a second. A client tick times one player's actions and socket write. Receiving packets runs between ticks. Traffic counts bytes in both directions after joining. Server tick time averages twelve `tick query` readings.
 
+## An agent takes over
+
+Put the mod `stand_in` into the game with `tools/pack stand_in`. When you go to lunch, press K. From then on your player does what an agent tells him, and the first key you touch gives him back to you. It works in your own game, also with other mods in it.
+
+Any agent that speaks MCP can use it. For Claude Code:
+
+```sh
+claude mcp add sinew -- <folder of Sinew>/tools/agent --game-dir <folder of the game> mcp
+```
+
+Then say what you want, such as "fill the chest beside me with 64 oak logs and tell me when it is done". The agent can look at the state of the player, give orders, wait for the answers and call him back. The orders are verbs of this library: walk, follow, collect, dig, place, craft, smelt, store, take, fight and so on. You can give them by hand, too:
+
+```sh
+tools/agent --game-dir <folder of the game> do '{"verb": "collect", "item": "oak_log", "count": 16}' '{"verb": "store", "item": "oak_log"}'
+tools/agent --game-dir <folder of the game> status
+```
+
+The orders go through two folders of the game, `config/stand_in` and `exports/stand_in`. A server cannot write there, so nobody else can give him orders. With `tools/alone stand_in` an agent steers a player without a window. The log names the folder of that game.
+
 ## What works
 
 | | |

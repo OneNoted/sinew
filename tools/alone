@@ -140,7 +140,7 @@ def run(args, clot, write):
             process = game.launch(folder, args.name, clot, server=args.server, world=args.world and args.world.name,
                                   small=True, no_gpu=args.no_gpu)
             try:
-                write(f"Game process {process.pid}")
+                write(f"Game process {process.pid} in {folder / 'game'}")
                 result, joined = watch(process, folder, args.server, write)
                 if joined and time.monotonic() - joined >= 600:
                     delay = 10
