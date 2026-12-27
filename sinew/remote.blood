@@ -131,6 +131,8 @@ pub fn Bot.tunnel_floors(bot: Bot) -> [Pos] from { bot } { bot.kit.trail.view_of
 
 pub fn Bot.new() -> Bot { Bot {} }
 
+pub fn Bot.renew(mut bot: Bot, cx: i32, cz: i32) { bot.kit.ground.renew(cx, cz) }
+
 pub struct Terrain { priv shapes: Shapes = Shapes {} }
 
 pub fn Terrain.new() -> Terrain { Terrain {} }

@@ -5,6 +5,7 @@ priv struct Hand {
     seq: u64 = 0
     eye: f64 = 1.62
     dig: Option<Hit> = .None
+    tool: u32 = 0
     progress: f32 = 0.0
     sent: u64 = 0
     used: u64 = 0
@@ -84,7 +85,7 @@ priv fn pressed(keys: u32, key: u32) -> bool { keys & (1u32 << key) != 0 }
 
 priv fn dig(mut b: Bot, f: Facts, hit: Option<Hit>, attack: bool) fails { Bad } {
     if b.hand.dig is .Some(old) {
-        let same = if hit is .Some(h) { old.at == h.at && old.state == h.state } else { false }
+        let same = if hit is .Some(h) { old.at == h.at && old.state == h.state && b.hand.tool == b.slot } else { false }
         if !attack || !same {
             action(mut b, 2, .Some(old))?
             b.hand.dig = .None
@@ -96,6 +97,7 @@ priv fn dig(mut b: Bot, f: Facts, hit: Option<Hit>, attack: bool) fails { Bad } 
     if b.hand.dig.is_none() {
         action(mut b, 0, hit)?
         b.hand.progress = 0.0
+        b.hand.tool = b.slot
         if rate < 1.0 { b.hand.dig = hit } else { b.cut = .Some(h.at) }
     } else {
         b.hand.progress += rate
@@ -127,6 +129,33 @@ priv fn use_item(mut b: Bot, hit: Option<Hit>, held: bool) fails { Bad } {
     if !held { empty(mut b.out, 46)? }
 }
 
+priv fn pours(b: Bot, f: Facts, hit: Hit) -> bool {
+    let s = b.menu.item(b.slot.to_u64())
+    if s.count == 0 || s.id >= f.items.len() { return false }
+    let key = f.items[s.id].key
+    if key != prim.id_hash_full("minecraft:bucket") && key != prim.id_hash_full("minecraft:water_bucket") { return false }
+    let state = f.states.get_view(hit.state.to_u64()) ?? return false
+    for part in ["chest", "barrel", "table", "furnace", "smoker", "_door", "trapdoor", "_gate", "button", "lever", "_bed", "shulker", "cauldron", "anvil", "hopper", "_sign"] { if state.name.contains(part) { return false } }
+    true
+}
+
+priv fn click(mut b: Bot, op: (i32, i32, u32)) fails { Bad } {
+    b.out.packet.push_byte(18)
+    put(mut b.out.packet, b.menu.id)
+    put(mut b.out.packet, if b.menu.id == 0 { b.menu.bag_revision } else { b.menu.revision })
+    b.out.packet.push_u16_be(op.0.to_u16())
+    b.out.packet.push_byte(op.1.to_u8())
+    put(mut b.out.packet, op.2.to_u64())
+    b.out.packet.push_byte(0)
+    let held = b.menu.held
+    if held.count == 0 { return empty(mut b.out, 0)? }
+    b.out.packet.push_byte(1)
+    put(mut b.out.packet, held.id)
+    put(mut b.out.packet, held.count.to_u64())
+    b.out.packet.push_byte(0)
+    empty(mut b.out, 0)?
+}
+
 priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) needs { std.sys.Clock } fails { Bad } {
     if c.respawn { b.out.packet.push_byte(12); empty(mut b.out, 0)? }
     for line in c.chat {
@@ -147,17 +176,7 @@ priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) needs { st
         put(mut b.out.packet, recipe.0.to_u64())
         empty(mut b.out, if recipe.1 { 1 } else { 0 })?
     }
-    for op in c.menu {
-        b.out.packet.push_byte(18)
-        put(mut b.out.packet, b.menu.id)
-        put(mut b.out.packet, if b.menu.id == 0 { b.menu.bag_revision } else { b.menu.revision })
-        b.out.packet.push_u16_be(op.0.to_u16())
-        b.out.packet.push_byte(op.1.to_u8())
-        put(mut b.out.packet, op.2.to_u64())
-        b.out.packet.push_bytes([0, 0])
-        send(mut b.out)?
-        b.menu.held = Stack {}
-    }
+    for op in c.menu { click(mut b, op)? }
     if c.close {
         b.out.packet.push_byte(19)
         put(mut b.out.packet, b.menu.id)
@@ -179,6 +198,7 @@ priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) needs { st
     if !held && b.hand.used > 0 { action(mut b, 6, .None)?; b.hand.used = 0 }
     if pressed(c.clicks, marrow.ACTION_USE) || held && (b.hand.used == 0 || b.tick - b.hand.used >= 33) {
         use_item(mut b, hit, held)?
+        if !held && hit is .Some(h) && pours(b, f, h) { use_item(mut b, .None, held)? }
         if held { b.hand.used = b.tick }
     }
 }
@@ -187,6 +207,7 @@ priv fn movement(mut b: Bot, c: Controls, brain: sinew.Bot) fails { Bad } {
     if b.v.flags & marrow.PLAYER_FLAG_DEAD != 0 { return }
     let old = b.v.flags
     let moved = brain.predicted(mut b.v)
+    if moved is .None { b.v.flags &= ~marrow.PLAYER_FLAG_SPRINTING }
     if (b.hand.keys ^ c.keys) & 127 != 0 {
         b.out.packet.push_byte(43)
         empty(mut b.out, (c.keys & 127).to_u8())?

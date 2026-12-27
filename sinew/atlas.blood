@@ -73,6 +73,10 @@ fn Atlas.forget(mut a: Atlas) {
     for i in 0..a.held.len() { a.drop(i) }
 }
 
+fn Atlas.renew(mut a: Atlas, cx: i32, cz: i32) {
+    for i in 0..a.held.len() { if a.held[i] is .Some(low) && low.x >> 4 == cx && low.z >> 4 == cz { a.drop(i) } }
+}
+
 priv fn Atlas.drop(mut a: Atlas, i: u64) {
     if !a.is_plain(a.page[i]) { a.spare.push(a.page[i]) }
     a.page[i] = a.plain_page(UNREAD)

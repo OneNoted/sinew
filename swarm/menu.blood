@@ -43,18 +43,18 @@ priv fn patch(mut r: std.bytes.Reader, spells: [u64], mut s: Stack) fails { Bad 
             4 => s.flags |= marrow.ITEM_FLAG_UNBREAKABLE
             0 | 6 | 9 => {
                 let tag = byte(mut r)?
-                let line = ""
-                nbt(mut r, tag, 0, mut line)?
+                pass_nbt(mut r, tag, 0)?
                 if component == 6 { s.flags |= marrow.ITEM_FLAG_CUSTOM_NAME }
             }
             12 | 19 | 31 | 49 => { let _ = number(mut r)? }
             13 | 46 => {
-                let size = bounded(mut r, 16)?
-                s.enchanted = size.to_u32()
+                let size = bounded(mut r, 256)?
+                let stored = component == 46
+                if stored { s.flags |= marrow.ITEM_FLAG_STORED_ENCHANTS } else { s.enchanted = std.num.min(size, 16).to_u32() }
                 for i in 0..size {
                     let id = number(mut r)?
                     let level = bounded(mut r, 255)?
-                    s.spells[i] = (if id < spells.len() { spells[id] } else { 0 }, level.to_u32())
+                    if !stored && i < 16 { s.spells[i] = (if id < spells.len() { spells[id] } else { 0 }, level.to_u32()) }
                 }
             }
             21 => skip(mut r, 1)?
@@ -127,9 +127,13 @@ fn Menu.set(mut m: Menu, id: u64, i: u64, s: Stack) {
         if i >= 46 { return }
         if m.bag.is_empty() { m.bag = Vec.filled(46, Stack {}) }
         m.bag[i] = s
+        if m.id != 0 && m.slots.len() >= 36 && i >= 9 && i < 45 { m.slots[m.slots.len() - 45 + i] = s }
     } else if id == m.id && i < m.slots.len() {
         m.slots[i] = s
-        if m.slots.len() - i <= 36 { m.set(0, 45 - (m.slots.len() - i), s) }
+        if m.slots.len() - i <= 36 {
+            if m.bag.is_empty() { m.bag = Vec.filled(46, Stack {}) }
+            m.bag[45 - (m.slots.len() - i)] = s
+        }
     }
 }
 
@@ -146,17 +150,22 @@ priv fn menu(mut m: Menu, spells: [u64], id: u64, mut r: std.bytes.Reader) fails
         m.hide()
         let kind = number(mut r)?
         m.kind = prim.id_hash_full(match kind {
+            0 | 1 | 2 | 3 | 4 | 5 => "minecraft:generic_9x${kind + 1}"
+            6 => "minecraft:generic_3x3"
+            11 => "minecraft:blast_furnace"
             13 => "minecraft:crafting"
             15 => "minecraft:furnace"
+            17 => "minecraft:hopper"
             21 => "minecraft:shulker_box"
-            _ => "minecraft:generic_9x${kind + 1}"
+            23 => "minecraft:smoker"
+            _ => "minecraft:unknown"
         })
         m.id = which
         m.shown = true
         return
     }
     if which != 0 && which != m.id { return }
-    if id == 18 { m.hide(); return }
+    if id == 18 { if which == m.id { m.hide() }; return }
     if id == 20 {
         let i = short(mut r)?
         if i < 0 || i > 255 { return }
@@ -175,5 +184,6 @@ priv fn menu(mut m: Menu, spells: [u64], id: u64, mut r: std.bytes.Reader) fails
     if which == 0 && n != 46 || which != 0 && n < 36 { fail Bad { why: "invalid slot count" } }
     if which != 0 { m.slots = Vec.filled(n, Stack {}) }
     for i in 0..n { m.set(which, i, stack(mut r, spells)?) }
-    m.held = stack(mut r, spells)?
+    let held = stack(mut r, spells)?
+    if which == m.id { m.held = held }
 }

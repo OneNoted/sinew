@@ -10,6 +10,13 @@ priv struct Book {
     spells: Vec<u64> = []
     entries: Map<u32, Recipe> = Map.new()
     revision: u64 = 0
+    size: u64 = 0
+}
+
+priv fn Recipe.size(r: Recipe) -> u64 {
+    let n: u64 = 0
+    for cell in r.cells { n += cell.len() }
+    n
 }
 
 priv fn registry(mut book: Book, mut r: std.bytes.Reader) fails { Bad } {
@@ -20,8 +27,7 @@ priv fn registry(mut book: Book, mut r: std.bytes.Reader) fails { Bad } {
         book.spells.push(prim.id_hash_full(text(mut r, 256)?))
         if byte(mut r)? != 0 {
             let tag = byte(mut r)?
-            let discard = ""
-            nbt(mut r, tag, 0, mut discard)?
+            pass_nbt(mut r, tag, 0)?
         }
     }
 }
@@ -84,7 +90,13 @@ priv fn display(book: Book, f: Facts, mut r: std.bytes.Reader, depth: u32) -> (u
     }
     let a = display(book, f, mut r, depth + 1)?
     if kind >= 7 { let _ = display(book, f, mut r, depth + 1)? }
-    if kind == 3 || kind == 8 { let _ = number(mut r)? }
+    if kind == 3 { let _ = number(mut r)? }
+    if kind == 8 && number(mut r)? == 0 {
+        let _ = text(mut r, 256)?
+        let tag = byte(mut r)?
+        pass_nbt(mut r, tag, 0)?
+        skip(mut r, 1)?
+    }
     a
 }
 
@@ -96,7 +108,11 @@ priv fn recipes(mut book: Book, f: Facts, mut r: std.bytes.Reader, remove: bool)
     for _ in 0..n {
         let info = marrow.recipe_info_empty()
         info.id = number(mut r)?.to_u32()
-        if remove { let _ = book.entries.remove(info.id); continue }
+        if remove {
+            if book.entries.get_view(info.id) is .Some(old) { book.size -= old.size() }
+            let _ = book.entries.remove(info.id)
+            continue
+        }
         let kind = bounded(mut r, 4)?
         info.kind = if kind < 2 { (1 - kind).to_u8() } else { kind.to_u8() }
         if kind == 1 { info.width = bounded(mut r, 3)?.to_u8(); info.height = bounded(mut r, 3)?.to_u8() }
@@ -124,9 +140,12 @@ priv fn recipes(mut book: Book, f: Facts, mut r: std.bytes.Reader, remove: bool)
         fresh.push(move recipe)
     }
     if remove { return }
-    if byte(mut r)? != 0 { book.entries.clear() }
+    if byte(mut r)? != 0 { book.entries.clear(); book.size = 0 }
     while (try fresh.pop()) is .Ok(recipe) {
         let id = recipe.info.id
+        if book.entries.get_view(id) is .Some(old) { book.size -= old.size() }
+        book.size += recipe.size()
+        if book.size > 200000 { fail Bad { why: "too many recipe ingredients" } }
         book.entries.insert(id, move recipe)
         if book.entries.len() > 4096 { fail Bad { why: "recipe book full" } }
     }

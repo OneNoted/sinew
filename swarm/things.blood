@@ -11,6 +11,10 @@ priv struct Thing {
     off: marrow.StackHandle = marrow.stack_handle_empty()
 }
 
+priv fn Thing.lands(mut t: Thing, on: bool) {
+    if on { t.info.flags |= marrow.ENTITY_FLAG_ON_GROUND } else { t.info.flags &= ~marrow.ENTITY_FLAG_ON_GROUND }
+}
+
 priv struct Message { info: marrow.ClientMessage, line: str }
 
 priv struct Scene {
@@ -18,6 +22,7 @@ priv struct Scene {
     players: Map<(u64, u64), str> = Map.new()
     chat: Vec<Message> = []
     seq: u64 = 0
+    go: bool = false
 }
 
 priv fn component(mut r: std.bytes.Reader) -> str fails { Bad } {
@@ -36,11 +41,13 @@ priv fn message(mut scene: Scene, id: u64, mut r: std.bytes.Reader) fails { Bad 
         info.sender_lo = word(mut r)?
         let _ = number(mut r)?
         if byte(mut r)? != 0 { skip(mut r, 256)? }
-        line = text(mut r, 1024)?
+        line = "<${scene.players.get((info.sender_hi, info.sender_lo)) ?? "?"}> ${text(mut r, 1024)?}"
     } else {
         line = component(mut r)?
+        info.kind = marrow.MSG_KIND_SYSTEM
         if id == 125 { info.kind = if byte(mut r)? != 0 { marrow.MSG_KIND_ACTIONBAR } else { marrow.MSG_KIND_SYSTEM } }
     }
+    if line.contains("sinew-go") { scene.go = true }
     scene.seq += 1
     info.seq = scene.seq
     info.text_len = line.len().to_u32()
@@ -182,7 +189,9 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
     let all = scene.entities.values_view_mut()
     match id {
         55 | 56 => {
-            let n = bounded(mut r, 513)? >> 1
+            let head = bounded(mut r, 513)?
+            let n = head >> 1
+            all[slot].lands(head & 1 != 0)
             if n > 0 { skip(mut r, 1)? }
             for _ in 0..std.num.max(n, 1) {
                 if n > 0 { let _ = number(mut r)? }
@@ -192,7 +201,7 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
             }
             if id == 56 { all[slot].info.yaw = angle(mut r)?; all[slot].info.pitch = angle(mut r)? }
         }
-        58 => { skip(mut r, 1)?; all[slot].info.yaw = angle(mut r)?; all[slot].info.pitch = angle(mut r)? }
+        58 => { let on = byte(mut r)? != 0; all[slot].lands(on); all[slot].info.yaw = angle(mut r)?; all[slot].info.pitch = angle(mut r)? }
         36 => {
             if bounded(mut r, 1)? == 0 { all[slot].info.pos = point(mut r)? }
             else {
@@ -202,6 +211,9 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
             }
             all[slot].info.yaw = real(mut r)?
             all[slot].info.pitch = real(mut r)?
+            skip(mut r, 4)?
+            let on = byte(mut r)? != 0
+            all[slot].lands(on)
         }
         102 => metadata(mut all[slot], f, spells, mut r)?
         104 => all[slot].info.vel = motion(mut r)?
@@ -215,10 +227,16 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
             }
         }
         129 => {
-            all[slot].info.pos = point(mut r)?
-            all[slot].info.vel = point(mut r)?
-            all[slot].info.yaw = real(mut r)?
-            all[slot].info.pitch = real(mut r)?
+            let (pos, vel) = (point(mut r)?, point(mut r)?)
+            let (yaw, pitch) = (real(mut r)?, real(mut r)?)
+            let rel = integer(mut r)?
+            let on = byte(mut r)? != 0
+            let was = all[slot].info
+            all[slot].info.pos = marrow.Vec3d { x: pos.x + (if rel & 1 != 0 { was.pos.x } else { 0.0 }), y: pos.y + (if rel & 2 != 0 { was.pos.y } else { 0.0 }), z: pos.z + (if rel & 4 != 0 { was.pos.z } else { 0.0 }) }
+            all[slot].info.vel = marrow.Vec3d { x: vel.x + (if rel & 32 != 0 { was.vel.x } else { 0.0 }), y: vel.y + (if rel & 64 != 0 { was.vel.y } else { 0.0 }), z: vel.z + (if rel & 128 != 0 { was.vel.z } else { 0.0 }) }
+            all[slot].info.yaw = yaw + (if rel & 8 != 0 { was.yaw } else { 0.0 })
+            all[slot].info.pitch = pitch + (if rel & 16 != 0 { was.pitch } else { 0.0 })
+            all[slot].lands(on)
         }
         _ => ()
     }

@@ -102,7 +102,8 @@ priv fn teleport(mut b: Bot, mut r: std.bytes.Reader, now: u64) fails { Bad } {
     let x = std.f64.from_bits(word(mut r)?)
     let y = std.f64.from_bits(word(mut r)?)
     let z = std.f64.from_bits(word(mut r)?)
-    skip(mut r, 24)?
+    let push = [0.0f64; 3]
+    for i in 0..3u64 { push[i] = std.f64.from_bits(word(mut r)?) }
     let yaw = std.f32.from_bits(integer(mut r)?)
     let pitch = std.f32.from_bits(integer(mut r)?)
     let flags = integer(mut r)?
@@ -117,15 +118,17 @@ priv fn teleport(mut b: Bot, mut r: std.bytes.Reader, now: u64) fails { Bad } {
     if std.f64.abs(b.x) > 30000000.0 || std.f64.abs(b.z) > 30000000.0 || std.f64.abs(b.y) > 4096.0 || std.f32.abs(b.yaw) > 1000000.0 || std.f32.abs(b.pitch) > 1000000.0 {
         fail Bad { why: "position outside world" }
     }
-    b.v.vx = 0.0
-    b.v.vy = 0.0
-    b.v.vz = 0.0
+    if !push[0].is_finite() || !push[1].is_finite() || !push[2].is_finite() { fail Bad { why: "invalid velocity" } }
+    b.v.vx = if flags & 32 == 0 { push[0] } else { b.v.vx + push[0] }
+    b.v.vy = if flags & 64 == 0 { push[1] } else { b.v.vy + push[1] }
+    b.v.vz = if flags & 128 == 0 { push[2] } else { b.v.vz + push[2] }
+    b.v.flags &= ~(marrow.PLAYER_FLAG_ON_GROUND | marrow.PLAYER_FLAG_HORIZONTAL_COLLISION)
     b.hand.dig = .None
     b.teleports += 1
     if b.loaded { b.corrections += 1 }
     if !b.positioned || b.active && !b.loaded {
+        if b.pending.is_none() { b.accept_at = now + 100000000 }
         b.pending = .Some(id)
-        b.accept_at = now + 100000000
         return
     }
     accept(mut b, id)?
@@ -228,7 +231,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
             b.pending = .None
             b.batch = 0
             if id == 85 { dimension(mut b, mut r, false)?; b.v = healthy(); b.respawn = false; b.hand = Hand {}; b.scene.entities.clear(); b.menu.hide() }
-            else { empty(mut b.out, 16)?; configure(mut b)? }
+            else { b.v = healthy(); b.hand = Hand {}; b.scene = Scene {}; b.menu = Menu {}; b.book = Book {}; empty(mut b.out, 16)?; configure(mut b)? }
         }
         _ => ()
     }
@@ -257,8 +260,7 @@ priv fn decode(mut d: Decoder, mut w: World, mut b: Bot, data: [u8], now: u64) f
             if !b.active && id != 2 && id != 3 && id != 4 && id != 5 && id != 15 { return }
         } else if b.phase is .Play {
             match id {
-                47 => if share_chunk(mut w, mut b.view, read_key(mut prefix)?)? { return }
-                9 | 12 | 33 | 39 | 46 | 51 | 63 | 74 | 85 | 87 | 121 => ()
+                9 | 12 | 33 | 39 | 46 | 47 | 51 | 63 | 74 | 85 | 87 | 121 => ()
                 _ => if !b.active { return }
             }
         }

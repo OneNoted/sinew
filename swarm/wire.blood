@@ -45,8 +45,15 @@ priv fn text(mut r: std.bytes.Reader, limit: u64) -> str fails { Bad } {
     string(mut r, n)?
 }
 
-priv fn nbt(mut r: std.bytes.Reader, tag: u8, depth: u64, mut reason: str) fails { Bad } {
-    if depth > 16 || reason.len() > 4096 { fail Bad { why: "oversized disconnect reason" } }
+priv const LONGEST_LINE: u64 = 4096
+
+priv fn nbt_name(mut r: std.bytes.Reader) -> str fails { Bad } {
+    let n = r.u16_be() ?? fail Bad { why: "cut NBT name" }
+    string(mut r, n.to_u64())?
+}
+
+priv fn pass_nbt(mut r: std.bytes.Reader, tag: u8, depth: u64) fails { Bad } {
+    if depth > 64 { fail Bad { why: "nested NBT" } }
     match tag {
         1 => skip(mut r, 1)?
         2 => skip(mut r, 2)?
@@ -58,13 +65,13 @@ priv fn nbt(mut r: std.bytes.Reader, tag: u8, depth: u64, mut reason: str) fails
         }
         8 => {
             let n = r.u16_be() ?? fail Bad { why: "cut NBT text" }
-            reason.push(string(mut r, n.to_u64())?)
+            skip(mut r, n.to_u64())?
         }
         9 => {
             let kind = byte(mut r)?
             let count = integer(mut r)?
-            if count > 4096 { fail Bad { why: "oversized NBT list" } }
-            for _ in 0..count { nbt(mut r, kind, depth + 1, mut reason)? }
+            if kind == 0 && count > 0 || count > 1048576 { fail Bad { why: "invalid NBT list" } }
+            for _ in 0..count { pass_nbt(mut r, kind, depth + 1)? }
         }
         10 => {
             loop {
@@ -72,10 +79,36 @@ priv fn nbt(mut r: std.bytes.Reader, tag: u8, depth: u64, mut reason: str) fails
                 if kind == 0 { break }
                 let n = r.u16_be() ?? fail Bad { why: "cut NBT name" }
                 skip(mut r, n.to_u64())?
-                nbt(mut r, kind, depth + 1, mut reason)?
+                pass_nbt(mut r, kind, depth + 1)?
             }
         }
-        _ => fail Bad { why: "unsupported disconnect tag $tag" }
+        _ => fail Bad { why: "unsupported NBT tag $tag" }
+    }
+}
+
+priv fn nbt(mut r: std.bytes.Reader, tag: u8, depth: u64, mut line: str) fails { Bad } {
+    if depth > 16 { fail Bad { why: "nested text" } }
+    match tag {
+        8 => {
+            let part = nbt_name(mut r)?
+            if line.len() + part.len() <= LONGEST_LINE { line.push(part) }
+        }
+        9 => {
+            let kind = byte(mut r)?
+            let count = integer(mut r)?
+            if count > 4096 { fail Bad { why: "oversized NBT list" } }
+            for _ in 0..count { nbt(mut r, kind, depth + 1, mut line)? }
+        }
+        10 => {
+            loop {
+                let kind = byte(mut r)?
+                if kind == 0 { break }
+                let name = nbt_name(mut r)?
+                if name == "" || name == "text" || name == "translate" || name == "extra" || name == "with" { nbt(mut r, kind, depth + 1, mut line)? }
+                else { pass_nbt(mut r, kind, depth + 1)? }
+            }
+        }
+        _ => pass_nbt(mut r, tag, depth)?
     }
 }
 

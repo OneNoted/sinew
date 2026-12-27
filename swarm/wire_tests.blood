@@ -38,31 +38,94 @@ test "a palette grows to direct storage and preserves every earlier change" {
     assert state_at(s, 4095) == 0
 }
 
-test "one viewer owns changes until it leaves and the last viewer frees the chunk" {
+priv fn flat_chunk(x: u32, z: u32, state: u8) -> std.bytes.Bytes {
+    let p = std.bytes.Bytes.new()
+    p.push_u32_be(x)
+    p.push_u32_be(z)
+    p.push_byte(0)
+    let bare = state < 128
+    put(mut p, if bare { 24 * 8 } else { 24 * 9 })
+    for _ in 0..24u64 {
+        p.push_bytes([0, 0, 0, 0, 0])
+        put(mut p, state.to_u64())
+        p.push_bytes([0, 0])
+    }
+    move p
+}
+
+priv fn single(x: i64, y: i64, z: i64, state: u64) -> std.bytes.Bytes {
+    let p = std.bytes.Bytes.new()
+    p.push_u64_be((x.to_u64() << 38) | ((z.to_u64() & 0x3ffffff) << 12) | (y.to_u64() & 4095))
+    put(mut p, state)
+    move p
+}
+
+priv fn arrive(mut w: World, mut v: View, bytes: [u8]) fails { Bad } {
+    let r = std.bytes.Reader.new(bytes)
+    chunk(mut w, mut v, mut r)?
+}
+
+priv fn place(mut w: World, v: View, bytes: [u8]) fails { Bad } {
+    let r = std.bytes.Reader.new(bytes)
+    update(mut w, v, mut r, false)?
+}
+
+test "every viewer changes the shared land once and the last viewer frees the chunk" {
     let w = World {}
     let first = View { id: 0 }
     let second = View { id: 1 }
-    let k = key(-1, -2)
-    let c = Chunk {}
-    for _ in 0..24u64 { c.sections.push(Section { palette: [0] }) }
-    w.chunks.insert(k, move c)
-    assert share_chunk(mut w, mut first, k)?
-    assert share_chunk(mut w, mut second, k)?
-    let p = std.bytes.Bytes.new()
-    p.push_u64_be(((-3i64).to_u64() << 38) | (((-17i64).to_u64() & 0x3ffffff) << 12) | 4042)
-    put(mut p, 3830)
-    let r = std.bytes.Reader.new(p.view_of())
-    update(mut w, second, mut r, false)?
+    let stranger = View { id: 2 }
+    let land = flat_chunk((-1i32).to_u32(), (-2i32).to_u32(), 0)
+    arrive(mut w, mut first, land.view_of())?
+    arrive(mut w, mut second, land.view_of())?
+    let p = single(-3, -54, -17, 3830)
+    place(mut w, stranger, p.view_of())?
     assert w.singles == 0
+    place(mut w, second, p.view_of())?
+    place(mut w, first, p.view_of())?
+    assert w.singles == 1 && w.seq == 1
+    assert block(w, -3, -54, -17) == .Some(3830)
     leave(mut w, mut first)
-    let again = std.bytes.Reader.new(p.view_of())
-    update(mut w, second, mut again, false)?
     assert block(w, -3, -54, -17) == .Some(3830)
     leave(mut w, mut second)
     assert w.chunks.is_empty()
 }
 
-test "fragmented compressed frames stop at the prefix of a known chunk" {
+test "a fresh chunk replaces stale land and tells the others what changed" {
+    let w = World {}
+    let first = View { id: 0 }
+    let second = View { id: 1 }
+    let old = flat_chunk(2, 3, 1)
+    arrive(mut w, mut first, old.view_of())?
+    place(mut w, first, single(33, 70, 50, 9).view_of())?
+    assert block(w, 33, 70, 50) == .Some(9) && w.seq == 1
+    arrive(mut w, mut second, old.view_of())?
+    assert block(w, 33, 70, 50) == .Some(1) && w.seq == 2
+    let e = w.journal[1]
+    assert e.x == 33 && e.y == 70 && e.z == 50 && e.state == 1
+    assert w.chunks.len() == 1 && first.renewed.is_empty() && second.renewed.is_empty()
+}
+
+test "land that was gone for a while is read again by whoever knew it" {
+    let w = World {}
+    let v = View { id: 0 }
+    let old = flat_chunk(5, 6, 1)
+    let new = flat_chunk(5, 6, 2)
+    arrive(mut w, mut v, old.view_of())?
+    forget(mut w, mut v, key(5, 6))
+    arrive(mut w, mut v, new.view_of())?
+    assert v.renewed.len() == 1 && v.renewed[0] == key(5, 6)
+}
+
+test "a change outside the build height is not worth a lost connection" {
+    let w = World {}
+    let v = View { id: 0 }
+    arrive(mut w, mut v, flat_chunk(0, 0, 0).view_of())?
+    for y in [320i64, -65, 2047, -2048] { place(mut w, v, single(1, y, 1, 5).view_of())? }
+    assert w.singles == 0 && w.seq == 0
+}
+
+test "a chunk arriving in pieces is taken whole and shared by the next bot" {
     let d = Decoder {}
     let w = World {}
     let a = test_bot(0)
@@ -71,11 +134,7 @@ test "fragmented compressed frames stop at the prefix of a known chunk" {
     b.out.threshold = 1
     let frames = Out { threshold: 1 }
     frames.packet.push_byte(47)
-    frames.packet.push_u32_be(42)
-    frames.packet.push_u32_be(8)
-    frames.packet.push_byte(0)
-    put(mut frames.packet, 24 * 8)
-    for _ in 0..24u64 { frames.packet.push_bytes([0, 0, 0, 0, 0, 1, 0, 0]) }
+    frames.packet.push_bytes(flat_chunk(42, 8, 1).view_of())
     send(mut frames)?
     let rx = std.bytes.Bytes.new()
     for octet in frames.data.view_of() {
@@ -83,11 +142,10 @@ test "fragmented compressed frames stop at the prefix of a known chunk" {
         receive(mut d, mut w, mut a, mut rx, 0)?
     }
     assert rx.is_empty()
-    assert w.decoded == 1
+    assert w.decoded == 1 && w.shared == 0
     assert block(w, 42 * 16, -64, 8 * 16) == .Some(1)
     receive(mut d, mut w, mut b, mut frames.data, 1)?
-    assert d.buffer.len() == 9
-    assert w.shared == 1
+    assert w.decoded == 2 && w.shared == 1
     assert w.chunks.len() == 1
     assert b.view.keys.contains(key(42, 8))
 }
@@ -205,4 +263,118 @@ test "the player gets air from the server and accepts a correction immediately" 
     packet(mut w, mut b, frame.view_of(), 1)?
     assert b.x == 17.5 && b.v.vy == 0.0 && b.corrections == 1
     assert b.out.data.view_of()[2] == 12
+}
+
+priv fn string_tag(mut p: std.bytes.Bytes, name: str, value: str) {
+    p.push_byte(8)
+    p.push_u16_be(name.len().to_u16())
+    p.push_bytes(std.bytes.of_str(name).view_of())
+    p.push_u16_be(value.len().to_u16())
+    p.push_bytes(std.bytes.of_str(value).view_of())
+}
+
+test "a chat line names its speaker and a server line keeps only words" {
+    let w = World {}
+    let b = test_bot(0)
+    b.active = true
+    b.scene.players.insert((3, 4), "Friend")
+    let said = std.bytes.Bytes.new()
+    said.push_bytes([67, 1])
+    said.push_u64_be(3)
+    said.push_u64_be(4)
+    said.push_bytes([0, 0, 5])
+    said.push_bytes(std.bytes.of_str("hello").view_of())
+    packet(mut w, mut b, said.view_of(), 0)?
+    assert b.scene.chat[0].line == "<Friend> hello"
+    let told = std.bytes.Bytes.new()
+    told.push_bytes([125, 10])
+    string_tag(mut told, "color", "gold")
+    string_tag(mut told, "text", "sinew-go")
+    told.push_bytes([0, 0])
+    packet(mut w, mut b, told.view_of(), 0)?
+    assert b.scene.chat[1].line == "sinew-go"
+    assert b.scene.chat[1].info.kind == marrow.MSG_KIND_SYSTEM
+    for _ in 0..70 { packet(mut w, mut b, said.view_of(), 0)? }
+    assert b.scene.chat.len() == 64 && b.scene.go
+}
+
+test "text from the server stays short however long the packet is" {
+    let p = std.bytes.Bytes.new()
+    p.push_byte(9)
+    p.push_byte(8)
+    p.push_u32_be(500)
+    for _ in 0..500 { p.push_u16_be(100); for _ in 0..100 { p.push_byte(97) } }
+    let r = std.bytes.Reader.new(p.view_of())
+    let line = component(mut r)?
+    assert line.len() == 4000
+    assert r.is_empty()
+}
+
+test "a click names what the hand is believed to hold and keeps believing it" {
+    let b = test_bot(0)
+    b.active = true
+    b.menu.held = Stack { id: 300, count: 5 }
+    click(mut b, (3, 0, 0))?
+    let sent = b.out.data.view_of()
+    assert sent[sent.len() - 6..] == [1, 172, 2, 5, 0, 0]
+    assert b.menu.held.count == 5
+    b.menu.held = Stack {}
+    b.out.data.clear()
+    click(mut b, (3, 0, 0))?
+    let bare = b.out.data.view_of()
+    assert bare[bare.len() - 2..] == [0, 0]
+}
+
+test "a bag and an open chest show the same things" {
+    let w = World {}
+    let b = test_bot(0)
+    b.active = true
+    packet(mut w, mut b, [61, 1, 2], 0)?
+    let content = std.bytes.Bytes.new()
+    content.push_bytes([19, 1, 2, 63])
+    for _ in 0..64 { content.push_byte(0) }
+    packet(mut w, mut b, content.view_of(), 0)?
+    packet(mut w, mut b, [111, 0, 3, 9, 0, 0], 0)?
+    assert b.menu.contents()[54].count == 3 && b.menu.contents()[54].id == 9
+    packet(mut w, mut b, [21, 1, 3, 0, 27, 4, 8, 0, 0], 0)?
+    assert b.menu.item(9).count == 4 && b.menu.item(9).id == 8
+    packet(mut w, mut b, [18, 0], 0)?
+    assert b.menu.shown
+    packet(mut w, mut b, [18, 1], 0)?
+    assert !b.menu.shown && b.menu.item(9).count == 4
+}
+
+test "a push from the server moves a creature by that much" {
+    let w = World {}
+    let b = test_bot(0)
+    b.active = true
+    let info = marrow.EntityInfo { type_hash: 1, dim: 0, flags: 0, pos: marrow.Vec3d { x: 10.0, y: 64.0, z: -3.0 }, vel: zero, bb_min: zero, bb_max: zero, yaw: 0.0, pitch: 0.0, health: 1.0 }
+    b.scene.entities.insert(7, Thing { uuid: (0, 7), size: Creature { key: 1, width: 1.0, height: 1.0, eye: 0.5 }, info })
+    let p = std.bytes.Bytes.new()
+    p.push_bytes([129, 1, 7])
+    for v in [0.5f64, 70.0, 0.25, 0.0, 0.0, 0.0] { p.push_u64_be(v.to_bits()) }
+    p.push_u32_be(90.0f32.to_bits())
+    p.push_u32_be(0)
+    p.push_u32_be(5)
+    p.push_byte(1)
+    packet(mut w, mut b, p.view_of(), 0)?
+    let e = b.scene.entities.values_view()[0]
+    assert e.info.pos.x == 10.5 && e.info.pos.y == 70.0 && e.info.pos.z == -2.75
+    assert e.info.yaw == 90.0 && e.info.flags & marrow.ENTITY_FLAG_ON_GROUND != 0
+}
+
+test "a bucket pours on plain ground but not into a chest's lid" {
+    let f = Facts {}
+    for name in ["minecraft:grass_block[snowy=false]", "minecraft:chest[facing=north]"] {
+        f.states.push(State { name: name.clone(), block: 0, facts: marrow.block_facts_empty(), collision: 0, outline: 0 })
+    }
+    f.items.push(Item { key: prim.id_hash_full("minecraft:water_bucket"), stack: 1, durability: 0, food: 0, saturation: 0.0, tools: [] })
+    f.items.push(Item { key: prim.id_hash_full("minecraft:dirt"), stack: 64, durability: 0, food: 0, saturation: 0.0, tools: [] })
+    let b = test_bot(0)
+    b.menu.set(0, 36, Stack { id: 0, count: 1 })
+    let ground = Hit { at: sinew.at(0, 60, 0), face: 1, local: [0.5, 1.0, 0.5], state: 0 }
+    assert pours(b, f, ground)
+    assert !pours(b, f, Hit { state: 1, ..ground })
+    b.menu.set(0, 36, Stack { id: 1, count: 1 })
+    assert !pours(b, f, ground)
 }

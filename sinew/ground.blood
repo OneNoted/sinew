@@ -306,6 +306,13 @@ fn Ground.reread(mut g: Ground) {
     g.atlas.forget()
 }
 
+fn Ground.renew(mut g: Ground, cx: i32, cz: i32) {
+    for i in 0..g.held.len() {
+        if g.held[i] is .Some(low) && low.x >> 4 == cx && low.z >> 4 == cz { g.forget(low); g.held[i] = .None; g.again[i] = 0; g.edition += 1 }
+    }
+    g.atlas.renew(cx, cz)
+}
+
 /// Takes over single changes. A gap in the numbers means changes were missed, so every section is read again.
 fn Ground.hear(mut g: Ground) needs { Body } {
     let news: [marrow.BlockChange; 128] = [marrow.block_change_empty(); 128]
@@ -327,7 +334,7 @@ fn Ground.hear(mut g: Ground) needs { Body } {
         }
         if n < 128 { break }
     }
-    if missed { for h in mut g.held { h = .None }; g.atlas.forget() }
+    if missed { g.reread() }
 }
 
 /// True when everything within `reach` blocks is known.
