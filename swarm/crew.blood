@@ -291,18 +291,18 @@ priv fn contents(crew: Crew) -> str {
 }
 
 priv fn progress(crew: Crew, clients: Vec<Client>, now: u64) needs { std.sys.Stdio } {
-    let (done, left, busy, gone) = (0u64, 0u64, 0u64, 0u64)
+    let (done, left, skipped, busy, gone) = (0u64, 0u64, 0u64, 0u64, 0u64)
     for l in crew.lots {
         if crew.divided && l.column.is_some() { continue }
-        if l.done { done += 1 } else if l.owner.is_some() || available(l, clients.len()) { left += 1 }
+        if l.done { done += 1 } else if l.owner.is_some() || available(l, clients.len()) { left += 1 } else { skipped += 1 }
     }
     for c in clients {
         if c.bot.phase is .Closed { gone += 1 }
-        else if !c.job.name.is_empty() { busy += 1 }
+        else if !c.job.name.is_empty() && c.job.name != "guard" { busy += 1 }
     }
     let what = if crew.divided { "pieces" } else { "chunks" }
-    let eta = if done == 0 || !crew.divided { "unknown" } else if left == 0 { "depositing" } else { "${(now - crew.started) / 1000000000 * left / done}s" }
-    std.sys.Stdio.eprintln("$what $done done $left left | $busy working ${clients.len() - busy - gone} waiting $gone gone | chests ${contents(crew)} | ETA $eta")
+    let eta = if done == 0 || !crew.divided { "unknown" } else if left == 0 { "depositing" } else { "${((now - crew.started) / 1000000000 * left + done - 1) / done}s" }
+    std.sys.Stdio.eprintln("$what $done done $left left $skipped skipped | $busy working ${clients.len() - busy - gone} waiting $gone gone | chests ${contents(crew)} | ETA $eta")
 }
 
 priv fn report_blocks(piece: sinew.Piece, w: World) needs { std.sys.Stdio } {

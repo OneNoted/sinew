@@ -416,7 +416,8 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
 
 pub fn main() -> u8 needs { std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let .Some(o) = options(std.os.args()) else {
-        std.sys.Stdio.eprintln("Usage: swarm --server localhost:25565 [--bots 1..100] [--name Worker] [--walk] [--probe] [--script fell|mine|collect|craft|lumber|goto|spread] [--area \"x y z x y z\"] [--to \"x y z\"] [--item name] [--count n] [--store \"x y z\"] [--home] [--facts file] [--wait]")
+        std.sys.Stdio.eprintln("Usage: swarm fell|mine [ore] --area \"x y z x y z\" [--store \"x y z\"]... [--bots 1..100] [--server localhost:25565]")
+        std.sys.Stdio.eprintln("       swarm --server localhost:25565 [--bots 1..100] [--name Worker] [--walk] [--probe] [--script fell|mine|collect|craft|lumber|goto|spread] [--area \"x y z x y z\"] [--to \"x y z\"] [--item name] [--count n] [--store \"x y z\"] [--home] [--facts file] [--wait]")
         return 2
     }
     if o.check {
