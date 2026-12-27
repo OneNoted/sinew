@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import common
+import game
+
+stopping = threading.Event()
+
+
+def drive(folder, action, *words):
+    try:
+        done = subprocess.run(common.marrow("drive", action, *words, "--game-dir", folder / "game"),
+                              capture_output=True, timeout=1, env=common.environment())
+        return json.loads(done.stdout)
+    except (ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def act(folder, **what):
+    drive(folder, "act", json.dumps(what))
+
+
+def press(folder, *mods):
+    act(folder, type="key", key="KeyK", action="tap", mods=mods)
+
+
+def disconnect(client, write):
+    widgets = client.get("screen_widgets", [])
+    reason = " ".join(w["label"] for w in widgets if not w["active"])
+    keys = " ".join(w.get("key") or "" for w in widgets)
+    text = (keys + " " + reason).lower()
+    write(reason or "The server closed the connection.")
+    if any(word in text for word in ("duplicate_login", "logged in from another location", "logged in from elsewhere")):
+        write("The owner is playing on this account. Stopping.")
+        return 0
+    if any(word in text for word in ("banned", "whitelist", "white list", "white-list", "incompatible",
+                                     "outdated", "wrong version", "unverified_username", "verify username")):
+        write("The server will not let me in. Stopping.")
+        return 1
+    return None
+
+
+def watch(process, folder, server, write):
+    last_tick = time.monotonic()
+    tick = joined = sent = name = left = None
+    seen = 0
+    while not stopping.wait(0.25):
+        if process.poll() is not None:
+            write(f"The game ended with code {process.returncode}.")
+            break
+        state = drive(folder, "state")
+        client = state.get("client") or {}
+        now = time.monotonic()
+        disconnected = (client.get("screen_class") or "").endswith("DisconnectedScreen")
+        if disconnected and sent is None:
+            return disconnect(client, write), joined
+        if state.get("in_world") and state.get("world_time") is not None and state["world_time"] != tick:
+            tick, last_tick = state["world_time"], now
+        if now - last_tick >= 60:
+            write("No game tick for 60 seconds.")
+            break
+        if state.get("failed_mods") or state.get("quarantined_count"):
+            write("A mod failed. Stopping.")
+            return 1, joined
+        if sent is None:
+            if client.get("ready") and client.get("player") and not state.get("mc_screen_open") and not state.get("teleport_pending"):
+                if joined is None:
+                    joined = now
+                elif now - joined >= 1:
+                    press(folder)
+                    sent = now
+            continue
+        for entry in drive(folder, "logs").get("entries", []):
+            if entry["seq"] <= seen:
+                continue
+            seen = entry["seq"]
+            line = entry["msg"]
+            write(line)
+            if name is None and line.endswith(" started"):
+                name = line.removesuffix(" started")
+            elif name is None and server and " asks first, " in line:
+                press(folder)
+            elif name and line == f"{name}: done":
+                return 0, joined
+            elif name and line.startswith(f"{name}: gave up"):
+                return 1, joined
+            elif name and line == "cannot close this screen" and client.get("screen_class") and not disconnected:
+                act(folder, type="key", key="Escape", action="tap")
+        if disconnected:
+            return disconnect(client, write), joined
+        if state.get("in_world") is False:
+            left = left or now
+            if now - left >= 2:
+                write("Left the world.")
+                break
+        else:
+            left = None
+        if not name and now - sent >= 12:
+            write("No script started. Check the K key in hooks.blood.")
+            return 1, joined
+    return None, joined
+
+
+def close(process, folder, saving, write):
+    if process.poll() is not None:
+        return
+    try:
+        if stopping.is_set():
+            press(folder, "shift")
+        act(folder, type="quit")
+        if saving:
+            deadline = time.monotonic() + 80
+            while process.poll() is None and time.monotonic() < deadline and not stopping.wait(0.1):
+                pass
+    finally:
+        if not game.end_of(process, 9):
+            write("The game did not close in time. Stopped the process.")
+
+
+def run(args, clot, write):
+    delay = 10
+    while not stopping.is_set():
+        with tempfile.TemporaryDirectory(dir=common.WORK, prefix="game.") as directory:
+            folder = Path(directory)
+            if args.world:
+                (folder / "game").mkdir()
+                (folder / "game/saves").symlink_to(args.world.parent, target_is_directory=True)
+            write("Starting Minecraft.")
+            result = None
+            process = game.launch(folder, args.name, clot, server=args.server, world=args.world and args.world.name,
+                                  small=True, no_gpu=args.no_gpu)
+            try:
+                write(f"Game process {process.pid}")
+                result, joined = watch(process, folder, args.server, write)
+                if joined and time.monotonic() - joined >= 600:
+                    delay = 10
+            finally:
+                close(process, folder, args.world and result is not None, write)
+            if result is not None:
+                return result
+        if not stopping.is_set():
+            write(f"Trying again in {delay} seconds.")
+            stopping.wait(delay)
+            delay = min(delay * 2, 300)
+    write("Stopped.")
+    return 0
+
+
+def main():
+    ask = argparse.ArgumentParser(description="Run one Sinew script without a window.")
+    ask.add_argument("mod")
+    target = ask.add_mutually_exclusive_group(required=True)
+    target.add_argument("--server", metavar="HOST[:PORT]")
+    target.add_argument("--world", type=Path)
+    ask.add_argument("--name", default="Dev")
+    ask.add_argument("--no-gpu", action="store_true")
+    ask.add_argument("--log", type=argparse.FileType("a"))
+    args = ask.parse_args()
+    if args.world:
+        args.world = args.world.resolve()
+        if not (args.world / "level.dat").is_file():
+            ask.error("--world needs a folder with level.dat")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_]+)?", args.mod):
+        ask.error("Use a mod name or a script such as cookbook.woodcutter.")
+
+    def write(message):
+        for line in message.splitlines():
+            text = time.strftime("%Y-%m-%d %H:%M:%S ") + line
+            print(text, flush=True)
+            if args.log:
+                print(text, file=args.log, flush=True)
+
+    if args.server:
+        write("Many servers forbid bots. Only run this where you have permission.")
+    common.WORK.mkdir(parents=True, exist_ok=True)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    with tempfile.TemporaryDirectory(dir=common.WORK, prefix="pack.") as directory:
+        stage = common.stage([args.mod], Path(directory) / "mods", alone=True)
+        clot = common.fuse(stage, common.WORK / f"alone-{args.mod}.clot")
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stopping.set())
+    return run(args, clot, write)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(0)

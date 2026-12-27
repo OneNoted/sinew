@@ -1,10 +1,8 @@
 import http.client
 import json
 import math
-import os
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import threading
@@ -13,32 +11,16 @@ from collections import namedtuple
 from pathlib import Path
 
 import common
+from game import end_of, launch, start
 from world import World, count
 
 CASES = {}
-Case = namedtuple("Case", "name play about script places friend seconds single server more blurs address wide named alone")
+Case = namedtuple("Case", "name play about script places friend seconds single server more blurs address wide named alone runner")
 Tick = namedtuple("Tick", "n x y z yaw pitch held own flags health food loaded frames jump screen same")
 ALL_CHUNKS = 81
 SEED = 4242
 GROUND, WATER = 1, 4
 NAMES = ["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"]
-OPTIONS = """version:5141
-graphicsPreset:"custom"
-renderDistance:8
-simulationDistance:8
-enableVsync:false
-maxFps:60
-guiScale:2
-soundCategory_master:0.0
-soundCategory_music:0.0
-narrator:0
-tutorialStep:none
-onboardAccessibility:false
-pauseOnLostFocus:false
-inactivityFpsLimit:"minimized"
-skipMultiplayerWarning:true
-joinedFirstServer:true
-"""
 PROPERTIES = """online-mode=false
 white-list=false
 enforce-whitelist=false
@@ -62,7 +44,7 @@ class Broken(Exception):
     """The run itself failed, so it says nothing about Sinew."""
 
 
-def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True, more="", blurs=False, address="127.0.0.1", wide=False, named=False, alone=False):
+def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True, more="", blurs=False, address="127.0.0.1", wide=False, named=False, alone=False, runner=False):
     """Registers a live case. The function plays it, its doc line says what it proves.
 
     `more` are lines for server.properties. With `blurs` the game can lose the mouse, as it does when the window is in the background.
@@ -70,7 +52,7 @@ def case(script, places=((300, 300),), friend="", seconds=240, single=True, serv
 
     def add(play):
         name = play.__name__.replace("_", "-")
-        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server, more, blurs, address, wide, named, alone)
+        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server, more, blurs, address, wide, named, alone, runner)
         return play
 
     return add
@@ -86,21 +68,6 @@ def until(ready, seconds, what):
     raise Broken(f"{what} did not happen in {seconds} seconds")
 
 
-def start(command, folder, log, **more):
-    env = dict(common.environment(), ALSOFT_DRIVERS="null")
-    return subprocess.Popen([str(part) for part in command], cwd=folder, stdout=log.open("ab"), stderr=subprocess.STDOUT, env=env, start_new_session=True, **more)
-
-
-def end_of(process, seconds):
-    try:
-        process.wait(seconds)
-        return True
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
-        return False
-
-
 def started(process, ready, what):
     """Waits for the start of a program and ends one that hangs, because nobody else knows it yet."""
     try:
@@ -113,19 +80,20 @@ def started(process, ready, what):
 class Server:
     """An untouched Minecraft server on this machine."""
 
-    def __init__(self, folder, more=""):
+    def __init__(self, folder, more="", port=None):
         self.folder, self.log = folder, folder / "log.txt"
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
-            self.port = probe.getsockname()[1]
+            self.port = port or probe.getsockname()[1]
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "eula.txt").write_text("eula=true\n")
         (folder / "server.properties").write_text(PROPERTIES.format(port=self.port, seed=SEED) + more + "\n")
         jar = common.need("SINEW_SERVER", "the server.jar of Minecraft " + common.release()["mc"])
         libraries = common.WORK / "server"
         libraries.mkdir(parents=True, exist_ok=True)
+        before = len(self.text())
         self.process = start([common.setting("SINEW_JAVA", "java"), "-Xmx2G", f"-DbundlerRepoDir={libraries}", "-jar", jar, "nogui"], folder, self.log, stdin=subprocess.PIPE)
-        started(self.process, lambda: "Done (" in self.text(), "the start of the server")
+        started(self.process, lambda: "Done (" in self.text()[before:], "the start of the server")
         if self.process.poll() is not None:
             raise Broken("the server ended while it started, see " + str(self.log))
 
@@ -200,31 +168,11 @@ class Client:
     def __init__(self, folder, name, clot, server=None, world=None, blurs=False, address="127.0.0.1", wide=False):
         self.folder, self.name, self.game, self.log = folder, name, folder / "game", folder / "log.txt"
         self.entries, self.lost, self.next, self.quits = [], 0, 1, False
-        (self.game / "saves").mkdir(parents=True)
-        (self.game / "options.txt").write_text(OPTIONS.replace("guiScale:2", "guiScale:3") + "key_key.use:key.keyboard.r\n" if wide else OPTIONS)
         self.slower = 1
         if world:
             shutil.copytree(world, self.game / "saves/lab")
-        home = common.need("SINEW_MINECRAFT", "a folder with versions/ and assets/ of Minecraft")
-        host = common.need("SINEW_MARROW_HOST", "the folder with the two jars of Marrow", common.MARROW / "host")
-        version = common.release()["mc"]
-        natives = folder / "natives"
-        for part in ("java", "jna", "lwjgl", "netty"):
-            (natives / part).mkdir(parents=True)
-        assets = json.loads((home / f"versions/{version}/{version}.json").read_text())["assetIndex"]["id"]
-        join = ["--quickPlayMultiplayer", f"{address}:{server.port}"] if server else ["--quickPlaySingleplayer", "lab"]
-        command = [
-            common.setting("SINEW_JAVA", "java"), "-Xms512M", "-Xmx2500M" if server else "-Xmx4G", "-Xss8m", "-XX:+UseCompactObjectHeaders", "-XX:StackShadowPages=32", *([f"-javaagent:{blur()}={folder / 'blur'}"] if blurs else []),
-            f"-javaagent:{host}/marrow-agent-core.jar", f"-Xbootclasspath/a:{host}/marrow-bridge-core.jar",
-            "--enable-native-access=ALL-UNNAMED", "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED",
-            f"-Djava.library.path={natives}/java", f"-Djna.tmpdir={natives}/jna", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={natives}/lwjgl", f"-Dio.netty.native.workdir={natives}/netty",
-            f"-Dmarrow.gamedir={self.game}", "-Dmarrow.agent=true", "-Dmarrow.headless=true", f"-Dmarrow.mc={version}",
-            f"-Dmarrow.dll={common.need('SINEW_MARROW_LIB', 'the native library of Marrow', next(common.MARROW.glob('lib/libmarrow.*'), ''))}", f"-Dmarrow.clot={clot}",
-            "-cp", (home / f"versions/{version}/classpath.txt").read_text().strip(), "net.minecraft.client.main.Main",
-            "--username", name, "--version", version, "--gameDir", self.game, "--assetsDir", home / "assets", "--assetIndex", assets,
-            "--uuid", "0" * 32, "--accessToken", "0", "--versionType", "release", "--width", "1920" if wide else "1280", "--height", "1080" if wide else "720", *join,
-        ]
-        self.process = start(command, self.game, self.log)
+        self.process = launch(folder, name, clot, server=f"{address}:{server.port}" if server else None,
+                              world="lab", wide=wide, blur=blur() if blurs else None)
         joined = f"{name} joined the game"
         started(self.process, lambda: joined in (server or self).text(), f"{name} joining")
         if self.process.poll() is not None:
@@ -304,6 +252,8 @@ class Game:
         if not self.single:
             shutil.copytree(the_world(), self.folder / "server/world")
             self.server = Server(self.folder / "server", self.case.more)
+        if self.case.runner:
+            return
         self.me = Client(self.folder / "Dev", "Dev", clot, self.server, the_world() if self.single else None, self.case.blurs, self.case.address, self.case.wide)
         if self.case.friend:
             self.friend = Client(self.folder / self.case.friend, self.case.friend, clot, self.server)

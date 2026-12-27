@@ -35,12 +35,16 @@ def play(name, single, place, label):
     folder.mkdir(parents=True)
     result = {"case": name, "where": "single player" if single else "server", "place": " ".join(map(str, place)), "checks": [], "notes": {}, "broken": ""}
     began = time.time()
-    shutil.copytree(WORK / "stage" / f"live-{what.script}", folder / "stage")
+    if not what.runner:
+        shutil.copytree(WORK / "stage" / f"live-{what.script}", folder / "stage")
     game = rig.Game(what, folder, folder / "stage", single, place)
     try:
         game.open(WORK / f"live-{what.script}.clot")
         what.play(game)
-        result.update(game.measure())
+        if game.me:
+            result.update(game.measure())
+        else:
+            result["took"] = round(time.time() - began, 1)
         game.saved()
     except rig.Broken as why:
         result["broken"] = str(why)
@@ -101,14 +105,15 @@ def main():
     chosen = [rig.CASES[name] for name in said.case] or [one for one in rig.CASES.values() if not one.named]
     runs = []
     for one in chosen:
-        stage([one.script, "eyes"], WORK / "stage" / f"live-{one.script}", [("sinew/guard.blood", "WATCHED: bool = false", "WATCHED: bool = true")], alone=one.alone)
+        if not one.runner:
+            stage([one.script, "eyes"], WORK / "stage" / f"live-{one.script}", [("sinew/guard.blood", "WATCHED: bool = false", "WATCHED: bool = true")], alone=one.alone)
         places = [tuple(said.at)] if said.at else one.places if said.places else one.places[:1]
         for single in (False, True):
             if (single and (not one.single or said.server)) or (not single and (not one.server or said.single)):
                 continue
             runs += [(one, single, place, turn) for place in places for turn in range(said.times)]
     runs.sort(key=lambda one: bool(one[0].friend))
-    if run([*AGAIN, "--prepare", *sorted({one.script for one in chosen})], 4).returncode:
+    if run([*AGAIN, "--prepare", *sorted({one.script for one in chosen if not one.runner})], 4).returncode:
         stop("the packs could not be made")
     results = []
     for one, single, place, turn in runs:

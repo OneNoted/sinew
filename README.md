@@ -118,6 +118,36 @@ tools/dev wood_run --game-dir <folder of the game>   # loads each change while y
 
 If a program is not on your `PATH`, copy `local.env.example` to `local.env` and write its place there.
 
+## Without a window
+
+Set `SINEW_MINECRAFT` and `SINEW_JAVA` as shown below. The runner packs the mod with `alone` on and presses K once the world is ready. It uses an offline player called Dev. Servers that check accounts need a real login and will refuse it.
+
+```sh
+tools/alone lumberjack --server localhost:25565 --name Dev --log work.log
+tools/alone cookbook.woodcutter --world "$HOME/.minecraft/saves/Forest" --no-gpu
+```
+
+The world is played and saved in place. Close it in your other game first. On Linux, `--no-gpu` uses Mesa and needs no display. Only use `--server` where bots are allowed. The command answers the question for that server.
+
+If the game crashes, stops ticking for a minute or loses the connection, the runner starts a fresh game. It waits ten seconds at first and doubles the wait up to five minutes. Ten good minutes reset the wait. It stops when the job ends, the server refuses entry or the owner logs in elsewhere. Ctrl C also stops it.
+
+For a systemd user service, save this as `~/.config/systemd/user/sinew.service`. Change the folders to match yours. Run `systemctl --user enable --now sinew` to start it at login. Read the log with `journalctl --user -u sinew -f`.
+
+```ini
+[Unit]
+Description=Sinew woodcutter
+
+[Service]
+WorkingDirectory=%h/Projects/sinew
+Environment=PATH=%h/.blood/bin:/usr/local/bin:/usr/bin
+ExecStart=%h/Projects/sinew/tools/alone cookbook.woodcutter --server localhost --name Dev --no-gpu
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target
+```
+
 ## What works
 
 | | |
