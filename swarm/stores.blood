@@ -35,6 +35,7 @@ priv struct Bag {
     deliver: Vec<str> = []
     wood: u32 = 0
     minerals: u32 = 0
+    craft: str = ""
     slots: u64 = 0
     tool: bool = false
     food: bool = false
@@ -56,6 +57,7 @@ priv fn useful(name: str, j: Job) -> bool {
 
 priv fn stock(m: Menu, f: Facts, j: Job) -> Bag {
     let bag = Bag {}
+    let (planks, sticks, stone, iron, diamonds): (u32, u32, u32, u32, u32) = (0, 0, 0, 0, 0)
     for i in 0..36u64 {
         let slot = bag_slot(i)
         if slot >= m.bag.len() || m.bag[slot].count == 0 { continue }
@@ -66,9 +68,25 @@ priv fn stock(m: Menu, f: Facts, j: Job) -> Bag {
         bag.tool = bag.tool || useful(item.name, j)
         let wood = item.name.ends_with("_log") || item.name.ends_with("_stem")
         if wood { bag.wood += s.count }
+        if item.name.ends_with("_planks") { planks += s.count }
+        if item.name == "stick" { sticks += s.count }
+        if item.name == "cobblestone" { stone += s.count }
+        if item.name == "iron_ingot" { iron += s.count }
+        if item.name == "diamond" { diamonds += s.count }
         let ore = item.name.ends_with("_ore") || item.name.starts_with("raw_") || item.name is "coal" | "diamond" | "redstone" | "lapis_lazuli" | "emerald" | "quartz" | "gold_nugget" | "ancient_debris"
         if ore { bag.minerals += s.count }
         if (wood || ore) && !bag.deliver.contains(item.name) { bag.deliver.push(item.name.clone()) }
+    }
+    if !bag.tool {
+        planks += 4 * bag.wood
+        if j.name == "fell" && planks >= 9 { bag.craft = "wooden_axe" }
+        if j.name == "mine" && (sticks >= 2 || planks >= 2) {
+            let needed = tier(j.item)
+            if needed <= 1 && planks >= 5 { bag.craft = "wooden_pickaxe" }
+            else if needed <= 2 && stone >= 3 { bag.craft = "stone_pickaxe" }
+            else if needed <= 3 && iron >= 3 { bag.craft = "iron_pickaxe" }
+            else if diamonds >= 3 { bag.craft = "diamond_pickaxe" }
+        }
     }
     move bag
 }
@@ -122,16 +140,16 @@ priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: 
         choice = i
         job = Job { name: "chest", store: .Some(box.at), give, take }
     }
-    if !deliver && j.name == "fell" && !bag.tool && bag.wood >= 3 && !c.crafted && price > 20.0 {
+    if !deliver && !bag.craft.is_empty() && !c.crafted && price > 20.0 {
         c.crafted = true
-        c.job = Job { name: "craft", item: "wooden_axe" }
+        c.job = Job { name: "craft", item: bag.craft.clone() }
     } else if job.name != "" {
         c.visit = .Some(choice)
         crew.boxes[choice].busy = true
         c.job = move job
     } else {
         if deliver && !waiting { crew.stop = "No reachable chest has room for ${bag.deliver[0]}." }
-        c.waiting = waiting && (deliver || !bag.tool && j.name == "mine")
+        c.waiting = waiting && deliver || !bag.tool && j.name == "mine"
         return false
     }
     c.since = now
@@ -143,6 +161,7 @@ priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now:
         if !eligible(c) || !c.job.name.is_empty() { continue }
         c.waiting = false
         let bag = stock(c.bot.menu, f, j)
+        if bag.tool { c.crafted = false }
         let deliver = !crew.boxes.is_empty() && !bag.deliver.is_empty() && (closing || bag.slots >= 31 || bag.wood >= 256 || bag.minerals >= 24)
         if !deliver && (closing || bag.tool && bag.food) { continue }
         if deliver && !c.approached {

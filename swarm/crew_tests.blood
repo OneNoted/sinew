@@ -108,3 +108,14 @@ test "waiting players keep breathing and eating" {
     c.bot.v.food = 14
     assert exposed(c.bot)
 }
+
+test "a miner without a pick does not spend the team's attempts" {
+    let c = worker(0, 0.0)
+    let crew = Crew {}
+    let j = Job { name: "mine", item: "*iron_ore" }
+    assert !send_to_store(mut crew, mut c, Bag {}, j, false, 1)
+    assert c.waiting
+    assert send_to_store(mut crew, mut c, Bag { craft: "stone_pickaxe" }, j, false, 2)
+    assert c.job.item == "stone_pickaxe"
+    assert !useful("wooden_pickaxe", j) && useful("stone_pickaxe", j)
+}
