@@ -1,0 +1,193 @@
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parents[2]
+    sys.path[:0] = [str(root / "tools"), str(root / "live")]
+
+from cases.swarm import SETTINGS as FLAT, status
+from rig import Server, until
+from world import World
+
+SETTINGS = "view-distance=3\nsimulation-distance=3\nmax-players=110\n"
+STORES = [(x, 66, 305) for x in (295, 297, 299, 301, 303)]
+
+
+def coords(spot):
+    return " ".join(map(str, spot))
+
+
+def prepare(folder):
+    server = Server(folder, SETTINGS, heap="2300M")
+    try:
+        server.tell("forceload add 224 224 375 375")
+        for x, z in [(224, 224), (375, 375), (224, 375), (375, 224)]:
+            start = len(server.text())
+            for _ in range(90):
+                server.tell(f"execute if loaded {x} 64 {z}")
+                time.sleep(1)
+                if "Test passed" in server.text()[start:]:
+                    break
+            else:
+                raise RuntimeError("terrain unavailable")
+        server.tell("setworldspawn 300 70 300")
+    finally:
+        server.stop()
+
+
+def houses():
+    for x, y, z in [(258, 69, 289), (320, 64, 297)]:
+        for i in range(4):
+            for j in range(4):
+                for h in range(4):
+                    corner = i in (0, 3) and j in (0, 3)
+                    if h == 3 or (i in (0, 3) or j in (0, 3)) and not (i == 1 and j == 0 and h < 2):
+                        yield (x + i, y + h, z + j), "oak_log" if corner and h != 3 else "oak_planks"
+
+
+def targets(world, mine):
+    return {p for p in world.find("iron_ore" if mine else "_log", (300, 35 if mine else 85, 300), 48 if mine else 60)
+            if (10 <= p[1] <= 60 and max(p[0], p[2]) < 348 if mine else 50 <= p[1] <= 120)}
+
+
+def run(folder, seed, binary, count, mine, fault, rate, night, limit):
+    shutil.copytree(seed / "world", folder / "world")
+    before = targets(World(folder / "world"), mine)
+    log = folder / "crew.log"
+    settings = SETTINGS + ("difficulty=normal\n" if night else "")
+    server = Server(folder, settings, heap="3500M" if count >= 50 else "2300M")
+    samples = []
+    prefix = ["mine", "*iron_ore", "--area", "252 10 252 347 60 347"] if mine else ["fell", "--area", "240 50 240 360 120 360"]
+    args = [binary, *prefix, "--server", f"localhost:{server.port}", "--bots", str(count), "--wait"]
+    try:
+        for p in STORES:
+            server.tell(f"setblock {coords(p)} chest")
+            args += ["--store", coords(p)]
+        for p, block in houses():
+            server.tell(f"setblock {coords(p)} {block}")
+        server.tell("time set noon")
+        server.tell("gamerule advance_time false")
+        with log.open("w") as out, subprocess.Popen(args, stdout=out, stderr=out) as client:
+            try:
+                until(lambda: f"ready {count} " in log.read_text() or client.poll() is not None, 120, "all players")
+                assert f"ready {count} " in log.read_text()
+                tool = "pickaxe" if mine else "axe"
+                server.tell(f"give @a netherite_{tool}[enchantments={{efficiency:5}}]")
+                server.tell("give @a bread 32")
+                if night:
+                    server.tell("time set night")
+                    server.tell("gamerule advance_time true")
+                if rate != 20:
+                    server.tell(f"tick rate {rate}")
+                time.sleep(1)
+                start = time.monotonic()
+                cpu = status(client)[1]
+                server.tell("time query gametime")
+                server.tell("say sinew-go")
+                next_query = 2
+                while client.poll() is None:
+                    elapsed = time.monotonic() - start
+                    samples.append((elapsed, *status(client), status(server.process)[0]))
+                    if elapsed >= next_query:
+                        server.tell("tick query")
+                        server.tell("time query gametime")
+                        next_query += 5
+                    if fault and elapsed >= 12:
+                        for i in range(1, 11):
+                            server.tell(f"kick Worker{i} shift")
+                            server.tell(f"kill Worker{i+10}")
+                        fault = False
+                    if elapsed >= limit:
+                        client.send_signal(2)
+                        client.wait(10)
+                        break
+                    time.sleep(.1)
+            finally:
+                if client.poll() is None:
+                    client.kill()
+    finally:
+        server.stop()
+    world = World(folder / "world")
+    left = targets(world, mine) & before
+    broken = [p for p, name in houses() if world.block(*p) != name]
+    amount = sum(n for p in STORES for name, n in world.items(p).items() if name == "raw_iron" or name.endswith("_log"))
+    lines = log.read_text()
+    times = [int(t) for t in re.findall(r"The game time is (\d+)", server.text())]
+    tps = (times[-1] - times[0]) / (next_query - 5) if len(times) > 1 else None
+    ms = [float(t) for t in re.findall(r"Average time per tick: ([\d.]+)ms", server.text())]
+    ticks = re.findall(r"ticks (\d+) median_ns (\d+) max_ns (\d+) late_ns (\d+)", lines)
+    elapsed = samples[-1][0]
+    unnamed = [p for p in left if coords(p) not in lines[lines.rfind("mean_ns "):]]
+    print(dict(bots=count, exit=client.returncode, seconds=round(elapsed, 2), before=len(before), left=len(left),
+               unnamed=len(unnamed), broken=len(broken), delivered=amount, per_min=round(60*amount/elapsed, 2),
+               MB=round(max(t[1] for t in samples)/1e6, 2), cores=round((samples[-1][2]-cpu)/elapsed, 3),
+               server_MB=round(max(t[3] for t in samples)/1e6, 2), server_ms=sum(ms)/len(ms) if ms else None,
+               tps=tps, ticks=ticks, results=re.findall(r"^order .*", lines, re.M)), flush=True)
+    assert client.returncode in (0, 1) and "order " in lines and "Order interrupted" not in lines
+    assert not broken and not unnamed and "stuck" not in lines.lower()
+    assert not any(word in lines for word in ("time limit", "took more than", "digging does nothing", "No reachable chest"))
+    assert len(before) == amount + len(left)
+
+
+def supplies(folder, binary):
+    server = Server(folder, FLAT, heap="1800M")
+    log = folder / "crew.log"
+    boxes = [(-3, -60, -3), (3, -60, -3)]
+    try:
+        server.tell("setworldspawn 0 -60 0")
+        server.tell("forceload add -32 -32 32 32")
+        time.sleep(2)
+        server.tell("gamerule random_tick_speed 0")
+        args = [binary, "fell", "--area", "-16 -60 2 16 -45 22", "--wait", "--bots", "2", "--server", f"localhost:{server.port}"]
+        for p in boxes:
+            server.tell(f"setblock {coords(p)} chest")
+            server.tell(f"item replace block {coords(p)} container.0 with netherite_axe[enchantments={{efficiency:5}}]")
+            server.tell(f"item replace block {coords(p)} container.1 with bread 4")
+            args += ["--store", coords(p)]
+        for x in (-5, 5):
+            server.tell(f"fill {x-1} -58 3 {x+1} -56 5 oak_leaves[persistent=false,distance=1]")
+            server.tell(f"fill {x} -60 4 {x} -57 4 oak_log")
+        with log.open("w") as out, subprocess.Popen(args, stdout=out, stderr=out) as client:
+            try:
+                until(lambda: "ready 2 " in log.read_text(), 45, "both players")
+                server.tell("tick rate 10")
+                time.sleep(.5)
+                server.tell("say sinew-go")
+                assert client.wait(120) == 0
+            finally:
+                if client.poll() is None:
+                    client.kill()
+    finally:
+        server.stop()
+    world = World(folder / "world")
+    assert not world.find("_log", (0, -60, 4), 12)
+    totals = {name: sum(world.items(p).get(name, 0) for p in boxes) for name in ("bread", "netherite_axe", "oak_log")}
+    assert totals == {"bread": 6, "netherite_axe": 0, "oak_log": 8}, totals
+    assert "order 2 done 0 left" in log.read_text() and "stuck" not in log.read_text().lower()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("count", type=int)
+    parser.add_argument("--supplies", action="store_true")
+    parser.add_argument("--mine", action="store_true")
+    parser.add_argument("--fault", action="store_true")
+    parser.add_argument("--night", action="store_true")
+    parser.add_argument("--rate", type=int, default=20)
+    parser.add_argument("--limit", type=int, default=1800)
+    args = parser.parse_args()
+    if args.supplies:
+        supplies(args.folder, args.binary)
+        sys.exit(0)
+    seed = Path(os.environ["TMPDIR"]) / "seed"
+    if not (seed / "world").exists():
+        prepare(seed)
+    run(args.folder, seed, args.binary, args.count, args.mine, args.fault, args.rate, args.night, args.limit)
