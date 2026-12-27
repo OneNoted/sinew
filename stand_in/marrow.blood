@@ -1,5 +1,5 @@
 Mod {
-    id: "stand_in"
+    id: "stand-in"
     name: "Stand in"
     version: "0.0.1"
     sdk: "^0.3.9"

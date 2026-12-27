@@ -268,10 +268,11 @@ class Game:
 
     def ask(self, line, answer, seconds=20):
         """Runs a command and waits for the answer that fits the pattern."""
-        text = (self.server or self.me).text
-        before = len(text())
+        if not self.server:
+            return until(lambda: re.search(answer, self.me.drive("cmd", "/" + line)), seconds, f"an answer to /{line}")
+        before = len(self.server.text())
         self.tell(line)
-        return until(lambda: re.search(answer, text()[before:]), seconds, f"an answer to /{line}")
+        return until(lambda: re.search(answer, self.server.text()[before:]), seconds, f"an answer to /{line}")
 
     def where(self, who="Dev"):
         """The place of a player as the server knows it."""

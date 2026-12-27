@@ -140,7 +140,7 @@ priv fn metadata(mut e: Thing, f: Facts, spells: [u64], mut r: std.bytes.Reader)
             5 => { let _ = component(mut r)? }
             6 => { let value = if byte(mut r)? != 0 { component(mut r)? } else { "" }; if i == 2 { e.name = move value } }
             7 => {
-                let item = stack(mut r, spells)?
+                let .Ok(item) = try stack(mut r, spells) else { return }
                 if i == 8 { e.main = item.handle(f) }
             }
             _ => return
@@ -220,7 +220,7 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
         105 => {
             for _ in 0..8 {
                 let hand = byte(mut r)?
-                let s = stack(mut r, spells)?
+                let .Ok(s) = try stack(mut r, spells) else { return }
                 if hand & 127 == 0 { all[slot].main = s.handle(f) }
                 if hand & 127 == 1 { all[slot].off = s.handle(f) }
                 if hand < 128 { break }

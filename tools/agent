@@ -76,7 +76,7 @@ def xxh64(raw):
 
 class Desk:
     def __init__(self, game):
-        self.box, self.out = game / "config/stand_in", game / "exports/stand_in"
+        self.box, self.out = game / "config/stand-in", game / "exports/stand-in"
         self.names = {}
 
     def load(self, path):

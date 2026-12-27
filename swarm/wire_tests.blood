@@ -379,3 +379,56 @@ test "a bucket pours on plain ground but not into a chest's lid" {
     b.menu.set(0, 36, Stack { id: 1, count: 1 })
     assert !pours(b, f, ground)
 }
+
+priv fn digit(c: u8) -> u8 { if c < 58 { c - 48 } else { c - 87 } }
+
+priv fn unhex(line: str) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let text = std.bytes.of_str(line)
+    for i in 0..text.len() / 2 { out.push(digit(text[2 * i]) << 4 | digit(text[2 * i + 1])) }
+    out
+}
+
+test "items as the game writes them are read to their last byte" {
+    let items = [
+        ("dyed", "01c40801003000ff8000"),
+        ("potion", "018f0a010036010d000000"),
+        ("brew", "01bb0b0100360001000000ff010001c80100010100010466617374"),
+        ("lore", "03880801000b02080005226f6e65220800052274776f22"),
+        ("rocket", "018a0b01004802010202000000010000000201000000030100"),
+        ("star", "018b0b01004704020000000100000002000000"),
+        ("trim", "01d00801003b010d"),
+        ("banner", "01a20b01004b02230e100b"),
+        ("shield", "01bf0b01004c0e"),
+        ("shulker box", "01a60501004e040001010500000001c60801010030000000ff"),
+        ("bundle", "0199090100350101050000"),
+        ("crossbow", "01ed0b010034018808010000"),
+        ("bottle", "01950d01004203"),
+        ("written book", "01f50a01003a015400014100010800032270220000"),
+        ("book", "01f40a010039010568656c6c6f00"),
+        ("horn", "01fa0b01004002"),
+        ("map", "01ee0902003103320a0a000161050008726f746174696f6e00000000060001783ff00000000000000600017a400000000000000008000474797065000f6d696e6563726166743a7265645f780000"),
+        ("compass", "01970901004601136d696e6563726166743a6f766572776f726c64000000400000300201"),
+        ("beehive", "01960c01004f010b686f6e65795f6c6576656c0135"),
+        ("sword", "01b10804000a0f6d696e6563726166743a737469636b040c031303"),
+        ("fish bucket", "018b0901003e0a0300034167650000000100"),
+        ("egg", "019a0a01003d670a0300034167650000000100"),
+        ("chest", "01a00301003f010a030001780000000100"),
+        ("bees", "01960c010050010b0a0005d804"),
+        ("pot", "01940301004d000000018e09010000"),
+    ]
+    let none = Vec.new<u64>()
+    let wrong = Vec.new<str>()
+    for (name, line) in items {
+        let raw = unhex(line)
+        let r = std.bytes.Reader.new(raw.view_of())
+        let whole = try stack(mut r, none.view_of())
+        if !(whole is .Ok(_)) || r.remaining() > 0 { wrong.push("$name has ${r.remaining()} bytes left") }
+        for cut in 1..raw.len() {
+            let short = std.bytes.Reader.new(raw.view_of()[0..cut])
+            let part = try stack(mut short, none.view_of())
+            if part is .Ok(_) { wrong.push("$name is whole after $cut bytes") }
+        }
+    }
+    assert wrong == []
+}

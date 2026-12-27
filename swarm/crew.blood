@@ -163,6 +163,8 @@ priv fn release_lot(mut crew: Crew, mut c: Client, reason: str, now: u64) {
     c.bot.hand.start = 0
 }
 
+priv fn overdue(c: Client, ticks: u64, now: u64) -> bool { now.saturating_sub(c.since) > ticks * c.bot.interval }
+
 priv fn exposed(b: Bot) -> bool {
     if b.v.flags & marrow.PLAYER_FLAG_IN_WATER != 0 || b.v.food <= 14 || b.v.health <= 6.0 { return true }
     for e in b.scene.entities.values_view() {
@@ -197,7 +199,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
                 let end = c.brain.standing()
                 if c.job.name == "climb" { climbed(mut c, end.doing, now) } else if walled_in(end.doing) { c.trapped = true; c.approached = false }
                 release_visit(mut crew, mut c, end.doing)
-            } else if now - c.since > 120000000000 {
+            } else if overdue(c, 2400, now) {
                 if c.job.name == "climb" { climbed(mut c, "time limit", now) }
                 release_visit(mut crew, mut c, "time limit")
                 stop_work(mut c)?
@@ -210,7 +212,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         if c.bot.finished {
             let end = c.brain.standing()
             release_lot(mut crew, mut c, end.doing, now)
-        } else if crew.lots[k].done || now - c.since > 180000000000 {
+        } else if crew.lots[k].done || overdue(c, 3600, now) {
             release_lot(mut crew, mut c, "time limit", now)
             stop_work(mut c)?
         } else { pending = true }

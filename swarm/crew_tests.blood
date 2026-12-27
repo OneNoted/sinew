@@ -268,6 +268,13 @@ test "a trapped miner digs himself out before he gets new work, and the order st
     }
 }
 
+test "a slow server gets more time for the same work" {
+    let c = worker(0, 0.0)
+    assert overdue(c, 3600, 181000000000) && !overdue(c, 3600, 179000000000)
+    c.bot.interval = 250000000
+    assert overdue(c, 3600, 901000000000) && !overdue(c, 3600, 899000000000)
+}
+
 test "a death at the chest does not keep a worker from it" {
     let crew = Crew { boxes: [Chest { at: sinew.at(0, 60, 0) }] }
     let c = worker(0, 0.0)

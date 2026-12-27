@@ -217,7 +217,7 @@ tools/agent --game-dir <folder of the game> do '{"verb": "collect", "item": "oak
 tools/agent --game-dir <folder of the game> status
 ```
 
-The orders go through two folders of the game, `config/stand_in` and `exports/stand_in`. A server cannot write there, so nobody else can give him orders. With `tools/alone stand_in` an agent steers a player without a window. The log names the folder of that game.
+The orders go through two folders of the game, `config/stand-in` and `exports/stand-in`. A server cannot write there, so nobody else can give him orders. With `tools/alone stand_in` an agent steers a player without a window. The log names the folder of that game.
 
 ## What works
 

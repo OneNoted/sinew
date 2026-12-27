@@ -31,7 +31,56 @@ fn Stack.details(s: Stack, f: Facts) -> Option<marrow.ItemDetails> {
     .Some(d)
 }
 
-priv fn patch(mut r: std.bytes.Reader, spells: [u64], mut s: Stack) fails { Bad } {
+priv fn pass_tag(mut r: std.bytes.Reader) fails { Bad } {
+    let tag = byte(mut r)?
+    pass_nbt(mut r, tag, 0)?
+}
+
+priv fn pass_direct(mut r: std.bytes.Reader) fails { Bad } {
+    if number(mut r)? == 0 { fail Bad { why: "an item with rules of its own" } }
+}
+
+priv fn pass_filtered(mut r: std.bytes.Reader) fails { Bad } {
+    for _ in 0..2 {
+        let _ = text(mut r, 32767)?
+        if byte(mut r)? == 0 { return }
+    }
+}
+
+priv fn pass_burst(mut r: std.bytes.Reader) fails { Bad } {
+    let _ = number(mut r)?
+    for _ in 0..2 { let colours = bounded(mut r, 4096)?; skip(mut r, colours * 4)? }
+    skip(mut r, 2)?
+}
+
+priv fn pass_brew(mut r: std.bytes.Reader) fails { Bad } {
+    if byte(mut r)? != 0 { let _ = number(mut r)? }
+    if byte(mut r)? != 0 { skip(mut r, 4)? }
+    let effects = bounded(mut r, 256)?
+    for _ in 0..effects {
+        let _ = number(mut r)?
+        for _ in 0..64 {
+            let _ = number(mut r)?
+            let _ = number(mut r)?
+            skip(mut r, 3)?
+            if byte(mut r)? == 0 { break }
+        }
+    }
+    if byte(mut r)? != 0 { let _ = text(mut r, 32767)? }
+}
+
+priv fn pass_items(mut r: std.bytes.Reader, spells: [u64], number_of: u64, gaps: bool, deep: u64) fails { Bad } {
+    if deep > 16 { fail Bad { why: "items inside items without an end" } }
+    for _ in 0..number_of {
+        if gaps && byte(mut r)? == 0 { continue }
+        let _ = number(mut r)?
+        let _ = bounded(mut r, 99)?
+        let inner = Stack {}
+        patch(mut r, spells, mut inner, deep + 1)?
+    }
+}
+
+priv fn patch(mut r: std.bytes.Reader, spells: [u64], mut s: Stack, deep: u64 = 0) fails { Bad } {
     let n = bounded(mut r, 128)?
     let removed = bounded(mut r, 128)?
     for _ in 0..n {
@@ -41,12 +90,13 @@ priv fn patch(mut r: std.bytes.Reader, spells: [u64], mut s: Stack) fails { Bad 
             2 => s.life = bounded(mut r, 2147483647)?.to_u32()
             3 => s.damage = bounded(mut r, 2147483647)?.to_u32()
             4 => s.flags |= marrow.ITEM_FLAG_UNBREAKABLE
-            0 | 6 | 9 => {
-                let tag = byte(mut r)?
-                pass_nbt(mut r, tag, 0)?
+            0 | 6 | 9 | 50 | 62 => {
+                pass_tag(mut r)?
                 if component == 6 { s.flags |= marrow.ITEM_FLAG_CUSTOM_NAME }
             }
-            12 | 19 | 31 | 49 => { let _ = number(mut r)? }
+            10 => { let _ = text(mut r, 32767)? }
+            11 => { let lines = bounded(mut r, 256)?; for _ in 0..lines { pass_tag(mut r)? } }
+            12 | 19 | 31 | 49 | 66 | 76 => { let _ = number(mut r)? }
             13 | 46 => {
                 let size = bounded(mut r, 256)?
                 let stored = component == 46
@@ -62,6 +112,29 @@ priv fn patch(mut r: std.bytes.Reader, spells: [u64], mut s: Stack) fails { Bad 
                 let size = bounded(mut r, 128)?
                 for _ in 0..size { let _ = number(mut r)?; let _ = number(mut r)? }
             }
+            48 | 55 => skip(mut r, 4)?
+            52 | 53 => { let size = bounded(mut r, 256)?; pass_items(mut r, spells, size, false, deep)? }
+            54 => pass_brew(mut r)?
+            57 => { let pages = bounded(mut r, 100)?; for _ in 0..pages { pass_filtered(mut r)? } }
+            58 => {
+                pass_filtered(mut r)?
+                let _ = text(mut r, 32767)?
+                let _ = number(mut r)?
+                let pages = bounded(mut r, 32767)?
+                for _ in 0..pages { pass_tag(mut r)?; if byte(mut r)? != 0 { pass_tag(mut r)? } }
+                skip(mut r, 1)?
+            }
+            59 => { pass_direct(mut r)?; pass_direct(mut r)? }
+            61 | 63 => { let _ = number(mut r)?; pass_tag(mut r)? }
+            64 => pass_direct(mut r)?
+            70 => { if byte(mut r)? != 0 { let _ = text(mut r, 32767)?; skip(mut r, 8)? }; skip(mut r, 1)? }
+            71 => pass_burst(mut r)?
+            72 => { let _ = number(mut r)?; let bursts = bounded(mut r, 256)?; for _ in 0..bursts { pass_burst(mut r)? } }
+            75 => { let layers = bounded(mut r, 256)?; for _ in 0..layers { pass_direct(mut r)?; let _ = number(mut r)? } }
+            77 => pass_items(mut r, spells, 4, true, deep)?
+            78 => { let size = bounded(mut r, 256)?; pass_items(mut r, spells, size, true, deep)? }
+            79 => { let size = bounded(mut r, 256)?; for _ in 0..size { let _ = text(mut r, 32767)?; let _ = text(mut r, 32767)? } }
+            80 => { let bees = bounded(mut r, 256)?; for _ in 0..bees { let _ = number(mut r)?; pass_tag(mut r)?; let _ = number(mut r)?; let _ = number(mut r)? } }
             _ => fail Bad { why: "unsupported item component $component" }
         }
     }

@@ -141,6 +141,7 @@ def frame(folder, name):
     shutil.copytree(ROOT / "lumberjack", folder, ignore=shutil.ignore_patterns("*tests.blood"))
     for path in folder.glob("*.blood"):
         path.write_text(path.read_text().replace("lumberjack", name).replace("Lumberjack", title(name)))
+    change(folder / "marrow.blood", f'id: "{name}"', f'id: "{name.replace("_", "-")}"')
 
 
 def title(name):
