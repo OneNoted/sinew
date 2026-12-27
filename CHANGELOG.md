@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.0.4
 
 - `fell` cuts every natural tree in an area, and `mine` takes one kind of ore out of the ground. He digs his own tunnels, lights them, keeps the way back open and stays away from lava, water and everything built.
 - `tools/swarm` gives one order to a crew of up to 500 players. They need no game, share out the trees or veins and bring everything to the chests.
@@ -10,7 +10,7 @@
 - He no longer stops at a block because grass stands in front of it, and no longer pushes against a corner beside his feet.
 - He sees exactly what covers a block, also when only a corner of another one is in the way.
 - No version of Blood is written down any more. The tools take the one that your Marrow was made with.
-- Built and tried with Marrow 0.3.16.
+- Built and tried with Marrow 0.3.19.
 
 ## 0.0.3
 
