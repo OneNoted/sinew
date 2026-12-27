@@ -113,7 +113,6 @@ priv fn release_visit(mut crew: Crew, mut c: Client, reason: str) {
         crew.boxes[i].busy = false
         if reason != "done" {
             crew.boxes[i].failures.push(c.bot.view.id)
-            if !reason.contains("no room for") { crew.boxes[i].known = false }
         } else if !c.job.give.is_empty() {
             c.way.clear()
             c.approached = false
@@ -189,4 +188,3 @@ priv fn visit(mut bot: sinew.Bot, j: Job, p: sinew.Pos) needs { sinew.Body } fai
     for name in j.take { bot.take(name, 1, at: .Some(p))? }
     for name in j.give { bot.store(name, at: .Some(p))? }
 }
-

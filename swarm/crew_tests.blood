@@ -47,6 +47,9 @@ test "chest space and tools belong to one visitor until release" {
     assert !send_to_store(mut crew, mut b, Bag {}, j, false, 1) && b.waiting
     release_visit(mut crew, mut a, "done")
     assert !crew.boxes[0].busy
+    assert send_to_store(mut crew, mut b, Bag {}, j, false, 2)
+    release_visit(mut crew, mut b, "no path")
+    assert crew.boxes[0].known && (crew.boxes[0].items.get("iron_pickaxe") ?? 0) == 1
 }
 
 test "a claimed floor survives the worker and nearby heads are protected" {

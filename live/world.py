@@ -64,8 +64,8 @@ class World:
             self.chunks[cx, cz] = self.read(cx, cz)
         return self.chunks[cx, cz]
 
-    def read(self, cx, cz):
-        file = self.folder / f"dimensions/minecraft/overworld/region/r.{cx >> 5}.{cz >> 5}.mca"
+    def region_data(self, kind, cx, cz):
+        file = self.folder / f"dimensions/minecraft/overworld/{kind}/r.{cx >> 5}.{cz >> 5}.mca"
         if not file.exists():
             return None
         with file.open("rb") as raw:
@@ -76,7 +76,12 @@ class World:
             raw.seek((place >> 8) * 4096)
             size, packing = struct.unpack(">IB", raw.read(5))
             data = raw.read(size - 1)
-        chunk = tags({1: gzip.decompress, 2: zlib.decompress, 3: bytes}[packing](data))
+        return tags({1: gzip.decompress, 2: zlib.decompress, 3: bytes}[packing](data))
+
+    def read(self, cx, cz):
+        chunk = self.region_data("region", cx, cz)
+        if chunk is None:
+            return None
         chunk["by_height"] = {part["Y"]: self.unpack(part["block_states"]) for part in chunk["sections"] if "block_states" in part}
         return chunk
 
