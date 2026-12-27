@@ -60,29 +60,33 @@ The large cases use an unmodified 26.4.1 survival server with seed 4242, view an
 
 ## Crew measurements
 
-The times start at the release signal after joining. Rates count goods in the five chests per minute. MB is peak client RSS sampled every tenth of a second. Cores are client CPU seconds per second. The client tick column gives the range of per-minute medians, including the final partial minute, followed by the single longest player tick. Server time averages the server's tick queries. TPS uses the change in game time between queries. Local servers ran side by side, with only one hundred-player server at a time. Spawn positions and dropped items vary.
+The times start at the release signal after joining. Rates count goods in the five chests per minute. MB is the most memory of the client, sampled every tenth of a second. Cores are client CPU seconds per second. Server time averages the server's tick queries, TPS uses the change in game time. All orders used the same saved world on an unmodified local server with view and simulation distances of three chunks. Other programs ran on the machine at the same time.
 
-| Order | Bots | Seconds | Stored | Per minute | MB | Cores | Median us / max ms | Server ms | TPS |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Forest | 1 | 526.5 | 412 | 47.0 | 20.60 | 0.004 | 50-205 / 22.98 | 2.02 | 20.00 |
-| Forest | 10 | 120.0 | 420 | 210.1 | 65.62 | 0.031 | 74-160 / 13.92 | 3.98 | 20.01 |
-| Forest | 50 | 104.4 | 418 | 240.3 | 248.40 | 0.092 | 78-176 / 16.56 | 7.93 | 20.01 |
-| Forest | 100 | 86.9 | 418 | 288.8 | 405.48 | 0.161 | 104-140 / 7.14 | 19.19 | 20.01 |
-| Forest with kicks and deaths | 20 | 97.9 | 410 | 251.3 | 113.84 | 0.058 | 63-181 / 18.46 | 5.08 | 20.02 |
-| Iron | 1 | 550.1 | 52 | 5.7 | 23.12 | 0.003 | 54-72 / 6.87 | 1.70 | 20.00 |
-| Iron | 20 | 550.1 | 774 | 84.4 | 162.63 | 0.088 | 48-78 / 53.97 | 3.67 | 20.00 |
-| Iron at night | 20 | 565.1 | 516 | 54.8 | 143.15 | 0.069 | 47-93 / 37.16 | 5.14 | 20.00 |
+| Order | Bots | Seconds | Stored | Per minute | MB | Cores | Server ms | TPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Forest | 10 | 76.3 | 442 | 347.6 | 62.5 | 0.035 | 3.1 | 20.0 |
+| Forest | 100 | 78.2 | 442 | 339.1 | 421.4 | 0.148 | 18.3 | 20.0 |
+| Forest | 200 | 73.4 | 442 | 361.5 | 476.7 | 0.271 | 52.2 | 15.8 |
+| Forest | 300 | 88.5 | 436 | 295.6 | 540.5 | 0.345 | 83.7 | 8.1 |
+| Iron | 20 | 480.1 | 966 | 120.7 | 134.0 | 0.067 | 3.9 | 20.0 |
+| Diamonds | 40 | 480.0 | 804 | 100.5 | 107 to 300 | 0.126 | | |
 
-The single-worker and iron measurements started before the last water, vine and loose-item fixes. The single worker left 14 of 435 original logs standing, all named. Four lay loose and five were unaccounted for. The storage check failed. A refusal near a build, a bee nest or a chest also counts as a skipped piece in the command's exit status. Both houses stayed intact in the forest measurements.
+The forest has 454 logs in 121 by 121 blocks. The runs with 10, 100 and 200 players left the same 12 logs, two birches that touch a house and a chest, and brought everything else to the chests. With 300 players two more trees stayed. Both houses stayed whole. More players than trees do not make this order faster. From about 150 players in one place the server becomes the limit. The client on its one thread still has room.
 
-The last 10, 50 and 100 player runs named all 14, 16 and 16 remaining logs respectively. Each left one oak log at height 71, eight blocks above the workers at the foot of the canopy. Walking to the column and trying to cut the leaves from below did not bring it down. All three failed the storage check. Earlier runs with 50 and 100 players passed the saved-world checks with 420 and 419 logs stored in 75.52 and 67.69 seconds. Complete collection is unreliable.
+With ten players thrown out and ten killed after twelve seconds, all twenty came back and 440 of 442 logs reached the chests.
 
-At 12 seconds the server kicked ten workers and killed the other ten. All 20 loaded again and were alive at shutdown. The report named all 23 standing logs. Two logs were missing from storage, bags and the search for loose items. The recovery check failed.
+The diamond area covers 96 by 96 blocks from height -60 to 16 and holds 819 diamond ores in 196 veins. Forty miners mined 806 of them, stored 804 and had no death. Of the seven veins left, two touch lava, one water and one the wall of a trial chamber. For the other three nobody found a way.
 
-With 100 workers the last player joined after 10.55 seconds. The latest tick started 59.44 ms late. Completed actions recorded no position corrections in these forest runs. Crowding did not prevent the workers reaching storage, though this test does not isolate the effect of pushes. With the server holding 20 TPS and the client averaging 0.161 of a core, the last walks, repeated pickup attempts and the final chest visits account for much of the wait. The same worker can spend longer reaching a drop than cutting the tree.
+The iron area covers 96 by 96 from 10 to 60 with 1,605 ores in 306 veins. The run ended at the time limit with 1,204 mined. Another 237 were still in the bags. About one vein in twenty touches water and is left alone.
 
-Both peaceful iron orders reached the 550-second limit and failed. Of 1,605 blocks, one miner left 1,541 in the world and carried 12 raw iron. Of the blocks left, 578 were outside the current view and marked unverified. Twenty miners left 543, carried 285 and left one raw iron loose. Two were unaccounted for. The crews completed 18 and 184 of 306 veins. Tunnel steps can still stall. Some workers fail to find their way back even with intermediate positions recorded. These rates measure partial progress.
+An earlier run at normal difficulty began at night and spanned 11,241 game ticks with 20 miners. Twelve never died. All 20 were alive in the save after 11 respawns. In the ten-TPS tests two players without tools took a tool and bread and delivered everything. With both chests full the crew stopped and left the contents unchanged.
 
-The normal-difficulty run started at night and spanned 11,241 measured game ticks. The crew finished 142 veins before the test interrupt. Twelve players never died. All 20 were alive in the save after 11 respawns. Skeletons and zombies caused four deaths each, creepers two and a drowned one. In the ten-TPS tests both empty-handed workers took a tool and bread, then delivered all eight logs or all eight raw iron. With both chests full, the crew stopped and left the chest contents unchanged.
+## How a mine is shared
 
-These runs do not establish safe escape from every tunnel, recovery of every drop after death, or reliable combat survival. Large diamond orders, a hundred workers crafting from scratch and a full forest at ten TPS remain untested.
+A miner under the open sky gets the cheapest way down to its vein. That is a tunnel some other miner has finished, or a new entrance on natural ground at least six blocks from every other one. Tunnels stay known when their miner dies or delivers. Veins near one that is being worked at cost more, so the miners spread out.
+
+A block is off limits when it is the floor of a tunnel, unless it is ore. It is also off limits for as long as another player stands on it, or when gravel would fall on another player. A miner waits up to three seconds for somebody to pass and then looks for another way.
+
+Failures that say something about the miner and not about the vein do not count against the vein. A miner that is shut in digs straight up on its own blocks until it reaches a larger open space. After four failures it is reported as stranded.
+
+Ore next to water, lava or something built is left and named in the report. Complete recovery after a death and combat in a mine remain unproven.

@@ -688,3 +688,16 @@ test "a block far away is within reach at every height" {
         assert trip.said == "test: done"
     }
 }
+
+test "a corner beside the feet does not hold him up whatever way he looks" {
+    for turn in [-22i32, -12, 12, 22, 68, 112, 158, -158] {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.build("stone", at(-3, 64, -3), at(3, 67, 6))
+        stage.build("air", at(0, 64, 0), at(1, 66, 0))
+        stage.build("air", at(0, 64, 1), at(0, 66, 1))
+        stage.body.pos = marrow.Vec3d { x: 0.709, y: 64.0, z: 0.7 }
+        stage.sim.with_mutex { st => st.yaw = turn.to_f32() }
+        provide { marrow.SimHost(stage.sim), Body.Live } { assert plays(mut stage, 200) { bot => try bot.goto(at(0, 64, 1)) } == "test: done" }
+    }
+}

@@ -40,7 +40,7 @@ priv fn entrance(w: World, doors: [sinew.Pos], from: sinew.Pos, target: sinew.Po
         let (x, z) = (around.x + i * 3, around.z + j * 3)
         if doors.any({ d => std.i32.abs(d.x - x) < APART && std.i32.abs(d.z - z) < APART }) { continue }
         let p = surface(w, x, z, from.y) ?? continue
-        if w.ways.floors.contains(p.down()) || crowded(w, p.down(), 1000) { continue }
+        if w.ways.floors.contains(p.down()) || crowded(w, p.down(), 0xFFFF_FFFF) { continue }
         let price = p.distance(from) + DIGGING * tunnel_length(p, target)
         if best is .Some(b) && b.1 <= price { continue }
         best = .Some((p, price))
