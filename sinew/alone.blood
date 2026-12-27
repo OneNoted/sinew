@@ -1,0 +1,122 @@
+namespace sinew
+
+priv struct Recovery {
+    clock: u64 = 0
+    deaths: Vec<u64> = []
+    waiting: bool = false
+    grave: Option<(i32, Pos)> = .None
+    frame: Option<(u16, i32, Pos)> = .None
+    instant: Option<Pos> = .None
+    quiet: Option<u32> = .None
+    screen: u32 = 0
+    hurt: bool = false
+    until: u64 = 0
+}
+
+fn Bot.revive(mut bot: Bot, dim: i32, place: Pos) needs { Body } {
+    if !bot.run.recovery.waiting {
+        let tick = bot.run.recovery.clock
+        bot.run.recovery.deaths.retain { t => tick - t < 72_000 }
+        bot.run.recovery.deaths.push(tick)
+        let count = bot.run.recovery.deaths.len()
+        if count >= bot.rules.deaths.to_u64() {
+            bot.stop_for("gave up, I died $count times in an hour", true)
+            return
+        }
+        bot.rest()
+        let run = std.mem.replace(mut bot.run, Run {})
+        let again = run.recovery.grave.is_some()
+        run.recovery = Recovery {
+            clock: tick, deaths: std.mem.take(mut run.recovery.deaths), waiting: true
+            quiet: run.recovery.quiet
+            grave: if again { .None } else { .Some((dim, place)) }
+        }
+        let (now, current, rules) = (bot.tick.now, bot.kit.dim, bot.rules)
+        bot.clear(move run)
+        bot.rules = rules
+        bot.tick.now = now
+        bot.kit.dim = current
+        bot.note("died at ${place.text()}, waiting to respawn")
+        if again { bot.note("died on the way back, leaving my things there") }
+    }
+    if Body.respawn() { bot.note("pressed respawn") }
+}
+
+fn Bot.retrieve(mut bot: Bot) needs { Body } fails { Stop } {
+    let .Some((dim, place)) = bot.run.recovery.grave else { return }
+    if dim != bot.kit.dim {
+        bot.note("my things are in another dimension, leaving them there")
+    } else {
+        if !settled(bot) && bot.lanes.len() == 1 { fail .Later }
+        bot.whenever("getting my things", { _ => true }) { bot =>
+            bot.goto(near(place, 2))?
+            bot.log("looking for my things at ${place.text()}")?
+            bot.pick_up(place)?
+        } catch { Stop.Trouble { why, .. } => bot.note("leaving my things, $why"), _ => ? }
+    }
+    bot.run.recovery.grave = .None
+    bot.note("starting the script again")
+}
+
+fn Bot.recover(mut bot: Bot) needs { Body } fails { Stop } {
+    let low = bot.tick.now.health <= bot.rules.stop_at_health
+    if !low { bot.run.recovery.hurt = false }
+    if low && !bot.run.recovery.hurt && bot.run.recovery.until == 0 && settled(bot) {
+        bot.run.recovery.hurt = true
+        bot.run.recovery.until = bot.run.ticks + 600
+        if bot.lanes.len() > 1 && bot.lanes[bot.lanes.len() - 1].name == "defence" { let _ = try bot.lanes.pop() }
+        bot.doing = ""
+    }
+    if bot.run.recovery.until == 0 { return }
+    bot.whenever("healing", { _ => true }) { bot =>
+        if bot.run.ticks >= bot.run.recovery.until {
+            bot.note("still hurt after 30 seconds, going on")
+            return
+        }
+        let from = bot.ask("where it hurts", { now => pos_of(now.feet) })?
+        let _ = bot.work<bool>("get away", 200) { bot =>
+            if bot.fresh {
+                bot.kit.combat.retreat = .Some(if threats(mut bot) is .Some(d) { pos_of(d.enemy.pos) } else { from })
+                bot.note("health is low, getting away")
+            }
+            walk(mut bot, away_from(bot.kit.combat.retreat ?? from, 14))
+        } catch { Stop.Trouble { why, .. } => { bot.log("cannot get away, $why")?; false }, _ => ? }
+        if bot.rules.eat_at > 0 && bot.food()? < 20 {
+            bot.log("trying to eat")?
+            bot.eat(20) catch { Stop.Trouble { why, .. } => bot.log("ends the meal, $why")?, _ => ? }
+        }
+        bot.log("waiting to heal")?
+        let health = bot.rules.stop_at_health
+        bot.until("health", 600, { now => now.health >= 10.0 && now.health > health })?
+        bot.note("well enough to go on")
+    }?
+    bot.run.recovery.until = 0
+    bot.rests.retain { r => r.name != "healing" }
+}
+
+fn Bot.unattended(mut bot: Bot, touch: bool) -> bool needs { Body } {
+    if touch {
+        bot.run.recovery.quiet = .Some(0)
+        if bot.run.mode == .Running { bot.pause("you have control") }
+    }
+    if bot.run.mode == .Paused {
+        let .Some(quiet) = bot.run.recovery.quiet else { return false }
+        if touch { return false }
+        if quiet < 99 { bot.run.recovery.quiet = .Some(quiet + 1); return false }
+        bot.run.recovery.quiet = .None
+        bot.run.mode = .Running
+        bot.run.note = ""
+        bot.note("five quiet seconds, taking control again")
+    }
+    if !bot.tick.now.screen_open || bot.kit.hand.own && Body.menu_info().is_some() {
+        bot.run.recovery.screen = 0
+        return true
+    }
+    if bot.run.recovery.screen == 0 { bot.rest() }
+    bot.run.recovery.screen += 1
+    if bot.run.recovery.screen % 20 == 0 {
+        if Body.dismiss() { bot.note("closing an unexpected screen") }
+        else { bot.note("cannot close this screen") }
+    }
+    false
+}

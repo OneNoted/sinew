@@ -12,6 +12,8 @@ pub service Body {
     priv fn block_facts(states: [u32], mut out: [marrow.BlockFacts]) -> u32
     priv fn block_state_name(state: u32, mut out: [u8]) -> i64
     priv fn client_message_next(after_seq: u64, mut text: [u8]) -> Option<marrow.ClientMessage>
+    priv fn respawn() -> bool
+    priv fn dismiss() -> bool
     priv fn close_local_screen() -> bool
     priv fn entity_get(entity: ai.EntityId) -> Option<marrow.EntityInfo>
     priv fn entity_item(entity: ai.EntityId, hand: u8) -> marrow.StackHandle
@@ -70,6 +72,8 @@ pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, 
     fn block_facts(states: [u32], mut out: [marrow.BlockFacts]) -> u32 { marrow.WorldRead.block_facts(states, mut out) }
     fn block_state_name(state: u32, mut out: [u8]) -> i64 { marrow.WorldRead.block_state_name(state, mut out) }
     fn client_message_next(after_seq: u64, mut text: [u8]) -> Option<marrow.ClientMessage> { marrow.Ui.client_message_next(after_seq, mut text) }
+    fn respawn() -> bool { marrow.InputWrite.respawn() }
+    fn dismiss() -> bool { marrow.InputWrite.sign_done() || marrow.InputWrite.book_done("") || marrow.Ui.close_local_screen() }
     fn close_local_screen() -> bool { marrow.Ui.close_local_screen() }
     fn entity_get(entity: ai.EntityId) -> Option<marrow.EntityInfo> { marrow.WorldRead.entity_get(entity) }
     fn entity_item(entity: ai.EntityId, hand: u8) -> marrow.StackHandle { marrow.WorldRead.entity_item(entity, hand) }

@@ -1,0 +1,258 @@
+namespace sinew
+
+priv fn errand(mut bot: Bot) needs { Body } fails { Stop } {
+    bot.log("first line")?
+    bot.wait(40)?
+    bot.say("finished")?
+}
+
+priv fn alone_tick(limit: u32) needs { Body, marrow.Core } {
+    play("test", key: 'T', rules: Rules { alone: true, deaths: limit }) { bot => try errand(mut bot) }
+}
+
+priv fn alone_run(mut g: Stage, count: u64, limit: u32 = 5) needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    g.run(count) { => alone_tick(limit) }
+}
+
+priv fn fell_dead(g: Stage) {
+    marrow.sim_set_player_vitals(g.sim, ME, .Some(marrow.PlayerVitals { flags: marrow.PLAYER_FLAG_DEAD, ..marrow.player_vitals_empty() }))
+}
+
+priv fn spawn_at(mut g: Stage, x: f64) {
+    g.body = Moving { pos: marrow.Vec3d { x, y: 64.0, z: 0.5 } }
+    g.sim.with_mutex { st => st.players[0].pos = marrow.Vec3d { x, y: 64.0, z: 0.5 } }
+    g.set_food(20)
+}
+
+test "alone he runs from a zombie and eats before he goes on" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        alone_run(mut g, 5)
+        let foe = monster(mut g, "zombie", at(2, 64, 0))
+        g.give(1, "bread", 3)
+        hurt(g, 5.0, 15)
+        alone_run(mut g, 48)
+        assert pos_of(g.body.pos).distance(foe.at) > 8.0
+        let _ = marrow.WorldWrite.entity_despawn(g.mobs[0])
+        alone_run(mut g, 120)
+        assert g.carries("bread") < 3 && g.said.is_empty()
+        hurt(g, 16.0, 20)
+        alone_run(mut g, 60)
+        assert g.said == ["finished"]
+    }
+}
+
+test "alone he does not wait forever for health without food" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        hurt(g, 5.0, 8)
+        g.tap('T')
+        alone_run(mut g, 680)
+        assert g.log().contains("still hurt after 30 seconds, going on")
+        assert last(g) == "test: done"
+    }
+}
+
+test "alone he waits for five quiet seconds after the last touch" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        alone_run(mut g, 10)
+        g.sim.with_mutex { st => st.yaw += 25.0 }
+        alone_run(mut g, 90)
+        assert g.said.is_empty()
+        g.player_holds(marrow.ACTION_SNEAK, true)
+        alone_run(mut g, 140)
+        g.player_holds(marrow.ACTION_SNEAK, false)
+        alone_run(mut g, 90)
+        g.slot = 3
+        alone_run(mut g, 100)
+        assert g.said.is_empty() && g.hands_off()
+        alone_run(mut g, 40)
+        assert last(g) == "test: done"
+    }
+}
+
+test "alone he closes a server menu and the sign and book editors" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        alone_run(mut g, 5)
+        open_bag(g.sim)
+        alone_run(mut g, 21)
+        assert !Body.gui_screen_open()
+        marrow.sim_open_sign_editor(g.sim, 0, 64, 0, true)
+        alone_run(mut g, 21)
+        assert marrow.sim_sign_editor_done(g.sim)
+        marrow.sim_open_book_editor(g.sim)
+        alone_run(mut g, 21)
+        assert marrow.sim_book_editor_done(g.sim)
+        alone_run(mut g, 50)
+        assert last(g) == "test: done"
+    }
+}
+
+test "alone he picks up his things before starting over even after an instant return" {
+    for instant in [false, true] {
+        let g = Stage.flat()
+        defer g.close()
+        provide { marrow.SimHost(g.sim), Body.Live } {
+            g.give(0, "diamond", 1)
+            g.tap('T')
+            alone_run(mut g, 28)
+            if !instant {
+                fell_dead(g)
+                alone_tick(5)
+                assert Body.player_vitals(ME) is .Some(v) && v.flags & marrow.PLAYER_FLAG_DEAD == 0
+            }
+            g.give(0, "diamond", 0)
+            spawn_at(mut g, -12.5)
+            g.lay("diamond", at(2, 64, 0))
+            alone_run(mut g, 30)
+            assert g.said.is_empty()
+            alone_run(mut g, 250)
+            assert g.carries("diamond") == 1
+            assert g.log().filter({ s => s == "first line" }).len() == 2
+            assert last(g) == "test: done"
+        }
+    }
+}
+
+test "alone he gives up the things after a second death on the way" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        alone_run(mut g, 5)
+        fell_dead(g)
+        alone_tick(5)
+        spawn_at(mut g, -17.5)
+        g.lay("diamond", at(0, 64, 0))
+        alone_run(mut g, 30)
+        assert g.body.pos.x > -15.0
+        fell_dead(g)
+        alone_tick(5)
+        spawn_at(mut g, -17.5)
+        alone_run(mut g, 80)
+        assert g.carries("diamond") == 0 && g.body.pos.x < -17.0
+        assert last(g) == "test: done"
+    }
+}
+
+test "alone he counts deaths in the last hour" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        alone_run(mut g, 5, 2)
+        for _ in 0..2 {
+            fell_dead(g)
+            alone_tick(2)
+            spawn_at(mut g, 0.5)
+            alone_run(mut g, 15, 2)
+        }
+        assert last(g) == "test: gave up, I died 2 times in an hour"
+    }
+}
+
+test "alone or with a person he cuts the rose bush at his eyes to open the chest" {
+    let g = Stage.flat()
+    defer g.close()
+    let bush = at(0, 65, 0)
+    g.put("rose_bush", bush)
+    marrow.sim_set_block_outline_boxes(g.sim, g.state("rose_bush"), [0.0, 0.0, 0.6, 1.0, 1.0, 0.9])
+    g.put("chest", at(0, 64, 3))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 150) { bot => try bot.open(at(0, 64, 3)) } == "test: done"
+        assert g.block(bush) == "air"
+    }
+}
+
+test "alone he notices an instant respawn with an empty bag at full health" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        alone_run(mut g, 12)
+        draw_plan()
+        spawn_at(mut g, -12.5)
+        g.lay("diamond", at(0, 64, 0))
+        marrow.sim_bump_camera_respawn_seq(g.sim)
+        alone_run(mut g, 1)
+        draw_plan()
+        alone_run(mut g, 200)
+        assert g.carries("diamond") == 1 && last(g) == "test: done"
+    }
+}
+
+test "alone he leaves the things in another dimension" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        alone_run(mut g, 5)
+        fell_dead(g)
+        alone_tick(5)
+        spawn_at(mut g, -12.5)
+        g.sim.with_mutex { st => st.dim = 1 }
+        alone_run(mut g, 80)
+        assert g.log().contains("my things are in another dimension, leaving them there")
+        assert last(g) == "test: done"
+    }
+}
+
+test "alone or with a person he cuts a bush before digging" {
+    let g = Stage.flat()
+    defer g.close()
+    let bush = at(0, 65, 0)
+    g.put("sweet_berry_bush", bush)
+    marrow.sim_set_block_outline_boxes(g.sim, g.state("sweet_berry_bush"), [0.0, 0.0, 0.6, 1.0, 1.0, 0.9])
+    g.put("dirt", at(0, 64, 3))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 150) { bot => try bot.dig(at(0, 64, 3)) } == "test: done"
+        assert g.block(bush) == "air" && g.block(at(0, 64, 3)) == "air"
+    }
+}
+
+test "alone a death during a pause does not take control away forever" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        alone_run(mut g, 5)
+        g.player_holds(marrow.ACTION_SNEAK, true)
+        alone_run(mut g, 5)
+        g.player_holds(marrow.ACTION_SNEAK, false)
+        fell_dead(g)
+        alone_tick(5)
+        spawn_at(mut g, 0.5)
+        alone_run(mut g, 180)
+        assert last(g) == "test: done"
+    }
+}
+
+test "alone a death ages out after an hour even while the player holds a key" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        alone_run(mut g, 5, 2)
+        fell_dead(g)
+        alone_tick(2)
+        spawn_at(mut g, 0.5)
+        alone_run(mut g, 15, 2)
+        g.player_holds(marrow.ACTION_SNEAK, true)
+        for _ in 0..72_000 { alone_tick(2) }
+        g.player_holds(marrow.ACTION_SNEAK, false)
+        fell_dead(g)
+        alone_tick(2)
+        spawn_at(mut g, 0.5)
+        alone_run(mut g, 180, 2)
+        assert last(g) == "test: done"
+    }
+}

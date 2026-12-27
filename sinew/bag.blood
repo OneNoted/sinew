@@ -147,7 +147,10 @@ priv fn why_shut(mut bot: Bot, to: Pos, name: str) -> str needs { Body } {
 fn at_crosshair(mut bot: Bot) -> bool needs { Body } {
     let .Some(aim) = bot.kit.hands.aim else { return false }
     if bot.tick.now.target == .Some(aim.to) { bot.kit.hands.wrong = 0; bot.tick.look(aim.point); return calm(bot) }
-    if aim.soft > 0 { if strike(mut bot) is .Some(_) { bot.kit.hands.wrong += 10 }; return false }
+    if aim.soft > 0 || bot.tick.now.target is .Some(c) && stuff_at(mut bot, c) is .Plant {
+        if strike(mut bot) is .Some(_) { bot.kit.hands.wrong += 10 }
+        return false
+    }
     bot.tick.look(aim.point)
     bot.kit.hands.wrong += 1
     false

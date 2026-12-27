@@ -75,6 +75,8 @@ sinew.play("Night lamps", key: 'J', rules: sinew.Rules { eat_at: 10, stop_at_hea
 | `clutch` | The deepest fall he plans with a water bucket in the bag. He lands in the water and takes it along again. 20, and 0 turns it off |
 | `turn` | Most degrees the view turns in a tick. 30 |
 | `break_builds` | True lets him dig what somebody built. False |
+| `alone` | False. When true he takes control again after five quiet seconds and closes unexpected menus, signs and book editors after a second. At low health he runs, eats and waits up to 30 seconds to heal. After death he tries once to fetch his things in the same dimension and starts the script over |
+| `deaths` | In alone mode he gives up after this many deaths in an hour of play. 5 |
 | `defends` | He fights back when a monster comes for him, or runs when that goes badly, and then goes on with the script. True |
 
 [`cookbook/scripts.blood`](cookbook/scripts.blood) has more scripts to copy: answer in chat, come when called, dig a room, light a way, cut wood all day. `tools/pack cookbook.echo` packs one of them as it is.
@@ -155,7 +157,7 @@ These are numbers of one desktop computer. `blood bench sinew` measures them on 
 - Cherries, mangroves, the tall jungle trees and the giant spruces were never tried in the real game. Oak, birch, spruce, dark oak, pale oak, acacia and jungle bushes were.
 - A branch over water or a pit can stay in the air, because there is no place to cut it from. The log says so.
 - Where the shore is more than one block high he swims along it until he finds a way out, such as a ladder, and that can take a while.
-- After a death he stops.
+- With the usual rules he stops after a death.
 - Two mods with Sinew do not know of each other, so put all your scripts into one. `tools/pack` takes only one mod.
 - He does not work while the game window is in the background. The game opens its menu then, which gives you control, or it takes no clicks.
 

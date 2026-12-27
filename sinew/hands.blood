@@ -394,7 +394,18 @@ fn strike(mut bot: Bot) -> Option<(Kind, str)> needs { Body } {
     let .Some(aim) = bot.kit.hands.aim else { return .None }
     let seen = bot.tick.now.target
     let work = if aim.soft > 0 && seen != .Some(aim.to) { aim.first } else { aim.to }
-    if bot.kit.hands.work != .Some(work) { bot.kit.hands.work = .Some(work); bot.kit.hands.busy = 0; bot.kit.hands.wrong = 0 }
+    if seen is .Some(c) && c != aim.to && stuff_at(mut bot, c) is .Plant {
+        let (turn, tilt) = turn_to(bot, aim.point)
+        bot.tick.look(aim.point)
+        if std.f32.abs(turn) + std.f32.abs(tilt) > 2.0 { return .None }
+        work = c
+    }
+    if bot.kit.hands.work != .Some(work) {
+        if work != aim.to { bot.note("cutting ${block_name(bot, work)} in the way") }
+        bot.kit.hands.work = .Some(work)
+        bot.kit.hands.busy = 0
+        bot.kit.hands.wrong = 0
+    }
     let state = bot.kit.ground.state(work) ?? 0
     let name = short(state_name(state))
     let .Some(tool) = best_tool(state, name) else { return .Some((.Missing, no_tool(name))) }

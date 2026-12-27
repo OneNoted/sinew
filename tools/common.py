@@ -99,7 +99,7 @@ def versions():
     return found
 
 
-def stage(names, folder, edits=()):
+def stage(names, folder, edits=(), alone=False):
     """Copies the library and the mods into one folder without tests, the way `marrow fuse` wants them.
 
     A name with a dot, such as `cookbook.echo`, is a single script from any file of that folder. It gets the frame of the lumberjack."""
@@ -122,6 +122,8 @@ def stage(names, folder, edits=()):
         shutil.copytree(known[name], folder / name, ignore=shutil.ignore_patterns("*tests.blood"))
         manifest = folder / name / "package.blood"
         manifest.write_text(manifest.read_text().replace(f"live/mods/{name}/", f"{name}/"))
+    if alone:
+        change(folder / "sinew/play.blood", "pub alone: bool = false", "pub alone: bool = true")
     for file, old, new in edits:
         change(folder / file, old, new)
     return folder

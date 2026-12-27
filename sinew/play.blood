@@ -16,6 +16,8 @@ pub struct Rules {
     /// Dig blocks that did not grow there by nature.
     pub break_builds: bool = false
     pub defends: bool = true
+    pub alone: bool = false
+    pub deaths: u32 = 5
 }
 
 /// How a script is started.
@@ -52,6 +54,7 @@ priv struct Run {
     /// The tick of the last line in chat, 0 before the first one.
     spoke: u64 = 0
     cost: Cost = Cost {}
+    recovery: Recovery = Recovery {}
 }
 
 /// The time the ticks of a job took, without the first second.
@@ -131,7 +134,10 @@ pub fn play(name: str, o: Play = Play {}, script: (mut Bot) -> Result<(), Stop>)
         let looked = marrow.Core.monotonic_ns()
         let end: Result<(), Stop> = .Err(.Later)
         if !lease.value.kit.splash.on { end = try lease.value.habits() }
-        if end is .Ok(_) { end = script(mut lease.value) }
+        if end is .Ok(_) {
+            if o.rules.alone { lease.value.speak() }
+            end = script(mut lease.value)
+        }
         let thought = marrow.Core.monotonic_ns()
         lease.value.settle(end)
         lease.value.clock(looked - from, thought - looked, marrow.Core.monotonic_ns() - thought)
@@ -177,7 +183,7 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
         let shift = Body.mods_mask() & marrow.MOD_SHIFT != 0
         if !shift && (!mine || bot.run.mode == .Asking) { bot.begin(name, o); return false }
         if mine && shift { bot.stop("stopped"); return false }
-        if mine && bot.run.mode == .Running { bot.pause("paused"); return false }
+        if mine && bot.run.mode == .Running { bot.run.recovery.quiet = .None; bot.pause("paused"); return false }
         if mine { bot.run.mode = .Running; bot.run.note = ""; bot.kit.hand.open = std.num.min(bot.kit.hand.open, 1) }
     }
     if bot.run.mode == .Off {
@@ -192,15 +198,36 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
         if bot.run.patience == 0 { bot.clear(Run {}) }
         return false
     }
+    let (dim, place) = (bot.kit.dim, here_of(bot))
     if !sense(mut bot) { bot.stop("you left the world"); return false }
-    if bot.tick.now.dead { bot.stop_for("you died", true); return false }
+    if bot.rules.alone {
+        bot.run.recovery.clock += 1
+        if bot.run.recovery.instant is .Some(before) {
+            if bot.kit.dim == dim { bot.revive(dim, before); return false }
+        }
+    }
+    bot.run.recovery.instant = .None
+    if bot.tick.now.dead {
+        if !bot.rules.alone { bot.stop_for("you died", true) }
+        else if bot.run.recovery.clock == 1 { bot.revive(bot.kit.dim, here_of(bot)) }
+        else { bot.revive(dim, place) }
+        return false
+    }
+    if std.mem.replace(mut bot.run.recovery.waiting, false) {
+        bot.note("back in the world")
+        if bot.run.recovery.grave.is_none() { bot.note("starting the script again") }
+    }
     bot.kit.ground.follow(bot.kit.dim, here_of(bot), bot.kit.plan.state is .Busy)
     watch_placed(mut bot)
-    let touch = bot.touched() || opened
-    if bot.run.mode == .Paused { return false }
-    if touch { bot.pause("you have control"); return false }
-    if bot.tick.now.health <= o.rules.stop_at_health { bot.pause("health is low"); return false }
-    if typing() { bot.rest(); bot.status = "waiting, a screen is open"; return false }
+    let touch = bot.touched()
+    if bot.rules.alone {
+        if !bot.unattended(touch) { return false }
+    } else {
+        if bot.run.mode == .Paused { return false }
+        if touch || opened { bot.pause("you have control"); return false }
+        if bot.tick.now.health <= o.rules.stop_at_health { bot.pause("health is low"); return false }
+        if typing() { bot.rest(); bot.status = "waiting, a screen is open"; return false }
+    }
     bot.run.ticks += 1
     rewind(mut bot)
     true
@@ -239,7 +266,7 @@ priv fn Bot.begin(mut bot: Bot, name: str, o: Play) needs { Body } {
 }
 
 /// Forgets the job. What stays are the big arrays, the servers the player agreed to and the blocks `clean_up` has to take back.
-priv fn Bot.clear(mut bot: Bot, move run: Run) {
+fn Bot.clear(mut bot: Bot, move run: Run) {
     let Bot { agreed, keys, kit, .. } = std.mem.replace(mut bot, Bot {})
     let Kit { ground, plan, book, hands, .. } = move kit
     let Hands { kinds, placed, .. } = move hands
@@ -283,7 +310,7 @@ priv fn at_home(address: str) -> bool {
     host == "" || host == "localhost" || host == "[::1" || address == "::1" || host.starts_with("127.") && host.split(".").len() == 4
 }
 
-priv fn Bot.pause(mut bot: Bot, why: str) needs { Body } {
+fn Bot.pause(mut bot: Bot, why: str) needs { Body } {
     bot.rest()
     bot.kit.hand.used = std.num.max(bot.kit.hand.used, 60)
     bot.run.mode = .Paused
@@ -293,7 +320,7 @@ priv fn Bot.pause(mut bot: Bot, why: str) needs { Body } {
 
 priv fn Bot.stop(mut bot: Bot, why: str) needs { Body } { bot.stop_for(why, false) }
 
-priv fn Bot.stop_for(mut bot: Bot, why: str, failed: bool) needs { Body } {
+fn Bot.stop_for(mut bot: Bot, why: str, failed: bool) needs { Body } {
     bot.rest()
     bot.speak()
     if bot.run.cost.ticks > 20 { Body.log(.Info, "${bot.run.name} took ${bot.run.ticks} ticks, ${bot.run.cost.text()}") }
@@ -302,7 +329,7 @@ priv fn Bot.stop_for(mut bot: Bot, why: str, failed: bool) needs { Body } {
 }
 
 /// Lets go of every key. The step that was running starts again when it gets the body back.
-priv fn Bot.rest(mut bot: Bot) needs { Body } {
+fn Bot.rest(mut bot: Bot) needs { Body } {
     for action in 0..=marrow.ACTION_USE { Body.action_set_held(action, false) }
     bot.kit.held = 0
     bot.kit.turn = Turn {}
@@ -315,7 +342,8 @@ priv fn Bot.rest(mut bot: Bot) needs { Body } {
 }
 
 priv fn Bot.habits(mut bot: Bot) needs { Body } fails { Stop } {
-    if bot.rules.defends { defend(mut bot)? }
+    if bot.rules.alone { bot.recover()?; bot.retrieve()? }
+    if bot.rules.defends && !(bot.rules.alone && bot.run.recovery.hurt) { defend(mut bot)? }
     let eat_at = bot.rules.eat_at
     bot.whenever("a meal", { now => eat_at > 0 && (now.food <= eat_at || now.food < 18 && now.health <= 10.0) && !now.screen_open && !now.dives() && food_slot().is_some() }) { bot =>
         bot.eat() catch { Stop.Trouble { why, .. } => bot.log("ends the meal, $why")?, _ => ? }
@@ -413,6 +441,9 @@ priv fn Bot.touched(mut bot: Bot) -> bool needs { Body } {
     bot.kit.hand.used += 1
     bot.kit.hand.slotted += 1
     bot.kit.hand.seen = true
+    if bot.rules.alone && bot.tick.now.screen_open {
+        for action in 0..marrow.ACTION_COUNT { if Body.action_raw_down(action) { return true } }
+    }
     if Body.menu_info().is_some() { return bot.touched_screen() }
     let was = std.mem.replace(mut bot.kit.hand.open, 0)
     if was > 0 || bot.kit.hand.used > 100 { bot.kit.hand.box = .None }
@@ -422,6 +453,10 @@ priv fn Bot.touched(mut bot: Bot) -> bool needs { Body } {
     let slot = Body.player_selected_slot(0)
     let before = std.mem.replace(mut bot.kit.hand.slot, .Some(slot))
     if before.is_some() && before != .Some(slot) && bot.kit.hand.slotted > 20 { return true }
+    if bot.run.mode == .Paused && bot.rules.alone {
+        let before = std.mem.replace(mut bot.run.view, .Some((bot.tick.now.yaw, bot.tick.now.pitch)))
+        return before is .Some(v) && (v.0 != bot.tick.now.yaw || v.1 != bot.tick.now.pitch)
+    }
     let .Some(view) = bot.run.view else { return false }
     bot.run.pull = bot.run.pull * 0.9 + std.f32.abs(turn_between(view.0, bot.tick.now.yaw)) + std.f32.abs(bot.tick.now.pitch - view.1)
     bot.run.pull > 4.0

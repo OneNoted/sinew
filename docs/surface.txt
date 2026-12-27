@@ -66,6 +66,8 @@ pub struct Rules {
     pub turn: f32 = 30.0
     pub break_builds: bool = false
     pub defends: bool = true
+    pub alone: bool = false
+    pub deaths: u32 = 5
 }
 pub struct Play {
     pub key: u32 = 'K'

@@ -16,7 +16,7 @@ import common
 from world import World, count
 
 CASES = {}
-Case = namedtuple("Case", "name play about script places friend seconds single server more blurs address wide named")
+Case = namedtuple("Case", "name play about script places friend seconds single server more blurs address wide named alone")
 Tick = namedtuple("Tick", "n x y z yaw pitch held own flags health food loaded frames jump screen same")
 ALL_CHUNKS = 81
 SEED = 4242
@@ -62,7 +62,7 @@ class Broken(Exception):
     """The run itself failed, so it says nothing about Sinew."""
 
 
-def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True, more="", blurs=False, address="127.0.0.1", wide=False, named=False):
+def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True, more="", blurs=False, address="127.0.0.1", wide=False, named=False, alone=False):
     """Registers a live case. The function plays it, its doc line says what it proves.
 
     `more` are lines for server.properties. With `blurs` the game can lose the mouse, as it does when the window is in the background.
@@ -70,7 +70,7 @@ def case(script, places=((300, 300),), friend="", seconds=240, single=True, serv
 
     def add(play):
         name = play.__name__.replace("_", "-")
-        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server, more, blurs, address, wide, named)
+        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server, more, blurs, address, wide, named, alone)
         return play
 
     return add

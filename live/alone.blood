@@ -1,0 +1,8 @@
+namespace live
+
+pub fn errand(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.log("first line")?
+    bot.wait(80)?
+    let diamonds = bot.count("diamond")?
+    bot.log("diamonds $diamonds")?
+}

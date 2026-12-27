@@ -176,6 +176,14 @@ pub fn draw_plan() needs { marrow.Core, marrow.Gpu } {
     let .Ready { lease } = marrow.state_try_claim<Bot>() else { return }
     defer marrow.state_release(move lease)
     if lease.value.run.mode is .Off | .Asking { return }
+    if lease.value.rules.alone && !lease.value.run.recovery.waiting {
+        let seq = marrow.camera_state_respawn_seq(marrow.Gpu.camera_state())
+        let dim = lease.value.kit.dim
+        if lease.value.run.recovery.frame is .Some(before) && before.0 != seq && before.1 == dim {
+            lease.value.run.recovery.instant = .Some(before.2)
+        }
+        lease.value.run.recovery.frame = .Some((seq, dim, here_of(lease.value)))
+    }
     let eye = marrow.Gpu.camera_pose()
     let pen = Pen { eye: marrow.Vec3d { x: eye.x, y: eye.y, z: eye.z }, color: lease.value.kit.sign.color() }
     pen.route(lease.value.way(pen.eye))

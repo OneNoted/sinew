@@ -19,7 +19,8 @@ enum Stuff {
     Solid
 }
 
-const PLANTS: [str; 40] = [
+const PLANTS: [str; 47] = [
+    "sweet_berry_bush", "wither_rose", "torchflower", "pitcher_plant", "open_eyeblossom", "closed_eyeblossom", "cactus_flower",
     "short_grass", "tall_grass", "fern", "large_fern", "short_dry_grass", "tall_dry_grass", "bush", "firefly_bush", "dead_bush", "snow",
     "leaf_litter", "wildflowers", "pink_petals", "dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip", "orange_tulip",
     "white_tulip", "pink_tulip", "oxeye_daisy", "cornflower", "lily_of_the_valley", "rose_bush", "lilac", "peony", "sunflower", "vine",
