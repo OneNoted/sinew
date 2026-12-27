@@ -42,6 +42,7 @@ priv fn started(scene: Scene) -> bool {
 }
 
 priv fn work(mut bot: sinew.Bot, j: Job, index: u64) needs { sinew.Body } fails { sinew.Stop } {
+    if j.name == "guard" { bot.wait(10)?; return }
     if j.name == "chest" && j.store is .Some(p) { visit(mut bot, j, p)?; return }
     if j.piece is .Some(piece) {
         if j.to is .Some(start) { bot.goto(start)? }

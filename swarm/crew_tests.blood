@@ -98,3 +98,13 @@ test "a drop out of view stays on the list until a worker can check it" {
     assert bots[1].job.to == .Some(p)
     assert !leftover(mut crew, mut bots, 2)
 }
+
+test "waiting players keep breathing and eating" {
+    let c = worker(0, 0.0)
+    assert !exposed(c.bot)
+    c.bot.v.flags |= marrow.PLAYER_FLAG_IN_WATER
+    assert exposed(c.bot)
+    c.bot.v.flags = 0
+    c.bot.v.food = 14
+    assert exposed(c.bot)
+}

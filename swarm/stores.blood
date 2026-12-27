@@ -34,6 +34,7 @@ priv fn fits(chest: Chest, name: str) -> bool {
 priv struct Bag {
     deliver: Vec<str> = []
     wood: u32 = 0
+    minerals: u32 = 0
     slots: u64 = 0
     tool: bool = false
     food: bool = false
@@ -66,6 +67,7 @@ priv fn stock(m: Menu, f: Facts, j: Job) -> Bag {
         let wood = item.name.ends_with("_log") || item.name.ends_with("_stem")
         if wood { bag.wood += s.count }
         let ore = item.name.ends_with("_ore") || item.name.starts_with("raw_") || item.name is "coal" | "diamond" | "redstone" | "lapis_lazuli" | "emerald" | "quartz" | "gold_nugget" | "ancient_debris"
+        if ore { bag.minerals += s.count }
         if (wood || ore) && !bag.deliver.contains(item.name) { bag.deliver.push(item.name.clone()) }
     }
     move bag
@@ -141,7 +143,7 @@ priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now:
         if !eligible(c) || !c.job.name.is_empty() { continue }
         c.waiting = false
         let bag = stock(c.bot.menu, f, j)
-        let deliver = !crew.boxes.is_empty() && !bag.deliver.is_empty() && (closing || bag.slots >= 31 || bag.wood >= 256)
+        let deliver = !crew.boxes.is_empty() && !bag.deliver.is_empty() && (closing || bag.slots >= 31 || bag.wood >= 256 || bag.minerals >= 24)
         if !deliver && (closing || bag.tool && bag.food) { continue }
         if deliver && !c.approached {
             let p = crew.boxes[c.bot.view.id % crew.boxes.len()].at

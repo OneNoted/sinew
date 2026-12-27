@@ -139,6 +139,17 @@ priv fn release_lot(mut crew: Crew, mut c: Client, reason: str) {
     c.bot.hand.start = 0
 }
 
+priv fn exposed(b: Bot) -> bool {
+    if b.v.flags & marrow.PLAYER_FLAG_IN_WATER != 0 || b.v.food <= 14 || b.v.health <= 6.0 { return true }
+    for e in b.scene.entities.values_view() {
+        if e.info.flags & marrow.ENTITY_FLAG_HOSTILE == 0 || e.info.health <= 0.0 { continue }
+        let p = e.info.pos
+        let (x, y, z) = (p.x - b.x, p.y - b.y, p.z - b.z)
+        if x*x + y*y + z*z < 144.0 { return true }
+    }
+    false
+}
+
 priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options, now: u64) -> bool needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
     if now < crew.next { return false }
     crew.next = now + 5000000
@@ -164,7 +175,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
             } else if now - c.since > 120000000000 {
                 release_visit(mut crew, mut c, "time limit")
                 stop_work(mut c)?
-            } else { pending = true }
+            } else if c.job.name != "guard" { pending = true }
             continue
         }
         if crew.lots[k].piece is .Some(piece) && piece.checkpoint(c.brain) is .Some(saved) {
@@ -200,7 +211,25 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         crew.dispatch = now + 25000000
         return false
     }
-    if pending { crew.dispatch = now + 50000000; return false }
+    if pending {
+        for c in mut clients {
+            if eligible(c) && c.job.name.is_empty() && exposed(c.bot) {
+                c.job = Job { name: "guard" }
+                c.since = now
+            }
+        }
+        crew.dispatch = now + 50000000
+        return false
+    }
+    if clients.any({ c => c.job.name == "guard" }) {
+        for c in mut clients {
+            if c.job.name == "guard" {
+                release_visit(mut crew, mut c, "done")
+                stop_work(mut c)?
+            }
+        }
+        return false
+    }
     if !crew.divided { divide(mut crew, o.job.name == "fell"); return false }
     true
 }
