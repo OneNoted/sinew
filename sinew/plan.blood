@@ -146,6 +146,11 @@ fn Planner.cost_of(mut p: Planner, at: Pos) -> u32 {
 }
 
 fn Planner.offer(mut p: Planner, from: u32, at: Pos, base: u32, ticks: f64) {
+    let left = p.left(at)
+    p.offer_with(from, at, base, ticks, left)
+}
+
+fn Planner.offer_with(mut p: Planner, from: u32, at: Pos, base: u32, ticks: f64, left: f64) {
     let slot = number(at)
     let (page, i) = p.place(slot)
     let old = p.nodes[page][i]
@@ -153,7 +158,7 @@ fn Planner.offer(mut p: Planner, from: u32, at: Pos, base: u32, ticks: f64) {
     let total = base + (ticks * FINE).to_u32()
     if old.mark == p.round * 2 && old.cost <= total { return }
     p.nodes[page][i] = Node { cost: total, from, mark: p.round * 2 }
-    p.open.push(entry(total + (p.left(at) * FINE).to_u32(), slot))
+    p.open.push(entry(total + (left * FINE).to_u32(), slot))
 }
 
 /// True when both cells are free, so a body can pass there.

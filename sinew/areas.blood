@@ -93,12 +93,42 @@ fn Survey.read(mut s: Survey, dim: i32, a: Area, ore: str) -> bool needs { Body 
     false
 }
 
-priv fn Bot.survey(mut bot: Bot, a: Area, ore: str) -> Surveyed needs { Body } fails { Stop } {
-    bot.drive<Surveyed>("survey $ore ${a.low.text()} ${a.high.text()}", 12000) { bot =>
-        if bot.fresh { bot.kit.survey = Survey {} }
-        if !bot.kit.survey.read(bot.kit.dim, a, ore) { return .More { why: "looking through the area" } }
-        .Done { value: std.mem.replace(mut bot.kit.survey.out, Surveyed {}) }
-    }?
+struct Stock {
+    key: str = ""
+    whole: bool = false
+    pieces: Vec<Piece> = []
+    missing: Vec<Pos> = []
+}
+
+@derive(std.Json)
+struct Round { report: Report = Report {}, shun: Vec<Pos> = [], over: bool = false }
+
+const PIECES_IN_A_ROUND: u32 = 16
+
+priv fn Bot.stocked(mut bot: Bot, key: str, a: Area, ore: str) -> bool needs { Body } {
+    if bot.kit.stock.key != key {
+        bot.kit.stock = Stock { key: key.clone() }
+        bot.kit.survey = Survey {}
+    }
+    if bot.kit.stock.whole { return true }
+    if !bot.kit.survey.read(bot.kit.dim, a, ore) { return false }
+    let seen = std.mem.replace(mut bot.kit.survey.out, Surveyed {})
+    bot.kit.stock.pieces = pieces(seen.found, ore == "")
+    bot.kit.stock.missing = seen.missing
+    bot.kit.stock.whole = true
+    true
+}
+
+priv fn Bot.next_piece(mut bot: Bot, woods: bool, shun: Vec<Pos>, more: Vec<Pos>) -> Option<Piece> needs { Body } {
+    bot.kit.stock.pieces.retain { p => !shun.contains(p.blocks[0].at) && !more.contains(p.blocks[0].at) }
+    if bot.kit.stock.pieces.is_empty() { return .None }
+    let price = 2.0f64
+    if !woods {
+        let s = state_at(bot, stands(bot).down())
+        if best_tool(s, short(state_name(s)), true) is .Some(tool) { price = std.num.max(1, tool.1).to_f64() }
+    }
+    let i = choose_piece(bot.kit.ground, stands(bot), bot.kit.stock.pieces, price)
+    try { .Some(bot.kit.stock.pieces.swap_remove(i)?) } catch { std.NotFound { .. } => .None }
 }
 
 priv fn thick_trunk(b: Block, found: [Block], index: Map<Pos, u64>, mut used: Set<Pos>) -> bool {
@@ -148,35 +178,44 @@ priv fn tour_cost(g: Ground, from: Pos, to: Pos, rock: f64) -> f64 {
     ticks
 }
 
+const CLOSE_LOOK: u64 = 10
+
 fn choose_piece(g: Ground, from: Pos, todo: [Piece], rock: f64) -> u64 {
-    let (near, best, least) = (from, 0u64, 1.0e20f64)
-    let order: Vec<u64> = []
-    let used: Set<u64> = Set.new()
-    for k in 0..std.num.min(todo.len(), 24) {
-        least = 1.0e20
-        for i in 0..todo.len() {
-            if used.contains(i) { continue }
-            let cost = tour_cost(g, near, todo[i].blocks[0].at, rock)
-            if cost < least { best = i; least = cost }
+    let near: Vec<(f64, u64)> = []
+    for i in 0..todo.len() {
+        let p = todo[i].blocks[0].at
+        let rough = from.distance(p) * SPRINT + std.i32.abs(p.y - from.y).to_f64() * rock
+        let at = near.len()
+        while at > 0 && near[at - 1].0 > rough { at -= 1 }
+        if at >= CLOSE_LOOK { continue }
+        let _ = try near.insert(at, (rough, i))
+        near.truncate(CLOSE_LOOK)
+    }
+    let spots: Vec<Pos> = [todo[n.1].blocks[0].at for n in near]
+    let start: Vec<f64> = [tour_cost(g, from, c, rock) for c in spots]
+    let (order, used): (Vec<u64>, Set<u64>) = ([], Set.new())
+    let last: Option<u64> = .None
+    for _ in 0..near.len() {
+        let (best, least) = (0u64, 1.0e20f64)
+        for k in 0..near.len() {
+            if used.contains(k) { continue }
+            let cost = if last is .Some(l) { tour_cost(g, spots[l], spots[k], rock) } else { start[k] }
+            if cost < least { best = k; least = cost }
         }
         let _ = used.insert(best)
         order.push(best)
-        near = todo[best].blocks[0].at
+        last = .Some(best)
     }
-    let first = todo[order[0]].blocks[0].at
-    let start = tour_cost(g, from, first, rock)
-    let gain = 0.0f64
-    best = order[0]
+    let (first, best, gain) = (order[0], order[0], 0.0f64)
     for i in 1..order.len() {
-        let p = todo[order[i]].blocks[0].at
-        let saved = start - tour_cost(g, from, p, rock)
+        let saved = start[first] - start[order[i]]
         if i + 1 < order.len() {
-            let next = todo[order[i + 1]].blocks[0].at
-            saved += tour_cost(g, p, next, rock) - tour_cost(g, first, next, rock)
+            let next = spots[order[i + 1]]
+            saved += tour_cost(g, spots[order[i]], next, rock) - tour_cost(g, spots[first], next, rock)
         }
         if saved > gain { gain = saved; best = order[i] }
     }
-    best
+    near[best].1
 }
 
 priv fn Report.add(mut r: Report, other: Report) {
@@ -197,7 +236,7 @@ priv fn Bot.clear_area(mut bot: Bot, ore: str, a: Area, o: Mine) -> Report needs
                 let x = if z % 2 == 0 { j } else { width - 1 - j }
                 let low = a.low.plus(x * 112, 0, z * 112)
                 let high = at(std.num.min(low.x + 111, a.high.x), a.high.y, std.num.min(low.z + 111, a.high.z))
-                let part = bot.part<Report>("around ${low.text()}") { bot => bot.harvest(ore, area(low, high), o)? }?
+                let part = bot.part<Report>("around ${low.text()}") { bot => bot.harvest(ore, area(low, high), o, true)? }?
                 total.add(part)
                 if total.stopped.is_some() { return total }
             }
@@ -206,12 +245,46 @@ priv fn Bot.clear_area(mut bot: Bot, ore: str, a: Area, o: Mine) -> Report needs
     }?
 }
 
-priv fn Bot.harvest(mut bot: Bot, ore: str, a: Area, o: Mine) -> Report needs { Body } fails { Stop } {
+priv fn Bot.harvest(mut bot: Bot, ore: str, a: Area, o: Mine, again: bool) -> Report needs { Body } fails { Stop } {
+    let key = "$ore ${a.low.text()} ${a.high.text()} $again"
+    let woods = ore == ""
     let total = Report {}
-    let seen = bot.survey(a, ore)?
-    total.add(bot.finish_pieces(seen.found, ore, o)?)
-    if total.stopped.is_some() { return total }
-    for c in seen.missing {
+    let shun: Vec<Pos> = []
+    loop {
+        let round = bot.part<Round>("round") { bot =>
+            let r = Round {}
+            for _ in 0..PIECES_IN_A_ROUND {
+                let next = bot.drive<Option<Piece>>("choose the next piece", 12000) { bot =>
+                    if !bot.stocked(key, a, ore) { .More { why: "looking through the area" } } else { .Done { value: bot.next_piece(woods, shun, r.shun) } }
+                }?
+                let .Some(piece) = next else { r.over = true; break }
+                let part = bot.part<Report>("work at ${piece.blocks[0].at.text()}") { bot => bot.do_piece(piece, woods, o)? }?
+                r.report.add(part)
+                if part.left > 0 { r.shun.push(piece.blocks[0].at) }
+                if part.stopped.is_some() { break }
+            }
+            r
+        }?
+        total.add(round.report)
+        if total.stopped.is_some() {
+            total.left += bot.drive<u32>("what is left", 1) { bot =>
+                let n: u32 = 0
+                for p in bot.kit.stock.pieces { n += p.blocks.len().to_u32() }
+                .Done { value: n }
+            }?
+            return total
+        }
+        for c in round.shun { shun.push(c) }
+        if round.over { break }
+    }
+    let missing = bot.drive<Vec<Pos>>("unseen parts", 12000) { bot =>
+        if !bot.stocked(key, a, ore) { .More { why: "looking through the area" } } else { .Done { value: bot.kit.stock.missing.clone() } }
+    }?
+    if !again {
+        if !missing.is_empty() { total.unseen += 1; total.why.push("could not see the chunk at ${missing[0].text()}") }
+        return total
+    }
+    for c in missing {
         let spot = c.plus(8, 0, 8)
         let part = bot.part<Report>("look near ${spot.text()}") { bot =>
             let loaded = bot.drive<bool>("loaded", 1) { bot => .Done { value: Body.is_loaded(bot.kit.dim, c.x >> 4, c.z >> 4) } }?
@@ -223,9 +296,7 @@ priv fn Bot.harvest(mut bot: Bot, ore: str, a: Area, o: Mine) -> Report needs { 
             }
             let low = at(std.num.max(c.x, a.low.x), std.num.max(c.y, a.low.y), std.num.max(c.z, a.low.z))
             let high = at(std.num.min(c.x + 15, a.high.x), a.high.y, std.num.min(c.z + 15, a.high.z))
-            let retry = bot.survey(area(low, high), ore)?
-            if !retry.missing.is_empty() { return Report { unseen: 1, why: ["could not see the chunk at ${c.text()}"] } }
-            bot.finish_pieces(retry.found, ore, o)?
+            bot.harvest(ore, area(low, high), o, false)?
         }?
         total.add(part)
         if total.stopped.is_some() { break }
@@ -249,6 +320,10 @@ priv fn Bot.do_piece(mut bot: Bot, piece: Piece, woods: bool, o: Mine) -> Report
                 if kind is .Changed | .Stuck { fail .Trouble { kind, why } }
                 r.left += 1
                 r.why.push("${b.at.text()} $why")
+                if (kind is .NoPath || r.left >= 3) && !woods && r.done == 0 {
+                    r.left += todo.len().to_u32()
+                    return r
+                }
                 if kind is .Full {
                     r.left += todo.len().to_u32()
                     r.stopped = .Some(bot.here()?)
@@ -390,28 +465,4 @@ priv fn Bot.seal_lava(mut bot: Bot, p: Pos) needs { Body } fails { Stop } {
             break
         }
     }
-}
-
-priv fn Bot.finish_pieces(mut bot: Bot, found: [Block], ore: str, o: Mine) -> Report needs { Body } fails { Stop } {
-    let total = Report {}
-    let woods = ore == ""
-    let todo = pieces(found, woods)
-    while !todo.is_empty() {
-        let i = bot.drive<u64>("choose the next piece", 1) { bot =>
-            let price = 2.0f64
-            if !woods {
-                let s = state_at(bot, stands(bot).down())
-                if best_tool(s, short(state_name(s)), true) is .Some(tool) { price = std.num.max(1, tool.1).to_f64() }
-            }
-            .Done { value: choose_piece(bot.kit.ground, stands(bot), todo, price) }
-        }?
-        let part = bot.part<Report>("work at ${todo[i].blocks[0].at.text()}") { bot => bot.do_piece(todo[i], woods, o)? }?
-        total.add(part)
-        let _ = try todo.remove(i)
-        if total.stopped.is_some() {
-            for p in todo { total.left += p.blocks.len().to_u32() }
-            return total
-        }
-    }
-    total
 }

@@ -1,5 +1,6 @@
 import json
 import math
+import os
 import subprocess
 import sys
 import time
@@ -92,4 +93,4 @@ def real_ore(g):
     g.give(3, "dirt", 32)
     g.give(4, "torch", 64)
     g.give(8, "bread", 64)
-    natural(g, {"verb": "mine", "item": "*iron_ore", "at": [-24, 20, -24, 24, 62, 24]}, ["iron_ore"], 280)
+    natural(g, {"verb": "mine", "item": "*iron_ore", "at": [-24, 20, -24, 24, 62, 24]}, ["iron_ore"], int(os.environ.get("SINEW_LONG", 280)))

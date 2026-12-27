@@ -84,8 +84,10 @@ struct Kit {
     combat: Combat = Combat {}
     scan: Scan = Scan {}
     survey: Survey = Survey {}
+    stock: Stock = Stock {}
     bore: Bore = Bore {}
     dark_steps: u32 = 0
+    trail: Vec<Pos> = []
     grudges: Vec<Grudge> = []
     shunned: Vec<Pos> = []
     body: Moving = Moving {}
@@ -514,7 +516,7 @@ priv fn turn_to(bot: Bot, to: marrow.Vec3d) -> (f32, f32) {
 fn Bot.note(mut bot: Bot, line: str) { bot.notes.push(line.clone()) }
 
 @derive(std.Json)
-priv struct Saved { name: str, key: u32, mode: Mode, note: str, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos>, box: Option<Pos>, placed: Vec<Placed>, agreed: Vec<str>, top: f64 = -1.0e9, splash: Splash = Splash {} }
+priv struct Saved { name: str, key: u32, mode: Mode, note: str, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos>, box: Option<Pos>, placed: Vec<Placed>, agreed: Vec<str>, top: f64 = -1.0e9, splash: Splash = Splash {}, trail: Vec<Pos> = [] }
 
 /// Most bytes that Marrow carries over a reload, with a little room.
 const LUGGAGE: u64 = 65_000
@@ -526,7 +528,7 @@ pub fn save() -> Vec<u8> needs { marrow.Core } {
     let idle = lease.value.run.mode is .Off | .Asking || lease.value.lanes.is_empty()
     if idle && lease.value.agreed.is_empty() && lease.value.kit.hands.placed.is_empty() { return [] }
     let job = if idle { Lane {} } else { lease.value.lanes[0].clone() }
-    let saved = Saved { name: lease.value.run.name.clone(), key: lease.value.run.key, mode: if idle { .Off } else { lease.value.run.mode }, note: "", heard: lease.value.run.heard, ticks: lease.value.run.ticks, job, shunned: lease.value.kit.shunned.clone(), box: lease.value.kit.hand.box, placed: lease.value.kit.hands.placed.clone(), agreed: lease.value.agreed.clone(), top: lease.value.kit.body.top, splash: lease.value.kit.splash }
+    let saved = Saved { name: lease.value.run.name.clone(), key: lease.value.run.key, mode: if idle { .Off } else { lease.value.run.mode }, note: "", heard: lease.value.run.heard, ticks: lease.value.run.ticks, job, shunned: lease.value.kit.shunned.clone(), box: lease.value.kit.hand.box, placed: lease.value.kit.hands.placed.clone(), agreed: lease.value.agreed.clone(), top: lease.value.kit.body.top, splash: lease.value.kit.splash, trail: lease.value.kit.trail.clone() }
     let text = std.json.encode(saved)
     while text.len() > LUGGAGE {
         if std.json.encode(saved.job).len() > LUGGAGE / 2 {
@@ -546,7 +548,7 @@ pub fn save() -> Vec<u8> needs { marrow.Core } {
 /// Call it from `on_state_load`.
 pub fn load(raw: [u8]) needs { marrow.Core } {
     let s = try { std.json.decode<Saved>(std.text.from_utf8_slice(raw)?)? } catch { std.Malformed { .. } => return, std.json.Bad { .. } => return }
-    let bot = Bot { agreed: s.agreed.clone(), kit: Kit { shunned: s.shunned.clone(), hand: Hand { box: s.box }, hands: Hands { placed: s.placed.clone() }, body: Moving { top: s.top }, splash: s.splash } }
+    let bot = Bot { agreed: s.agreed.clone(), kit: Kit { shunned: s.shunned.clone(), hand: Hand { box: s.box }, hands: Hands { placed: s.placed.clone() }, body: Moving { top: s.top }, splash: s.splash, trail: s.trail.clone() } }
     if s.note != "" { bot.run = Run { name: s.name.clone(), key: s.key, note: s.note.clone(), failed: true } }
     if s.mode != .Off {
         marrow.Core.log(.Info, "${s.name} goes on after ${s.job.marks.len()} steps")

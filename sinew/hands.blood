@@ -377,7 +377,7 @@ priv fn dig(mut bot: Bot, to: Pos, mining: bool = false) -> Step<bool> needs { B
     if mining && unsafe_cut(mut bot, to, name) is .Some(why) { return .Failed { kind: .Danger, why } }
     if must_stay(mut bot, to, name, mining) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
     if !mining && best_tool(state, name) is .None { return .Failed { kind: .Missing, why: no_tool(name) } }
-    if come_close(mut bot, to) is .Some(step) { return step }
+    if come_close(mut bot, to, mining) is .Some(step) { return step }
     if strike(mut bot, mining) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
     .More { why: "digging $name" }
 }
@@ -489,15 +489,16 @@ fn not_yet(mut bot: Bot) -> Option<str> needs { Body } {
 }
 
 /// Walks until the hand can work on a block. Answers nothing when it can, and `hands.aim` then says how.
-fn come_close(mut bot: Bot, to: Pos) -> Option<Step<bool>> needs { Body } {
+fn come_close(mut bot: Bot, to: Pos, mining: bool = false) -> Option<Step<bool>> needs { Body } {
     if not_yet(mut bot) is .Some(why) { return .Some(.More { why }) }
     let here = stands(bot)
     let there = bot.kit.hands.stand is .Some(s) && s.at == here
     let rests = there || !afloat(bot) || bot.kit.hands.wrong > 0
-    if rests && aim_at(mut bot, eye_of(bot.tick.now.feet), to, 4) is .Some(a) && (a.soft == 0 || there) { bot.kit.hands.aim = .Some(a); return .None }
+    if rests && aim_at(mut bot, eye_of(bot.tick.now.feet), to, 4) is .Some(a) && (a.soft == 0 || there || mining) { bot.kit.hands.aim = .Some(a); return .None }
     if bot.kit.hands.stand is .None && bot.run.ticks >= bot.kit.hands.again && apart(bot.tick.now.feet, to.middle()) < 16.0 {
         bot.kit.hands.again = bot.run.ticks + 20
         let avoid = bot.kit.hands.avoid.clone()
+        if mining { avoid.push(to.up()) }
         bot.kit.hands.stand = best_stand(mut bot, [to], false, avoid)
     }
     let step = if bot.kit.hands.stand is .Some(s) { bot.kit.hands.hacks = false; go(mut bot, .On { to: s.at }) } else { go_through(mut bot, reach(to)) }
