@@ -123,3 +123,22 @@ test "a miner without a pick does not spend the team's attempts" {
     assert c.job.item == "stone_pickaxe"
     assert !useful("wooden_pickaxe", j) && useful("stone_pickaxe", j)
 }
+
+test "a blocked way back affects one miner while a full store stops the order" {
+    let c = worker(0, 0.0)
+    let p = sinew.at(0, 60, 0)
+    passage(mut c.way, p)
+    passage(mut c.way, p.down(6))
+    passage(mut c.way, p.down(12))
+    passage(mut c.way, p.down(7))
+    assert c.way.len() == 2 && c.way[1] == p.down(6)
+    let crew = Crew { boxes: [Chest { at: p, known: true, room: 1, failures: [0] }] }
+    let j = Job { name: "mine", item: "*iron_ore" }
+    let bag = Bag { deliver: ["raw_iron"], tool: true }
+    assert !send_to_store(mut crew, mut c, bag, j, true, 1)
+    assert c.stranded && crew.stop.is_empty()
+    let b = worker(1, 0.0)
+    crew.boxes[0].room = 0
+    assert !send_to_store(mut crew, mut b, bag, j, true, 2)
+    assert !b.stranded && !crew.stop.is_empty()
+}

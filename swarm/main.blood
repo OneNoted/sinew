@@ -173,6 +173,8 @@ priv struct Client {
     waiting: bool = false
     crafted: bool = false
     approached: bool = false
+    stranded: bool = false
+    way: Vec<sinew.Pos> = []
     lot: Option<u64> = .None
     job: Job = Job {}
     saved: u64 = 0
@@ -369,6 +371,9 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
             if o.crew && clients[i].bot.v.flags & marrow.PLAYER_FLAG_DEAD != 0 && !clients[i].reviving {
                 crew.dead += 1
                 clients[i].reviving = true
+                clients[i].way.clear()
+                clients[i].stranded = false
+                clients[i].approached = false
                 release_lot(mut crew, mut clients[i], "died")
                 release_visit(mut crew, mut clients[i], "died")
                 clients[i].brain = sinew.Bot.new()

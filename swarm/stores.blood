@@ -113,7 +113,10 @@ priv fn release_visit(mut crew: Crew, mut c: Client, reason: str) {
         crew.boxes[i].busy = false
         if reason != "done" {
             crew.boxes[i].failures.push(c.bot.view.id)
-            crew.boxes[i].known = false
+            if !reason.contains("no room for") { crew.boxes[i].known = false }
+        } else if !c.job.give.is_empty() {
+            c.way.clear()
+            c.approached = false
         }
     }
     c.visit = .None
@@ -148,8 +151,11 @@ priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: 
         crew.boxes[choice].busy = true
         c.job = move job
     } else {
-        if deliver && !waiting { crew.stop = "No reachable chest has room for ${bag.deliver[0]}." }
-        c.waiting = waiting && deliver || !bag.tool && j.name == "mine"
+        if deliver && !waiting {
+            if crew.boxes.any({ box => bag.deliver.any({ name => fits(box, name) }) }) { c.stranded = true }
+            else { crew.stop = "No reachable chest has room for ${bag.deliver[0]}." }
+        }
+        c.waiting = c.stranded || waiting && deliver || !bag.tool && j.name == "mine"
         return false
     }
     c.since = now
@@ -158,7 +164,7 @@ priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: 
 
 priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now: u64, closing: bool) -> bool {
     for c in mut clients {
-        if !eligible(c) || !c.job.name.is_empty() { continue }
+        if !eligible(c) || c.stranded || !c.job.name.is_empty() { continue }
         c.waiting = false
         let bag = stock(c.bot.menu, f, j)
         if bag.tool { c.crafted = false }
@@ -167,7 +173,7 @@ priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now:
         if deliver && !c.approached {
             let p = crew.boxes[c.bot.view.id % crew.boxes.len()].at
             if location(c.bot).distance(p) > 10.0 {
-                c.job = Job { name: "approach", to: .Some(p) }
+                c.job = Job { name: "approach", to: .Some(p), way: c.way.clone() }
                 c.since = now
                 return true
             }

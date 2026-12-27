@@ -37,10 +37,19 @@ priv fn neighbour(ways: Ways, id: u64, pos: marrow.Vec3d) -> bool {
     other
 }
 
+priv fn passage(mut way: Vec<sinew.Pos>, here: sinew.Pos) {
+    if !way.is_empty() && here.distance(way[way.len() - 1]) < 5.0 { return }
+    for i in 0..way.len() {
+        if here.distance(way[i]) < 3.0 { way.truncate(i + 1); return }
+    }
+    if way.len() < 1024 { way.push(here) }
+}
+
 priv fn remember(mut ways: Ways, mut c: Client, now: u64) {
     let i = c.bot.view.id
     if !eligible(c) { let _ = ways.feet.remove(i); return }
     ways.feet.insert(i, location(c.bot))
+    if c.job.mining && c.bot.v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0 { passage(mut c.way, location(c.bot)) }
     let trail = c.brain.tunnel_floors()
     for k in c.saved..trail.len() { let _ = ways.floors.insert(trail[k]) }
     c.saved = trail.len()

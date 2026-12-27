@@ -234,7 +234,13 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         return false
     }
     if !crew.divided { divide(mut crew, o.job.name == "fell"); return false }
-    if !closing && o.job.name == "mine" && clients.any({ c => c.waiting }) {
+    for c in clients {
+        if !c.stranded { continue }
+        let p = location(c.bot)
+        std.sys.Stdio.eprintln("${c.bot.name} could not reach storage from ${p.x} ${p.y} ${p.z}")
+        crew.stop = "Some workers could not deliver their inventory."
+    }
+    if crew.stop.is_empty() && !closing && o.job.name == "mine" && clients.any({ c => c.waiting }) {
         crew.stop = "No available miner has a suitable pickaxe. Supply tools or crafting materials."
     }
     true

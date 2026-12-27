@@ -3,6 +3,7 @@ namespace swarm
 priv struct Job {
     name: str = ""
     mining: bool = false
+    way: Vec<sinew.Pos> = []
     take: Vec<str> = []
     give: Vec<str> = []
     piece: Option<sinew.Piece> = .None
@@ -58,7 +59,17 @@ priv fn work(mut bot: sinew.Bot, j: Job, index: u64) needs { sinew.Body } fails 
             bot.pick_up(p, j.item)?
             return
         }
-        if j.name == "approach" { bot.goto(sinew.near(p, 7))?; return }
+        if j.name == "approach" {
+            for i in 0..j.way.len() {
+                let step = j.way[j.way.len() - 1 - i]
+                let here = bot.here()?
+                if here.y + 6 >= p.y { break }
+                if here.distance(step) < 2.0 { continue }
+                bot.goto(sinew.near(step, 1)) catch { sinew.Stop.Trouble { kind: .NoPath, .. } => continue, _ => ? }
+            }
+            bot.goto(sinew.near(p, 7))?
+            return
+        }
         if j.name == "scout" { bot.goto(sinew.Goal.Column { x: p.x, z: p.z })?; return }
         if j.name == "spread" { bot.goto(sinew.Goal.Column { x: p.x + (index % 10).to_i32(), z: p.z + (index / 10).to_i32() })? }
         else { bot.goto(p)? }
