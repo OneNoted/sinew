@@ -139,7 +139,7 @@ pub fn Desk.report(mut d: Desk) needs { marrow.Core, marrow.Data, marrow.Files, 
         d.named = true
     }
     if d.tick % 10 != 0 { return }
-    let r = sinew.report()
+    let r = sinew.standing()
     let me = marrow.LOCAL_PLAYER_ID
     let state = State { tick: d.tick, mode: r.mode, doing: r.doing, here: [], dim: 0, health: 0.0, food: 0, held: 0, bag: [], around: [] }
     if marrow.WorldRead.player_vitals(me) is .Some(v) {
