@@ -19,6 +19,13 @@ SETTINGS = "view-distance=3\nsimulation-distance=3\nmax-players=110\n"
 STORES = [(x, 66, 305) for x in (295, 297, 299, 301, 303)]
 
 
+def check_progress(lines):
+    failures = ("stuck", "nothing happens any more", "i cannot stand still at", "i am shut in at",
+                "time limit", "took more than", "digging does nothing", "order interrupted")
+    for line in lines.splitlines():
+        assert not any(word in line.lower() for word in failures), line
+
+
 def coords(spot):
     return " ".join(map(str, spot))
 
@@ -132,7 +139,8 @@ def run(folder, seed, binary, count, mine, fault, rate, night, limit):
                MB=round(max(t[1] for t in samples)/1e6, 2), cores=round((samples[-1][2]-cpu)/elapsed, 3),
                server_MB=round(max(t[3] for t in samples)/1e6, 2), server_ms=sum(ms)/len(ms) if ms else None,
                tps=tps, ticks=ticks, results=re.findall(r"^order .*", lines, re.M)), flush=True)
-    assert client.returncode in (0, 1) and "Order interrupted" not in lines
+    check_progress(lines)
+    assert client.returncode in (0, 1)
     assert re.search(r"^order \d+ done \d+ left \d+ dead \d+ disconnected$", lines, re.M)
     assert tps is not None and abs(tps - rate) < 1
     if requested_fault:
@@ -141,8 +149,8 @@ def run(folder, seed, binary, count, mine, fault, rate, night, limit):
         assert re.search(r"^order .* 10 dead 10 disconnected$", lines, re.M)
     if night:
         assert times[-1] - times[0] >= 11000
-    assert not broken and not unnamed and "stuck" not in lines.lower()
-    assert not any(word in lines for word in ("time limit", "took more than", "digging does nothing", "No reachable chest"))
+    assert not broken and not unnamed
+    assert "No reachable chest" not in lines and "could not reach storage" not in lines
     assert len(before) == amount + len(left)
 
 
@@ -190,7 +198,7 @@ def supplies(folder, binary, mine, full):
         server.stop()
     world = World(folder / "world")
     lines = log.read_text()
-    assert "stuck" not in lines.lower() and "time limit" not in lines and "took more than" not in lines
+    check_progress(lines)
     if full:
         assert "No reachable chest has room for" in lines
         assert all(world.items(p) == {"cobblestone": 27*64} for p in boxes)
