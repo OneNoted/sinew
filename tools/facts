@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import common
+
+ask = argparse.ArgumentParser(description="Read the registries of a local game after it loads its tags.")
+ask.add_argument("-o", type=Path, default=common.ROOT / ".work/facts.bin")
+ask.add_argument("--agent", action="append", type=Path, default=[])
+args = ask.parse_args()
+version = common.release()["mc"]
+home = common.need("SINEW_MINECRAFT", "the game folder")
+cp = (home / "versions" / version / "classpath.txt").read_text().strip()
+java = Path(shutil.which(common.setting("SINEW_JAVA", "java"))).resolve()
+args.o.parent.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", args.o.parent)) as tmp:
+    folder = Path(tmp).resolve()
+    subprocess.run([java.with_name("javac"), "-cp", cp, "-d", folder, common.ROOT / "tools/Facts.java"], check=True)
+    (folder / "eula.txt").write_text("eula=true\n")
+    (folder / "server.properties").write_text("server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\nlevel-type=flat\n")
+    log = folder / "game.log"
+    command = [java, "-Xmx1500m", "-Djava.awt.headless=true", f"-Djava.io.tmpdir={folder}",
+               *[f"-javaagent:{path.resolve()}" for path in args.agent], "-cp", str(folder) + os.pathsep + cp, "Facts"]
+    with log.open("wb") as stream, subprocess.Popen(command, cwd=folder, stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT) as game:
+        try:
+            end = time.monotonic() + 150
+            while not (folder / "facts").exists():
+                if game.poll() is not None or time.monotonic() > end:
+                    common.stop(log.read_text(errors="replace")[-3000:])
+                if "Done (" in log.read_text(errors="replace"):
+                    (folder / "ready").touch()
+                time.sleep(0.1)
+            shutil.move(folder / "facts", args.o)
+            print(args.o, args.o.stat().st_size, "bytes")
+        finally:
+            if game.poll() is None:
+                try:
+                    game.communicate(b"stop\n", timeout=30)
+                except subprocess.TimeoutExpired:
+                    game.kill()

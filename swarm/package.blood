@@ -1,5 +1,6 @@
 Package {
     name: "swarm"
     entry: "swarm.main"
-    caps: [.Net, .Clock, .Stdio, .Env]
+    caps: [.Net, .Clock, .Stdio, .Env, .Fs]
+    deps: [Dep { name: "prim", caps: [] }, Dep { name: "marrow", caps: [] }]
 }

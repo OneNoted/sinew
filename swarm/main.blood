@@ -245,7 +245,8 @@ priv fn run(o: Options) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sy
     std.sys.Stdio.eprintln("All connections have closed. ${world.chunks.len()} chunks remain.")
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    if std.os.args().contains("--check-facts") { let _ = load_facts(".work/facts.bin") catch { Bad { why } => { std.sys.Stdio.eprintln(why); return 1 } }; return 0 }
     let .Some(o) = options(std.os.args()) else {
         std.sys.Stdio.eprintln("Usage: swarm --server localhost:25565 --bots 1..100 --name Worker [--walk] [--probe]")
         return 2
