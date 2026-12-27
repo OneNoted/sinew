@@ -195,7 +195,7 @@ test "a mine starts on open ground and never beside another entrance" {
     assert a.0.y == 64
     place(mut w, v, single(a.0.x.to_i64(), 64, a.0.z.to_i64(), 2).view_of())?
     let .Some(b) = entrance(w, Set.new(), from, target, target) else { assert false; return }
-    assert b.0 != a.0
+    assert b.0.distance(a.0) > 4.5
     let doors: Set<(i32, i32)> = Set.new()
     let _ = doors.insert(door_cell(a.0))
     let .Some(c) = entrance(w, doors, from, target, target) else { assert false; return }
@@ -220,6 +220,13 @@ test "a finished tunnel is cheaper than a new one" {
     assert crew.doors.len() == 1
     bots[0].bot.y = 30.0
     assert descend(mut crew, bots, w, 0, target).is_empty()
+    bots[0].bot.y = 64.0
+    bots[0].lot = .Some(0)
+    bots[0].job.way = way.clone()
+    crew.lots.push(Lot { at: target })
+    release_lot(mut crew, mut bots[0], "gave up, could not get to the mine: no way to within 1 of ${way[1].text()}", 0)
+    let shorter = descend(mut crew, bots, w, 0, target)
+    assert !shorter.contains(way[1]) && !shorter.contains(way[way.len() - 1])
 }
 
 test "a vein is not blamed for a worker in a bad spot" {

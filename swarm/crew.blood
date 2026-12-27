@@ -28,6 +28,7 @@ priv struct Crew {
     dead: u64 = 0
     gone: u64 = 0
     doors: Set<(i32, i32)> = Set.new()
+    shut: Set<sinew.Pos> = Set.new()
 }
 
 priv fn order(a: sinew.Area) -> Crew {
@@ -142,6 +143,7 @@ priv fn release_lot(mut crew: Crew, mut c: Client, reason: str, now: u64) {
     let .Some(k) = c.lot else { return }
     let id = c.bot.view.id
     c.trapped = c.trapped || walled_in(reason)
+    if reason.contains("could not get to the mine") { for step in c.job.way { if reason.contains(step.text()) { let _ = crew.shut.insert(step) } } }
     crew.lots[k].owner = .None
     if !crew.lots[k].done {
         if reason == "done" && crew.lots[k].piece.is_some() { crew.lots[k].done = true; c.lost = 0 }

@@ -148,9 +148,32 @@ TimeoutStopSec=15
 WantedBy=default.target
 ```
 
-## A hundred players on one machine
+## A whole crew on one order
 
-The [swarm](swarm) speaks Minecraft 26.4.1 directly. Each player runs a script of his own. All players share one map of the overworld. The server must run on this machine with account checks off.
+Tell a crew what to do with an area, and it does it:
+
+```sh
+tools/swarm fell --area "240 50 240 360 120 360" --store "295 66 305" --store "303 66 305" --bots 20
+tools/swarm mine "*diamond_ore" --area "252 -60 252 347 16 347" --store "295 66 305" --bots 40
+```
+
+The first line clears a forest, the second one takes the diamonds out of the ground. The crew looks through the area, shares out the trees or veins and brings everything to the chests. Nobody takes the tree of another one. Miners use the tunnels that others have dug, wait when somebody is in the way and light the way with torches. Put axes or picks and some food into the chests, or give them to the players. Without a pick a crew that has wood makes its own.
+
+A crew leaves alone what touches something built, and ore beside water or lava. A line every five seconds says how far it is. At the end it names every block that is left and why. Ctrl C ends the work in an orderly way.
+
+The players need no game and no window. A hundred of them share one program that takes about a seventh of a processor core and 420 MB. All players have to be allowed to join: for now the server must run on this machine with account checks off. In one place it is the server that sets the limit. On one desktop it kept its full speed with a hundred players and fell to 16 ticks a second with two hundred.
+
+| Order | Players | Time | In the chests |
+|---|---:|---:|---|
+| A forest of 121 by 121 blocks | 10 | 76 s | 442 logs, all but two trees that touch a house and a chest |
+| The same forest | 100 | 78 s | the same 442 logs |
+| All diamonds in 96 by 96 blocks from -60 to 16 | 40 | 8 min | 804 of 819 |
+
+Iron near the surface is harder, because much of it touches water. More numbers and how the crew works are in [the wire notes](docs/wire.md).
+
+## Many players, each with his own script
+
+The [swarm](swarm) speaks Minecraft 26.4.1 directly. Without a shared order each player runs a script of his own. All players share one map of the overworld.
 
 Run `tools/facts` once for a game build. It uses the JDK and Minecraft folder from `local.env`, starts a temporary game without a window and saves the registries in `.work/facts.bin`. Give it `--agent path.jar` for each game agent that adds blocks. Repeat after changing the game, its tags or its mods. Give both the tool and the swarm a separate file for each build with `-o file` and `--facts file`.
 
@@ -250,7 +273,8 @@ These are numbers of one desktop computer. `blood bench sinew` measures them on 
 - He climbs no scaffolding and does not press buttons for iron doors. When only that leads to a place he says that there is no way. Doors that he opened stay open.
 - He crafts only what the recipe book of the player knows, and no potions, no smithing and no enchanting. He shoots no bow.
 - Cherries, mangroves, the tall jungle trees and the giant spruces were never tried in the real game. Oak, birch, spruce, dark oak, pale oak, acacia and jungle bushes were.
-- A branch over water or a pit can stay in the air, because there is no place to cut it from. The log says so.
+- A branch far out over water or a pit can stay in the air, because there is no place to cut it from. The log says so.
+- A crew knows only the overworld, joins only servers on this machine and has two orders, `fell` and `mine`. Miners sometimes get stuck in wet sand. The report says where.
 - Where the shore is more than one block high he swims along it until he finds a way out, such as a ladder, and that can take a while.
 - With the usual rules he stops after a death.
 - Two mods with Sinew do not know of each other, so put all your scripts into one. `tools/pack` takes only one mod.

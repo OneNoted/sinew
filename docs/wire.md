@@ -68,25 +68,25 @@ The times start at the release signal after joining. Rates count goods in the fi
 | Forest | 100 | 78.2 | 442 | 339.1 | 421.4 | 0.148 | 18.3 | 20.0 |
 | Forest | 200 | 73.4 | 442 | 361.5 | 476.7 | 0.271 | 52.2 | 15.8 |
 | Forest | 300 | 88.5 | 436 | 295.6 | 540.5 | 0.345 | 83.7 | 8.1 |
-| Iron | 20 | 480.1 | 966 | 120.7 | 134.0 | 0.067 | 3.9 | 20.0 |
+| Iron | 20 | 480.1 | 1143 | 142.9 | 154.1 | 0.067 | 3.0 | 20.0 |
 | Diamonds | 40 | 480.0 | 804 | 100.5 | 107 to 300 | 0.126 | | |
 
 The forest has 454 logs in 121 by 121 blocks. The runs with 10, 100 and 200 players left the same 12 logs, two birches that touch a house and a chest, and brought everything else to the chests. With 300 players two more trees stayed. Both houses stayed whole. More players than trees do not make this order faster. From about 150 players in one place the server becomes the limit. The client on its one thread still has room.
 
-With ten players thrown out and ten killed after twelve seconds, all twenty came back and 440 of 442 logs reached the chests.
+With ten players thrown out and ten killed after twelve seconds, all twenty came back and all 442 logs reached the chests after 91 seconds.
 
 The diamond area covers 96 by 96 blocks from height -60 to 16 and holds 819 diamond ores in 196 veins. Forty miners mined 806 of them, stored 804 and had no death. Of the seven veins left, two touch lava, one water and one the wall of a trial chamber. For the other three nobody found a way.
 
-The iron area covers 96 by 96 from 10 to 60 with 1,605 ores in 306 veins. The run ended at the time limit with 1,204 mined. Another 237 were still in the bags. About one vein in twenty touches water and is left alone.
+The iron area covers 96 by 96 from 10 to 60 with 1,605 ores in 306 veins. The run ended at the time limit with 1,391 mined, 245 of them still in the bags. Of the 56 veins left, 43 were not finished yet and most of the others touch water.
 
 An earlier run at normal difficulty began at night and spanned 11,241 game ticks with 20 miners. Twelve never died. All 20 were alive in the save after 11 respawns. In the ten-TPS tests two players without tools took a tool and bread and delivered everything. With both chests full the crew stopped and left the contents unchanged.
 
 ## How a mine is shared
 
-A miner under the open sky gets the cheapest way down to its vein. That is a tunnel some other miner has finished, or a new entrance on natural ground at least six blocks from every other one. Tunnels stay known when their miner dies or delivers. Veins near one that is being worked at cost more, so the miners spread out.
+A miner under the open sky gets the cheapest way down to its vein. That is a tunnel some other miner has finished, or a new entrance on natural ground away from every other one, from water and from loose sand. When a miner cannot get through a tunnel any more, it is closed at that place for all of them. Tunnels stay known when their miner dies or delivers. Veins near one that is being worked at cost more, so the miners spread out.
 
-A block is off limits when it is the floor of a tunnel, unless it is ore. It is also off limits for as long as another player stands on it, or when gravel would fall on another player. A miner waits up to three seconds for somebody to pass and then looks for another way.
+A block is off limits when it is the floor of a tunnel, unless it is ore. It is also off limits while another player stands on it, or when gravel would fall on another player. A miner waits up to three seconds for somebody to pass and then looks for another way.
 
-Failures that say something about the miner and not about the vein do not count against the vein. A miner that is shut in digs straight up on its own blocks until it reaches a larger open space. After four failures it is reported as stranded.
+Failures that say something about the miner and not about the vein do not count against the vein. A miner that is shut in digs straight up on its own blocks until it reaches a larger open space. It stops below water, lava, loose ground and anything built. After four failures it is reported as stranded.
 
 Ore next to water, lava or something built is left and named in the report. Complete recovery after a death and combat in a mine remain unproven.

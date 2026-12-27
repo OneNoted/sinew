@@ -42,12 +42,13 @@ priv fn by_a_door(doors: Set<(i32, i32)>, p: sinew.Pos) -> bool {
 
 priv fn entrance(w: World, doors: Set<(i32, i32)>, from: sinew.Pos, target: sinew.Pos, around: sinew.Pos) -> Option<(sinew.Pos, f64)> {
     let best: Option<(sinew.Pos, f64)> = .None
-    for i in -7i32..=7 { for j in -7i32..=7 {
-        let (x, z) = (around.x + i * 3, around.z + j * 3)
-        if by_a_door(doors, sinew.at(x, 0, z)) { continue }
-        let p = surface(w, x, z, from.y) ?? continue
-        if w.ways.floors.contains(p.down()) || crowded(w, p.down(), 0xFFFF_FFFF) { continue }
-        let price = p.distance(from) + DIGGING * tunnel_length(p, target)
+    let tops: Vec<Option<sinew.Pos>> = [surface(w, around.x + (k % 17 - 8) * 3, around.z + (k / 17 - 8) * 3, from.y) for k in 0..289i32]
+    for i in 1..16u64 { for j in 1..16u64 {
+        let p = tops[j * 17 + i] ?? continue
+        if by_a_door(doors, p) || w.ways.floors.contains(p.down()) || crowded(w, p.down(), 0xFFFF_FFFF) { continue }
+        let shore = 0.0f64
+        for a in i - 1..=i + 1 { for b in j - 1..=j + 1 { if tops[b * 17 + a].is_none() { shore += 15.0 } } }
+        let price = p.distance(from) + DIGGING * tunnel_length(p, target) + shore
         if best is .Some(b) && b.1 <= price { continue }
         best = .Some((p, price))
     } }
@@ -58,11 +59,12 @@ priv fn tunnel_length(p: sinew.Pos, q: sinew.Pos) -> f64 {
     std.num.max(std.i32.abs(p.x - q.x) + std.i32.abs(p.z - q.z), std.i32.abs(p.y - q.y)).to_f64()
 }
 
-priv fn road(way: [sinew.Pos], from: sinew.Pos, target: sinew.Pos) -> Option<(u64, f64)> {
+priv fn road(way: [sinew.Pos], shut: Set<sinew.Pos>, from: sinew.Pos, target: sinew.Pos) -> Option<(u64, f64)> {
     let best: Option<(u64, f64)> = .None
     if way.is_empty() { return .None }
     let walked = from.distance(way[0])
     for i in 0..way.len() {
+        if shut.contains(way[i]) { break }
         if i > 0 { walked += way[i - 1].distance(way[i]) }
         let price = walked + DIGGING * tunnel_length(way[i], target)
         if best is .Some(b) && b.1 <= price { continue }
@@ -71,8 +73,8 @@ priv fn road(way: [sinew.Pos], from: sinew.Pos, target: sinew.Pos) -> Option<(u6
     best
 }
 
-priv fn follow(way: [sinew.Pos], from: sinew.Pos, target: sinew.Pos, mut least: f64, mut out: Vec<sinew.Pos>) {
-    let .Some((last, price)) = road(way, from, target) else { return }
+priv fn follow(way: [sinew.Pos], shut: Set<sinew.Pos>, from: sinew.Pos, target: sinew.Pos, mut least: f64, mut out: Vec<sinew.Pos>) {
+    let .Some((last, price)) = road(way, shut, from, target) else { return }
     if price >= least { return }
     least = price
     out.clear()
@@ -87,8 +89,8 @@ priv fn descend(mut crew: Crew, clients: Vec<Client>, w: World, i: u64, target: 
     if door is .None { door = entrance(w, crew.doors, from, target, from) }
     let least = if door is .Some(d) { d.1 } else { 1.0e20 }
     let out: Vec<sinew.Pos> = []
-    for c in clients { if c.way.len() > 3 { follow(c.way, from, target, mut least, mut out) } }
-    for way in w.ways.roads { follow(way, from, target, mut least, mut out) }
+    for c in clients { if c.way.len() > 3 { follow(c.way, crew.shut, from, target, mut least, mut out) } }
+    for way in w.ways.roads { follow(way, crew.shut, from, target, mut least, mut out) }
     if out.is_empty() && door is .Some(d) { let _ = crew.doors.insert(door_cell(d.0)); out.push(d.0) }
     out
 }
