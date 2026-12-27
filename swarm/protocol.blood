@@ -6,6 +6,7 @@ priv enum Phase { Login, Configure, Play, Closed }
 priv struct Bot {
     name: str
     active: bool = false
+    respawn: bool = false
     finished: bool = false
     report: str = ""
     own: u64 = 0
@@ -219,7 +220,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
             b.positioned = false
             b.pending = .None
             b.batch = 0
-            if id == 85 { dimension(mut b, mut r, false)?; b.v = healthy(); b.scene.entities.clear(); b.menu.hide() }
+            if id == 85 { dimension(mut b, mut r, false)?; b.v = healthy(); b.respawn = false; b.hand = Hand {}; b.scene.entities.clear(); b.menu.hide() }
             else { empty(mut b.out, 16)?; configure(mut b)? }
         }
         _ => ()

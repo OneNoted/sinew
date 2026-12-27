@@ -2,6 +2,7 @@ namespace swarm
 
 priv struct Job {
     name: str = ""
+    piece: Option<sinew.Piece> = .None
     home: bool = false
     area: Option<sinew.Area> = .None
     to: Option<sinew.Pos> = .None
@@ -38,7 +39,13 @@ priv fn started(scene: Scene) -> bool {
 }
 
 priv fn work(mut bot: sinew.Bot, j: Job, index: u64) needs { sinew.Body } fails { sinew.Stop } {
+    if j.piece is .Some(piece) {
+        let report = bot.harvest_piece(piece)?
+        if report.left > 0 { fail .Trouble { kind: .NoPath, why: std.text.join(report.why, ", ") } }
+        return
+    }
     if j.to is .Some(p) {
+        if j.name == "scout" { bot.goto(sinew.Goal.Column { x: p.x, z: p.z })?; return }
         if j.name == "spread" { bot.goto(sinew.Goal.Column { x: p.x + (index % 10).to_i32(), z: p.z + (index / 10).to_i32() })? }
         else { bot.goto(p)? }
     }

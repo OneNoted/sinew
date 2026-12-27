@@ -29,7 +29,7 @@ pub fn Bot.mine(mut bot: Bot, ore: str, where: Area, o: Mine = Mine {}) -> Repor
 }
 
 @derive(std.Json)
-pub struct Piece { pub blocks: Vec<Block>, priv thick: bool = false }
+pub struct Piece { pub blocks: Vec<Block>, priv thick: bool = false, priv checked: Vec<Pos> = [] }
 
 @derive(std.Json)
 struct Surveyed { found: Vec<Block> = [], missing: Vec<Pos> = [] }
@@ -99,6 +99,8 @@ pub struct Census {
     priv logs: Vec<Block> = []
 }
 
+pub fn Census.new() -> Census { Census {} }
+
 pub fn Census.column(mut c: Census, a: Area, ore: str) -> bool needs { Body } {
     if a.low.x >> 4 != a.high.x >> 4 || a.low.z >> 4 != a.high.z >> 4 { return false }
     c.survey.next = 0
@@ -118,6 +120,12 @@ pub fn Census.column(mut c: Census, a: Area, ore: str) -> bool needs { Body } {
 pub fn Census.divide(c: Census, woods: bool) -> Vec<Piece> { pieces(c.roots, woods) }
 
 pub fn Census.trunks(c: Census) -> Vec<Piece> { pieces(c.logs, false) }
+
+pub fn Piece.checkpoint(piece: Piece, bot: Bot) -> Option<Piece> {
+    let tree = bot.kit.hands.tree
+    if !piece.checked.is_empty() || piece.blocks.is_empty() || tree.all.is_empty() || tree.foot != .Some(piece.blocks[0].at) { return .None }
+    .Some(Piece { blocks: piece.blocks.clone(), thick: piece.thick, checked: tree.all.clone() })
+}
 
 pub fn Bot.harvest_piece(mut bot: Bot, piece: Piece) -> Report needs { Body } fails { Stop } {
     if piece.blocks.is_empty() { fail trouble("empty piece") }
@@ -348,7 +356,7 @@ priv fn Bot.do_piece(mut bot: Bot, piece: Piece, woods: bool, o: Mine) -> Report
         let b = todo[0].clone()
         let _ = try todo.remove(0)
         let worked = bot.part<bool>("take ${b.name} ${b.at.text()}") { bot =>
-            if woods { bot.take_tree(b, piece.thick, o)? } else { bot.take_ore(b, o)? }
+            if woods { bot.take_tree(b, piece.thick, o, piece.checked)? } else { bot.take_ore(b, o)? }
             true
         } catch {
             Stop.Trouble { kind, why } => {
@@ -373,11 +381,21 @@ priv fn Bot.do_piece(mut bot: Bot, piece: Piece, woods: bool, o: Mine) -> Report
     r
 }
 
-priv fn Bot.take_tree(mut bot: Bot, b: Block, thick: bool, o: Mine) needs { Body } fails { Stop } {
+priv fn Bot.take_tree(mut bot: Bot, b: Block, thick: bool, o: Mine, checked: [Pos]) needs { Body } fails { Stop } {
     bot.make_room(b.name, o)?
     if bot.here()?.distance(b.at) > 14.0 { bot.goto(near(b.at, 5))? }
     let tree = bot.drive<Vec<Pos>>("check the tree", 80) { bot =>
         if !bot.kit.ground.knows(b.at, 6) { return .More { why: "looking for the trunk" } }
+        if !checked.is_empty() {
+            let remaining: Vec<Pos> = []
+            for p in checked {
+                if bot.kit.ground.state(p).is_none() { return .More { why: "checking the remaining logs" } }
+                if block_name(bot, p) != b.name { continue }
+                if around_cut(mut bot, p, true) is .Some(reason) { return .Failed { kind: .NotAllowed, why: reason } }
+                remaining.push(p)
+            }
+            return .Done { value: remaining }
+        }
         let logs = trunk_of(mut bot, b.at)
         let own = tree_at(mut bot, b.at, hash_of(b.name), thick)
         logs.retain { c => own.contains(c) }
@@ -394,6 +412,7 @@ priv fn Bot.take_tree(mut bot: Bot, b: Block, thick: bool, o: Mine) needs { Body
         }
         .Done { value: logs }
     }?
+    if tree.is_empty() { let _ = bot.pick(b.name, b.at)?; return }
     let left: u32 = 0
     loop {
         let n = bot.work<u32>("fell ${b.at.text()}", 6000) { bot =>

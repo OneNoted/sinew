@@ -7,6 +7,7 @@ priv struct Options {
     port: u16 = 25565
     count: u64 = 1
     name: str = "Worker"
+    crew: bool = false
     walk: bool = false
     probe: bool = false
     job: Job = Job {}
@@ -19,9 +20,20 @@ priv struct Options {
 priv fn options(args: Vec<str>) -> Option<Options> {
     let o = Options {}
     let i: u64 = 0
+    if !args.is_empty() && (args[0] == "fell" || args[0] == "mine") {
+        o.crew = true
+        o.job.name = args[0].clone()
+        i = 1
+        if args[0] == "mine" {
+            if args.len() < 2 || args[1].starts_with("--") || args[1].is_empty() { return .None }
+            o.job.item = args[1].clone()
+            i += 1
+        }
+    }
     while i < args.len() {
         let arg = args[i]
         i += 1
+        if o.crew && !(arg is "--wait" | "--name" | "--server" | "--bots" | "--area" | "--store" | "--facts") { return .None }
         if arg == "--check-facts" { o.check = true; continue }
         if arg == "--home" { o.job.home = true; continue }
         if arg == "--wait" { o.wait = true; continue }
@@ -59,6 +71,9 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         i += 1
     }
     if o.count == 0 || o.count > 100 || o.name.is_empty() || "${o.name}${o.count}".len() > 16 { return .None }
+    if o.crew && o.job.area is .Some(a) {
+        if a.low.y < -64 || a.high.y > 319 || a.high.x - a.low.x >= 1024 || a.high.z - a.low.z >= 1024 { return .None }
+    }
     if o.single && o.count > 1 { return .None }
     if o.job.area.is_some() && o.job.name != "fell" && o.job.name != "mine" { return .None }
     if o.job.name.is_empty() && o.wait { return .None }
@@ -103,7 +118,7 @@ priv fn sample(w: World) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(line.to_str() ?? "invalid map")
 }
 
-priv fn tick(mut b: Bot, now: u64, walk: bool, w: World, mut brain: sinew.Bot, o: Options, mut time: Timing) needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
+priv fn tick(mut b: Bot, now: u64, walk: bool, w: World, mut brain: sinew.Bot, o: Options, mut time: Timing, job: Job) needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
     if !(b.phase is .Play) { return }
     if b.pending is .Some(id) && now >= b.accept_at && (!b.active || b.batch > 0 || now - b.accept_at > 2000000000) { accept(mut b, id)? }
     if !b.loaded && b.pending.is_none() && b.positioned && b.view.keys.len() >= 49 && b.batch > 0 && now - b.batch >= 150000000 {
@@ -113,9 +128,11 @@ priv fn tick(mut b: Bot, now: u64, walk: bool, w: World, mut brain: sinew.Bot, o
     }
     b.tick += 1
     if b.loaded && b.active {
-        if b.hand.start > 0 || !o.wait || started(b.scene) {
+        if o.crew && b.v.flags & marrow.PLAYER_FLAG_DEAD != 0 {
+            if !b.respawn { interact(mut b, w.facts, Controls { respawn: true }, .None)?; b.respawn = true }
+        } else if !job.name.is_empty() && (o.crew || b.hand.start > 0 || !o.wait || started(b.scene)) {
             if b.hand.start == 0 { b.hand.setup = b.corrections }
-            drive(w, mut b, mut brain, mut time, o.job)?
+            drive(w, mut b, mut brain, mut time, job)?
             let state = brain.standing()
             if state.mode == "off" {
                 std.sys.Stdio.eprintln("result ${b.name} ${state.name}: ${state.doing} ticks ${b.tick - b.hand.start} at ${b.x} ${b.y} ${b.z} corrections ${b.corrections - b.hand.setup} ${b.report}")
@@ -151,6 +168,11 @@ priv struct Client {
     rx: std.bytes.Bytes = std.bytes.Bytes.new()
     ready: bool = false
     last: u64
+    lot: Option<u64> = .None
+    job: Job = Job {}
+    since: u64 = 0
+    retries: u64 = 0
+    reviving: bool = false
 }
 
 priv fn flush(fd: std.os.Fd, mut out: Out, mut stats: Stats) needs { std.sys.Net } fails { Bad } {
@@ -185,15 +207,15 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
         let late = from - c.bot.due
         c.bot.due += (late / period + 1) * period
         let working = !c.bot.finished
-        if c.bot.finished && !o.wait && c.bot.out.data.is_empty() { fail Bad { why: "script ended" } }
-        if c.bot.finished { empty(mut c.bot.out, 13)? } else { tick(mut c.bot, now, walk, w, mut c.brain, o, mut stats.time)? }
+        if c.bot.finished && !o.crew && !o.wait && c.bot.out.data.is_empty() { fail Bad { why: "script ended" } }
+        if c.bot.finished { empty(mut c.bot.out, 13)? } else { tick(mut c.bot, now, walk, w, mut c.brain, o, mut stats.time, if o.crew { c.job } else { o.job })? }
         let sent = std.sys.Clock.now()
         flush(fd, mut c.bot.out, mut stats)?
         if stats.start != 0 && (!c.bot.active || working && c.bot.hand.start != 0) {
             stats.time.wire += std.sys.Clock.now() - sent
             stats.times.push(std.sys.Clock.now() - from)
             stats.late = std.num.max(stats.late, late)
-            if c.bot.finished {
+            if c.bot.finished && !o.crew {
                 stats.ended += 1
                 if stats.ended == o.count { report(mut stats, std.sys.Clock.now()) }
             }
@@ -229,6 +251,7 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
         if world.facts.states.len() > 65536 { fail Bad { why: "the shared map holds at most 65536 block states" } }
         world.states = world.facts.states.len()
     }
+    let crew = if o.crew && o.job.area is .Some(a) { order(a) } else { Crew {} }
     let d = Decoder {}
     let stats = Stats {}
     let start = std.sys.Clock.now()
@@ -261,7 +284,26 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
         let next = if clients.len() < o.count { join } else { now + period }
         let loaded: u64 = 0
         for i in 0..clients.len() {
-            if clients[i].bot.phase is .Closed { continue }
+            if clients[i].bot.phase is .Closed {
+                if o.crew && clients[i].retries < 3 && now >= clients[i].last + 2000000000 && now >= join {
+                    clients[i].last = now
+                    clients[i].retries += 1
+                    join = now + 100000000
+                    match move try connect(mut poll, i, o.port) {
+                        .Ok(fd) => {
+                            let name = clients[i].bot.name.clone()
+                            let retries = clients[i].retries
+                            close_fd(std.mem.replace(mut sockets[i], .Some(move fd)))
+                            let bot = Bot { name: name.clone(), active: true, view: View { id: i }, due: now }
+                            hello(mut bot.out, name, o.host, o.port)?
+                            clients[i] = Client { bot: move bot, last: now, retries }
+                            alive += 1
+                        }
+                        .Err(_) => ()
+                    }
+                }
+                continue
+            }
             if clients[i].ready || clients[i].bot.due <= now || !clients[i].bot.out.data.is_empty() {
                 let reason = ""
                 if sockets.view_linear()[i] is .Some(fd) {
@@ -278,6 +320,13 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
                     let socket = sockets.take(i) ?? .None
                     close_fd(move socket)
                     if clients[i].bot.finished && clients[i].brain.standing().doing == "done" { completed += 1 }
+                    if o.crew {
+                        crew.gone += 1
+                        release_lot(mut crew, mut clients[i], reason)
+                        clients[i].last = now
+                        clients[i].bot.loaded = false
+                        clients[i].reviving = false
+                    }
                     clients[i].bot.phase = .Closed
                     leave(mut world, mut clients[i].bot.view)
                     alive -= 1
@@ -285,10 +334,20 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
                     continue
                 }
             }
-            if clients[i].bot.loaded { loaded += 1 }
+            if o.crew && clients[i].bot.v.flags & marrow.PLAYER_FLAG_DEAD != 0 && !clients[i].reviving {
+                crew.dead += 1
+                clients[i].reviving = true
+                release_lot(mut crew, mut clients[i], "died")
+                clients[i].brain = sinew.Bot.new()
+            }
+            if clients[i].bot.loaded {
+                loaded += 1
+                if clients[i].bot.v.flags & marrow.PLAYER_FLAG_DEAD == 0 { clients[i].reviving = false }
+            }
             next = std.num.min(next, clients[i].bot.due)
         }
-        if clients.len() == o.count && alive == 0 { break }
+        if clients.len() == o.count && alive == 0 && (!o.crew || !clients.any({ c => c.retries < 3 })) { break }
+        if o.crew && stats.start != 0 && dispatch(mut crew, mut clients, world, o, now)? { break }
         if stats.start == 0 && clients.len() == o.count && alive == loaded {
             stats.start = std.sys.Clock.now()
             stats.bytes = 0
@@ -303,6 +362,10 @@ priv fn run(o: Options) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.C
         for e in events { clients[e.token.raw].ready = true }
     }
     report(mut stats, std.sys.Clock.now())
+    if o.crew {
+        if !finished_order(crew) { fail Bad { why: "Order incomplete." } }
+        return
+    }
     std.sys.Stdio.eprintln("All connections have closed. ${world.chunks.len()} chunks remain.")
     if !o.job.name.is_empty() && completed != o.count { fail Bad { why: "$completed of ${o.count} jobs finished" } }
 }

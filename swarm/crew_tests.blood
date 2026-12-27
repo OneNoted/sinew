@@ -1,0 +1,34 @@
+namespace swarm
+
+priv fn worker(i: u64, x: f64) -> Client {
+    let b = test_bot(i)
+    b.loaded = true
+    b.x = x
+    Client { bot: move b, last: 0 }
+}
+
+test "nearest scout and three distinct attempts with reasons" {
+    let p = sinew.at(0, 64, 0)
+    let crew = order(sinew.area(p, p))
+    let bots: Vec<Client> = [worker(0, 27.0), worker(1, 8.0), worker(2, 19.0), worker(3, 50.0)]
+    for i in [1u64, 2, 0] {
+        assert choose(crew, bots) == .Some((i, 0))
+        bots[i].lot = .Some(0)
+        assign(mut crew.lots[0], mut bots[i], 100)
+        assert choose(crew, bots).is_none()
+        release_lot(mut crew, mut bots[i], "failed")
+    }
+    assert choose(crew, bots).is_none()
+    assert crew.lots[0].reasons.len() == 3
+}
+
+test "adjoining trunks wait even when another worker is idle" {
+    let p = sinew.at(0, 64, 0)
+    let crew = Crew { divided: true, lots: [Lot { at: p, owner: .Some(0), group: 1 }, Lot { at: p.up(), group: 1 }, Lot { at: p.plus(5, 0, 0), group: 2 }] }
+    let bots: Vec<Client> = [worker(0, 0.0), worker(1, 0.0)]
+    bots[0].lot = .Some(0)
+    assert choose(crew, bots) == .Some((1, 2))
+    crew.lots[0].owner = .None
+    crew.lots[0].done = true
+    assert choose(crew, bots) == .Some((1, 1))
+}
