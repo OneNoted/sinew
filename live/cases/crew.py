@@ -1,4 +1,5 @@
 import argparse
+import gzip
 import os
 import re
 import shutil
@@ -13,7 +14,7 @@ if __name__ == "__main__":
 
 from cases.swarm import SETTINGS as FLAT, status
 from rig import Server, until
-from world import World
+from world import World, tags
 
 SETTINGS = "view-distance=3\nsimulation-distance=3\nmax-players=110\n"
 STORES = [(x, 66, 305) for x in (295, 297, 299, 301, 303)]
@@ -61,6 +62,22 @@ def houses():
 def targets(world, mine):
     return {p for p in world.find("iron_ore" if mine else "_log", (300, 35 if mine else 85, 300), 48 if mine else 60)
             if (10 <= p[1] <= 60 and max(p[0], p[2]) < 348 if mine else 50 <= p[1] <= 120)}
+
+
+def outside_storage(world, mine):
+    def amount(stack):
+        name = stack["id"]
+        wanted = name == "minecraft:raw_iron" if mine else name.endswith("_log")
+        return stack.get("count", 1) if wanted else 0
+
+    players = [tags(gzip.decompress(path.read_bytes())) for path in (world.folder / "players/data").glob("*.dat")]
+    carried = sum(amount(stack) for player in players for stack in player.get("Inventory", []))
+    loose = 0
+    for cx in range(14, 24):
+        for cz in range(14, 24):
+            chunk = world.region_data("entities", cx, cz) or {}
+            loose += sum(amount(e["Item"]) for e in chunk.get("Entities", []) if e["id"] == "minecraft:item")
+    return carried, loose, sum(p["Health"] > 0 for p in players)
 
 
 def run(folder, seed, binary, count, mine, fault, rate, night, limit):
@@ -125,7 +142,8 @@ def run(folder, seed, binary, count, mine, fault, rate, night, limit):
     world = World(folder / "world")
     left = targets(world, mine) & before
     broken = [p for p, name in houses() if world.block(*p) != name]
-    amount = sum(n for p in STORES for name, n in world.items(p).items() if name == "raw_iron" or name.endswith("_log"))
+    amount = sum(n for p in STORES for name, n in world.items(p).items() if (name == "raw_iron" if mine else name.endswith("_log")))
+    carried, loose, alive = outside_storage(world, mine)
     lines = log.read_text()
     times = [int(t) for t in re.findall(r"The game time is (\d+)", server.text())]
     tps = (times[-1] - times[0]) / (next_query - 5) if len(times) > 1 else None
@@ -134,7 +152,7 @@ def run(folder, seed, binary, count, mine, fault, rate, night, limit):
     elapsed = samples[-1][0]
     named = {tuple(map(int, point)) for point in re.findall(r"^remaining \S+ (-?\d+) (-?\d+) (-?\d+)$", lines, re.M)}
     unnamed = left - named
-    print(dict(bots=count, exit=client.returncode, seconds=round(elapsed, 2), before=len(before), left=len(left),
+    print(dict(bots=count, alive=alive, carried=carried, loose=loose, exit=client.returncode, seconds=round(elapsed, 2), before=len(before), left=len(left),
                unnamed=len(unnamed), broken=len(broken), delivered=amount, per_min=round(60*amount/elapsed, 2),
                MB=round(max(t[1] for t in samples)/1e6, 2), cores=round((samples[-1][2]-cpu)/elapsed, 3),
                server_MB=round(max(t[3] for t in samples)/1e6, 2), server_ms=sum(ms)/len(ms) if ms else None,
@@ -151,6 +169,7 @@ def run(folder, seed, binary, count, mine, fault, rate, night, limit):
         assert times[-1] - times[0] >= 11000
     assert not broken and not unnamed
     assert "No reachable chest" not in lines and "could not reach storage" not in lines
+    assert alive == count and not carried and not loose
     assert len(before) == amount + len(left)
 
 

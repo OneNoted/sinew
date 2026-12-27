@@ -188,4 +188,3 @@ priv fn visit(mut bot: sinew.Bot, j: Job, p: sinew.Pos) needs { sinew.Body } fai
     for name in j.take { bot.take(name, 1, at: .Some(p))? }
     for name in j.give { bot.store(name, at: .Some(p))? }
 }
-
