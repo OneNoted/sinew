@@ -88,12 +88,14 @@ pub struct Play {
     pub rules: Rules = Rules {}
 }
 pub fn play(name: str, o: Play = Play {}, script: (mut Bot) -> Result<(), Stop>) needs { marrow.Core, Body }
+pub fn Bot.advance(mut bot: Bot, name: str, o: Play, script: (mut Bot) -> Result<(), Stop>) needs { Body }
 pub struct Standing {
     pub name: str = ""
     pub mode: str = "off"
     pub doing: str = ""
 }
 pub fn standing() -> Standing needs { marrow.Core }
+pub fn Bot.standing(bot: Bot) -> Standing
 pub fn save() -> Vec<u8> needs { marrow.Core }
 pub fn load(raw: [u8]) needs { marrow.Core }
 pub fn close() needs { marrow.Core, marrow.InputWrite }

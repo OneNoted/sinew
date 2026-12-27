@@ -134,20 +134,25 @@ priv struct Hand {
 pub fn play(name: str, o: Play = Play {}, script: (mut Bot) -> Result<(), Stop>) needs { marrow.Core, Body } {
     let .Some(lease) = marrow.state_claim<Bot>({ => Bot {} }) else { return }
     defer marrow.state_release(move lease)
-    let from = marrow.Core.monotonic_ns()
-    if lease.value.ready(name, o) {
-        let looked = marrow.Core.monotonic_ns()
+    lease.value.advance(name, o) { bot => script(mut bot) }
+}
+
+@inline
+pub fn Bot.advance(mut bot: Bot, name: str, o: Play, script: (mut Bot) -> Result<(), Stop>) needs { Body } {
+    let from = Body.now_ns()
+    if bot.ready(name, o) {
+        let looked = Body.now_ns()
         let end: Result<(), Stop> = .Err(.Later)
-        if !lease.value.kit.splash.on { end = try lease.value.habits() }
+        if !bot.kit.splash.on { end = try bot.habits() }
         if end is .Ok(_) {
-            if o.rules.alone { lease.value.speak() }
-            end = script(mut lease.value)
+            if o.rules.alone { bot.speak() }
+            end = script(mut bot)
         }
-        let thought = marrow.Core.monotonic_ns()
-        lease.value.settle(end)
-        lease.value.clock(looked - from, thought - looked, marrow.Core.monotonic_ns() - thought)
+        let thought = Body.now_ns()
+        bot.settle(end)
+        bot.clock(looked - from, thought - looked, Body.now_ns() - thought)
     }
-    lease.value.speak()
+    bot.speak()
 }
 
 /// Notes the time of one tick: looking at the world, the script, and moving the body.
@@ -185,9 +190,13 @@ pub struct Standing {
 pub fn standing() -> Standing needs { marrow.Core } {
     let .Some(lease) = marrow.state_claim<Bot>({ => Bot {} }) else { return Standing {} }
     defer marrow.state_release(move lease)
-    let run = lease.value.run
+    lease.value.standing()
+}
+
+pub fn Bot.standing(bot: Bot) -> Standing {
+    let run = bot.run
     let mode: str = match run.mode { .Off => "off", .Asking => "asks", .Running => "works", .Paused => "paused" }
-    Standing { name: run.name.clone(), mode, doing: if run.mode == .Running { lease.value.status.clone() } else { run.note.clone() } }
+    Standing { name: run.name.clone(), mode, doing: if run.mode == .Running { bot.status.clone() } else { run.note.clone() } }
 }
 
 priv fn Bot.speak(mut bot: Bot) needs { Body } {
