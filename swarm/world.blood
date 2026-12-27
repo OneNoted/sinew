@@ -79,6 +79,7 @@ priv struct Chunk {
 }
 
 priv struct World {
+    terrain: sinew.Terrain = sinew.Terrain.new()
     ways: Ways = Ways {}
     states: u64 = 37840
     facts: Facts = Facts {}

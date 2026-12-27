@@ -105,10 +105,12 @@ fn Planner.forget(mut p: Planner) {
     p.look_behind()
 }
 
+const NODE_PAGE: u64 = 512
+
 fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
     if p.leaf.is_empty() {
-        p.leaf = Vec.filled(SECTIONS, 0)
-        p.leaf_round = Vec.filled(SECTIONS, 0)
+        p.leaf = Vec.filled(SECTIONS * CUBE / NODE_PAGE, 0)
+        p.leaf_round = Vec.filled(SECTIONS * CUBE / NODE_PAGE, 0)
     }
     p.round += 1
     p.used = 0
@@ -128,14 +130,14 @@ fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
 
 /// Where the knowledge about a cell is kept.
 fn Planner.place(mut p: Planner, slot: u32) -> (u64, u64) {
-    let s = (slot >> 12).to_u64()
+    let s = slot.to_u64() / NODE_PAGE
     if p.leaf_round[s] != p.round {
-        if p.used.to_u64() == p.nodes.len() { p.nodes.push(Vec.filled(CUBE, Node {})) }
+        if p.used.to_u64() == p.nodes.len() { p.nodes.push(Vec.filled(NODE_PAGE, Node {})) }
         p.leaf_round[s] = p.round
         p.leaf[s] = p.used
         p.used += 1
     }
-    (p.leaf[s].to_u64(), (slot & 4095).to_u64())
+    (p.leaf[s].to_u64(), slot.to_u64() % NODE_PAGE)
 }
 
 /// What the search has to pay for a place so far.

@@ -321,7 +321,7 @@ priv fn Bot.warm(mut bot: Bot) {
         bot.kit.ground.rooms = Vec.filled(cells, .Unknown)
         return
     }
-    if bot.kit.plan.nodes.len() < PAGES { bot.kit.plan.nodes.push(Vec.filled(CUBE, Node {})) }
+    if bot.kit.plan.nodes.len() < PAGES { bot.kit.plan.nodes.push(Vec.filled(NODE_PAGE, Node {})) }
 }
 
 /// The address of the server when it is somebody else's, and nothing in single player or on this machine.

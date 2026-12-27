@@ -213,7 +213,11 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
         c.bot.due += (late / period + 1) * period
         let working = !c.bot.finished
         if c.bot.finished && !o.crew && !o.wait && c.bot.out.data.is_empty() { fail Bad { why: "script ended" } }
-        if c.bot.finished { empty(mut c.bot.out, 13)? } else { tick(mut c.bot, now, walk, w, mut c.brain, o, mut stats.time, if o.crew { c.job } else { o.job })? }
+        if c.bot.finished { empty(mut c.bot.out, 13)? } else {
+            c.brain.exchange(mut w.terrain)
+            defer c.brain.exchange(mut w.terrain)
+            tick(mut c.bot, now, walk, w, mut c.brain, o, mut stats.time, if o.crew { c.job } else { o.job })?
+        }
         if o.crew { remember(mut w.ways, mut c, now) }
         let sent = std.sys.Clock.now()
         flush(fd, mut c.bot.out, mut stats)?

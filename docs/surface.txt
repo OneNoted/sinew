@@ -160,6 +160,9 @@ pub layer Body.Remote: Body needs { Wire }
 pub fn Bot.predicted(bot: Bot, mut v: marrow.PlayerVitals) -> Option<(marrow.Vec3d, f64)>
 pub fn Bot.tunnel_floors(bot: Bot) -> [Pos] from
 pub fn Bot.new() -> Bot
+pub struct Terrain { priv shapes: Shapes = Shapes {} }
+pub fn Terrain.new() -> Terrain
+pub fn Bot.exchange(mut bot: Bot, mut terrain: Terrain)
 
 script:
 pub enum Kind {
