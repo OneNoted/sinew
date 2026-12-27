@@ -74,7 +74,11 @@ fn Atlas.forget(mut a: Atlas) {
 }
 
 fn Atlas.renew(mut a: Atlas, cx: i32, cz: i32) {
-    for i in 0..a.held.len() { if a.held[i] is .Some(low) && low.x >> 4 == cx && low.z >> 4 == cz { a.drop(i) } }
+    if a.held.is_empty() { return }
+    for y in 0..16i32 {
+        let i = sheet(at(cx * SIDE, y * SIDE, cz * SIDE))
+        if a.held[i] is .Some(low) && low.x >> 4 == cx && low.z >> 4 == cz { a.drop(i) }
+    }
 }
 
 priv fn Atlas.drop(mut a: Atlas, i: u64) {

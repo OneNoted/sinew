@@ -569,3 +569,18 @@ test "he does not walk to the end of the world for an item on the roof of a wood
     }
     assert last(stage) == "picks: done"
 }
+
+test "grass in front of a block is cut from wherever the view rests" {
+    for tilt in 0..12i32 {
+        let stage = Stage.flat()
+        defer stage.close()
+        stage.put("grass_block", at(0, 63, 1))
+        stage.put("short_grass", at(0, 64, 1))
+        stage.body.pos = marrow.Vec3d { x: 0.393, y: 64.0, z: 0.273 }
+        stage.sim.with_mutex { st => st.yaw = -3.45; st.pitch = 30.0 + tilt.to_f32() * 2.5 }
+        provide { marrow.SimHost(stage.sim), Body.Live } {
+            assert plays(mut stage, 300) { bot => try bot.dig(at(0, 63, 1)) } == "test: done"
+            assert stage.block(at(0, 63, 1)) == "air"
+        }
+    }
+}

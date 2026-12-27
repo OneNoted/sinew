@@ -8,6 +8,7 @@ priv struct Ways {
     cuts: Vec<Cut> = []
     last: bool = false
     roads: Vec<Vec<sinew.Pos>> = []
+    paved: u64 = 0
 }
 
 priv fn is_open(w: World, state: u32) -> bool {
@@ -57,7 +58,7 @@ priv fn passage(mut ways: Ways, mut way: Vec<sinew.Pos>, here: sinew.Pos) {
     if !way.is_empty() && here.distance(way[way.len() - 1]) < 5.0 { return }
     for i in 0..way.len() {
         if here.distance(way[i]) >= 3.0 { continue }
-        if way.len() > i + 6 && ways.roads.len() < 256 { ways.roads.push(way.clone()) }
+        if way.len() > i + 6 { add_road(mut ways, way) }
         way.truncate(i + 1)
         return
     }
@@ -130,7 +131,7 @@ priv fn leftover(mut crew: Crew, mut clients: Vec<Client>, now: u64) -> bool {
         let p = drop.at
         if clients.any({ c => c.job.name == "pickup" && c.job.to is .Some(q) && p.distance(q) < 6.0 }) { continue }
         for i in 0..clients.len() {
-            if !eligible(clients[i]) || clients[i].stranded || !clients[i].job.name.is_empty() || crew.swept.contains((id, i)) { continue }
+            if !eligible(clients[i]) || clients[i].stranded || clients[i].trapped || clients[i].rests > now || !clients[i].job.name.is_empty() || crew.swept.contains((id, i)) { continue }
             let distance = location(clients[i].bot).distance(p)
             if distance < best { best = distance; choice = .Some((i, id, p)) }
         }

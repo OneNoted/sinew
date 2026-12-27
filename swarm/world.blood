@@ -139,7 +139,7 @@ priv const MOST_CHUNKS: u64 = 8192
 priv fn see(mut v: View, k: u64, born: u64) fails { Bad } {
     if v.keys.len() >= 512 && !v.keys.contains(k) { fail Bad { why: "too many visible chunks" } }
     let _ = v.keys.insert(k)
-    if v.known.get_view(k) is .Some(old) && old != born { v.renewed.push(k) }
+    if v.known.get_view(k) != .Some(born) { v.renewed.push(k) }
     if v.known.len() >= REMEMBERED { v.known.clear() }
     v.known.insert(k, born)
 }
@@ -153,9 +153,9 @@ priv fn renew(mut w: World, slot: u64, k: u64, move fresh: Vec<Section>) {
         for j in 0..4096u64 {
             let state = state_at(fresh[i], j)
             if state_at(chunks[slot].sections[i], j) == state { continue }
-            change(mut chunks[slot].sections[i], j, state)
             record(mut w.journal, mut w.seq, k, i.to_i32() - 4, j, state.to_u32())
         }
+        std.mem.swap(mut chunks[slot].sections[i], mut fresh[i])
     }
 }
 

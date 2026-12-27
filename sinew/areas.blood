@@ -455,7 +455,10 @@ fn Bot.make_room(mut bot: Bot, name: str, o: Mine) needs { Body } fails { Stop }
 
 priv fn Bot.has_pick(mut bot: Bot, b: Block) -> bool needs { Body } fails { Stop } {
     bot.drive<bool>("pick for ${b.name}", 1) { bot =>
-        .Done { value: best_tool(state_at(bot, b.at), b.name, true).is_some() }
+        let state = state_at(bot, b.at)
+        if state != marrow.BLOCK_UNLOADED { return .Done { value: best_tool(state, b.name, true).is_some() } }
+        for slot in 0..36u32 { if harvests(slot, b.name) { return .Done { value: true } } }
+        .Done { value: false }
     }?
 }
 
@@ -483,6 +486,7 @@ priv fn Bot.take_ore(mut bot: Bot, b: Block, o: Mine) needs { Body } fails { Sto
     bot.pick_for(b)?
     bot.seal_lava(p)?
     let there = bot.drive<bool>("inspect ${p.text()}", 1) { bot =>
+        if state_at(bot, p) == marrow.BLOCK_UNLOADED { return .Done { value: true } }
         if block_name(bot, p) != b.name { return .Done { value: false } }
         if around_cut(mut bot, p, false) is .Some(reason) { return .Failed { kind: .Danger, why: reason } }
         .Done { value: true }

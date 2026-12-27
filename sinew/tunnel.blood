@@ -51,7 +51,7 @@ priv fn around_cut(mut bot: Bot, p: Pos, tree: bool) -> Option<str> needs { Body
         if is_mine(bot, q) { continue }
         let raw = state_name(s)
         let name = short(raw)
-        if rock(name) || name == "bedrock" || name == "water" || name == "cave_air" || planted(name) || !tree && name.ends_with("torch") { continue }
+        if rock(name) || name == "bedrock" || name == "water" || name == "cave_air" || planted(name) || !tree && is_torch(name) { continue }
         if tree && (is_log(name) || is_earth(name) || stuff_named(raw, shape.room) is .Leaves) { continue }
         return .Some("next to $name")
     }
@@ -261,15 +261,12 @@ fn Bot.dig_way(mut bot: Bot, target: Pos, o: Mine) needs { Body } fails { Stop }
     let turned: u32 = 0
     for _ in 0..64 {
         let path = bot.route_to(target)?
-        let _ = bot.drive<bool>("remember the way", 1) { bot =>
-            for c in path { if !bot.kit.trail.contains(c.down()) { bot.kit.trail.push(c.down()) } }
-            .Done { value: true }
-        }?
+        bot.keep_floor(path[0])?
         let blocked: Option<(Pos, str)> = .None
         for i in 1..path.len() {
             let to = path[i]
             bot.dig_step(path[i - 1], to, o) catch {
-                Stop.Trouble { kind: .Danger | .Blocked, why } => { blocked = .Some((to, why)); break },
+                Stop.Trouble { kind: .Danger | .Blocked | .NoPath, why } => { blocked = .Some((to, why)); break },
                 _ => ?,
             }
         }
@@ -285,6 +282,13 @@ fn Bot.dig_way(mut bot: Bot, target: Pos, o: Mine) needs { Body } fails { Stop }
     fail .Trouble { kind: .NoPath, why: "the tunnel is too long" }
 }
 
+priv fn Bot.keep_floor(mut bot: Bot, c: Pos) needs { Body } fails { Stop } {
+    let _ = bot.drive<bool>("remember the floor", 1) { bot =>
+        if !bot.kit.trail.contains(c.down()) { bot.kit.trail.push(c.down()) }
+        .Done { value: true }
+    }?
+}
+
 priv fn Bot.dig_step(mut bot: Bot, from: Pos, to: Pos, o: Mine) needs { Body } fails { Stop } {
     let _ = bot.part<bool>("pass ${to.text()}") { bot =>
         let last = from
@@ -292,6 +296,7 @@ priv fn Bot.dig_step(mut bot: Bot, from: Pos, to: Pos, o: Mine) needs { Body } f
             if c != last { bot.open_rock(c, o)? }
             last = c
         }
+        bot.keep_floor(to)?
         bot.goto(to)?
         let light = bot.drive<bool>("light the way", 1) { bot =>
             bot.kit.dark_steps += 1

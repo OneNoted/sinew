@@ -107,13 +107,13 @@ priv fn supplies(box: Chest, bag: Bag, j: Job) -> Vec<str> {
     move out
 }
 
-priv fn release_visit(mut crew: Crew, mut c: Client, reason: str) {
+priv fn release_visit(mut crew: Crew, mut c: Client, reason: str, blame: bool = true) {
     if c.job.name == "approach" { c.approached = !c.trapped }
     if c.visit is .Some(i) {
         crew.boxes[i].busy = false
-        if reason != "done" {
+        if reason != "done" && blame {
             crew.boxes[i].failures.push(c.bot.view.id)
-        } else if !c.job.give.is_empty() {
+        } else if reason == "done" && !c.job.give.is_empty() {
             c.over = true
             c.approached = false
         }

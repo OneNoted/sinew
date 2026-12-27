@@ -71,6 +71,8 @@ test "nobody opens the ground under a worker or lets gravel fall on him" {
     assert !crowded(w, p.down(), 0) && !crowded(w, p.plus(1, 0, 0), 1)
     assert crowded(w, p.up(4), 1)
     assert !crowded(w, p.up(10), 1) && !crowded(w, p.plus(1, 4, 0), 1)
+    place(mut w, v, single(4, 35, 1, 2).view_of())?
+    assert !crowded(w, p.plus(2, 4, 0), 1)
     place(mut w, v, single(2, 33, 1, 1).view_of())?
     assert !crowded(w, p.up(4), 1)
 }
@@ -188,14 +190,16 @@ test "a mine starts on open ground and never beside another entrance" {
     for x in 0..3i32 { for z in 0..3i32 { let _ = v.keys.insert(key(x, z)) } }
     let from = sinew.at(4, 64, 4)
     let target = sinew.at(24, 10, 24)
-    let first = entrance(w, [], from, target, target)
+    let first = entrance(w, Set.new(), from, target, target)
     let .Some(a) = first else { assert false; return }
     assert a.0.y == 64
     place(mut w, v, single(a.0.x.to_i64(), 64, a.0.z.to_i64(), 2).view_of())?
-    let .Some(b) = entrance(w, [], from, target, target) else { assert false; return }
+    let .Some(b) = entrance(w, Set.new(), from, target, target) else { assert false; return }
     assert b.0 != a.0
-    let .Some(c) = entrance(w, [a.0], from, target, target) else { assert false; return }
-    assert std.i32.abs(c.0.x - a.0.x) >= APART || std.i32.abs(c.0.z - a.0.z) >= APART
+    let doors: Set<(i32, i32)> = Set.new()
+    let _ = doors.insert(door_cell(a.0))
+    let .Some(c) = entrance(w, doors, from, target, target) else { assert false; return }
+    assert std.i32.abs(c.0.x - a.0.x) >= 4 || std.i32.abs(c.0.z - a.0.z) >= 4
     assert under_sky(w, a.0)
     place(mut w, v, single(24, 70, 24, 3).view_of())?
     assert under_sky(w, sinew.at(24, 64, 24))
@@ -232,15 +236,48 @@ test "a vein is not blamed for a worker in a bad spot" {
     assert crew.lots[0].tried.len() == 1
 }
 
-test "a trapped miner digs himself out before he gets new work" {
-    let crew = Crew { lots: [Lot { at: sinew.at(0, 0, 0) }] }
-    let bots: Vec<Client> = [worker(0, 0.0)]
-    bots[0].lot = .Some(0)
-    release_lot(mut crew, mut bots[0], "gave up, could not get to the mine: I am shut in at 0 0 0", 0)
-    assert bots[0].trapped && crew.lots[0].tried.is_empty()
-    for i in 0..3u64 { climbed(mut bots[0], "gave up, lava or danger over my head", i); assert bots[0].trapped && !bots[0].stranded }
-    climbed(mut bots[0], "gave up, lava or danger over my head", 3)
-    assert !bots[0].trapped && bots[0].stranded
-    climbed(mut bots[0], "done", 4)
-    assert bots[0].climbs == 0
+test "a trapped miner digs himself out before he gets new work, and the order still ends" {
+    provide { std.sys.Clock.Live, std.sys.SystemStdio } {
+        let o = Options { job: Job { name: "mine", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 15, 15))) } }
+        let w = World {}
+        let crew = Crew { divided: true, started: 1, lots: [Lot { at: sinew.at(0, 0, 0) }] }
+        let bots: Vec<Client> = [worker(0, 0.0)]
+        bots[0].lot = .Some(0)
+        bots[0].job = Job { name: "harvest" }
+        release_lot(mut crew, mut bots[0], "gave up, could not get to the mine: I am shut in at 0 0 0", 0)
+        assert bots[0].trapped
+        let now: u64 = 1000000000
+        for i in 1..=4u64 {
+            assert choose(crew, bots, now).is_none()
+            assert !dispatch(mut crew, mut bots, w, o, now)?
+            assert bots[0].job.name == "climb" && bots[0].lot.is_none()
+            now += 121000000000
+            assert !dispatch(mut crew, mut bots, w, o, now)?
+            assert bots[0].climbs == i && bots[0].job.name.is_empty()
+            now += 11000000000
+        }
+        assert bots[0].stranded && choose(crew, bots, now).is_none()
+        assert dispatch(mut crew, mut bots, w, o, now)? && !crew.stop.is_empty()
+    }
+}
+
+test "a death at the chest does not keep a worker from it" {
+    let crew = Crew { boxes: [Chest { at: sinew.at(0, 60, 0) }] }
+    let c = worker(0, 0.0)
+    c.visit = .Some(0)
+    release_visit(mut crew, mut c, "died", false)
+    assert crew.boxes[0].failures.is_empty()
+    c.visit = .Some(0)
+    release_visit(mut crew, mut c, "gave up, no way")
+    assert crew.boxes[0].failures.len() == 1
+}
+
+test "few workers left are enough to finish a hopeless vein" {
+    let bots: Vec<Client> = [worker(0, 0.0), worker(1, 0.0), worker(2, 0.0)]
+    let lot = Lot { at: sinew.at(0, 0, 0), tried: [0] }
+    assert available(lot, usable(bots))
+    bots[1].stranded = true
+    bots[2].bot.phase = .Closed
+    bots[2].retries = 3
+    assert usable(bots) == 1 && !available(lot, usable(bots))
 }

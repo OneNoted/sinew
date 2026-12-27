@@ -52,6 +52,7 @@ struct Hands {
     /// The newest line of the game when the use key was pressed.
     heard: u64 = 0
     crowd: u32 = 0
+    mines: bool = false
 }
 
 /// Forgets the last step and keeps what the whole job needs.
@@ -363,6 +364,7 @@ priv fn comes_down(mut bot: Bot, to: Pos) -> bool needs { Body } {
 
 priv fn dig(mut bot: Bot, to: Pos, mining: bool = false) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
+    bot.kit.hands.mines = mining
     if !Body.is_loaded(bot.kit.dim, to.x >> 4, to.z >> 4) { return .Failed { kind: .NoPath, why: "${to.text()} is not loaded" } }
     let state = state_at(bot, to)
     if is_empty(mut bot, state) {
@@ -400,10 +402,10 @@ fn strike(mut bot: Bot, mining: bool = false) -> Option<(Kind, str)> needs { Bod
     let .Some(aim) = bot.kit.hands.aim else { return .None }
     let seen = bot.tick.now.target
     let work = if aim.soft > 0 && seen != .Some(aim.to) { aim.first } else { aim.to }
-    if seen is .Some(c) && c != aim.to && (stuff_at(mut bot, c) is .Plant || mining && block_name(bot, c).ends_with("torch")) {
+    if seen is .Some(c) && c != aim.to && (stuff_at(mut bot, c) is .Plant || mining && is_torch(block_name(bot, c))) {
         let (turn, tilt) = turn_to(bot, aim.point)
         bot.tick.look(aim.point)
-        if std.f32.abs(turn) + std.f32.abs(tilt) > 2.0 { return .None }
+        if aim.first != c && std.f32.abs(turn) + std.f32.abs(tilt) > 7.1 { return .None }
         work = c
     }
     if bot.kit.hands.work != .Some(work) {

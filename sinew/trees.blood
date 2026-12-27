@@ -347,7 +347,7 @@ priv fn column_to(mut bot: Bot, around: Vec<(Pos, u32)>, log: Pos) -> Option<(Po
     best
 }
 
-const FILLERS: [str; 10] = ["dirt", "cobblestone", "cobbled_deepslate", "netherrack", "andesite", "granite", "diorite", "tuff", "stone", "deepslate"]
+const FILLERS: [str; 8] = ["dirt", "cobblestone", "cobbled_deepslate", "netherrack", "andesite", "granite", "diorite", "tuff"]
 
 /// The slot of blocks that may be used to go up, when there are enough of them.
 priv fn material(mut bot: Bot, name: str, need: u32) -> Option<u32> needs { Body } {

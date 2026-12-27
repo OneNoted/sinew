@@ -361,7 +361,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
                         let _ = world.ways.feet.remove(i)
                         crew.gone += 1
                         release_lot(mut crew, mut clients[i], reason, now)
-                        release_visit(mut crew, mut clients[i], reason)
+                        release_visit(mut crew, mut clients[i], reason, false)
                         clients[i].last = now
                         clients[i].bot.loaded = false
                         clients[i].reviving = false
@@ -380,9 +380,11 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
                 clients[i].stranded = false
                 clients[i].trapped = false
                 clients[i].lost = 0
+                clients[i].climbs = 0
+                clients[i].rests = 0
                 clients[i].approached = false
                 release_lot(mut crew, mut clients[i], "died", now)
-                release_visit(mut crew, mut clients[i], "died")
+                release_visit(mut crew, mut clients[i], "died", false)
                 clients[i].brain = sinew.Bot.new()
             }
             if clients[i].bot.loaded {
@@ -394,7 +396,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
         if clients.len() == o.count && alive == 0 && (!o.crew || !clients.any({ c => c.retries < 3 })) { break }
         if o.crew && now >= crew.next {
             world.ways.cuts.retain { cut => cut.until > now }
-            world.ways.last = crew.divided && !crew.lots.any({ l => available(l, o.count) })
+            world.ways.last = crew.divided && !crew.lots.any({ l => available(l, usable(clients)) })
         }
         if o.crew && stats.start != 0 && dispatch(mut crew, mut clients, world, o, now)? { break }
         if stats.start == 0 && clients.len() == o.count && alive == loaded {

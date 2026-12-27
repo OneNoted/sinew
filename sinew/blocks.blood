@@ -42,6 +42,8 @@ const NATURE: [str; 33] = [
 /// A tool with this much life left is kept for later.
 const LAST_USES: u32 = 8
 
+fn is_torch(name: str) -> bool { name == "torch" || name == "wall_torch" }
+
 priv fn planted(name: str) -> bool {
     for one in PLANTS { if name == one { return true } }
     false

@@ -103,7 +103,7 @@ test "a fresh chunk replaces stale land and tells the others what changed" {
     assert block(w, 33, 70, 50) == .Some(1) && w.seq == 2
     let e = w.journal[1]
     assert e.x == 33 && e.y == 70 && e.z == 50 && e.state == 1
-    assert w.chunks.len() == 1 && first.renewed.is_empty() && second.renewed.is_empty()
+    assert w.chunks.len() == 1 && first.renewed.len() == 1 && second.renewed.len() == 1
 }
 
 test "land that was gone for a while is read again by whoever knew it" {
@@ -114,7 +114,7 @@ test "land that was gone for a while is read again by whoever knew it" {
     arrive(mut w, mut v, old.view_of())?
     forget(mut w, mut v, key(5, 6))
     arrive(mut w, mut v, new.view_of())?
-    assert v.renewed.len() == 1 && v.renewed[0] == key(5, 6)
+    assert v.renewed.len() == 2 && v.renewed[1] == key(5, 6)
 }
 
 test "a change outside the build height is not worth a lost connection" {
@@ -182,7 +182,8 @@ test "the wire body rejects impossible menu lengths, enchantments and rotations"
     let b = test_bot(0)
     b.active = true
     assert (try packet(mut w, mut b, [19, 0, 0, 255, 255, 255, 255, 7], 1)).is_err()
-    assert (try packet(mut w, mut b, [111, 0, 1, 1, 1, 0, 13, 17], 2)).is_err()
+    let why = try { packet(mut w, mut b, [111, 0, 1, 1, 1, 0, 13, 129, 2], 2)?; "" } catch { Bad { why } => why.clone() }
+    assert why.contains("256")
     assert (try packet(mut w, mut b, [74, 0, 127, 240, 0, 0, 0, 0, 0, 0], 3)).is_err()
     assert (try packet(mut w, mut b, [107, 127, 192, 0, 0, 20, 0, 0, 0, 0], 4)).is_err()
     assert (try packet(mut w, mut b, [76, 1, 2, 1, 4], 5)).is_err()

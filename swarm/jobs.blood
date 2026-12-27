@@ -144,7 +144,7 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
         send(mut b.out)?
         empty(mut b.out, 46)?
     }
-    if hit is .Some(h) && pressed(c.keys | c.clicks, marrow.ACTION_ATTACK) && job.name != "climb" && (w.ways.floors.contains(h.at) && !name_at(w, h.at.x, h.at.y, h.at.z).contains("_ore") || job.mining && crowded(w, h.at, b.view.id)) {
+    if hit is .Some(h) && pressed(c.keys | c.clicks, marrow.ACTION_ATTACK) && (job.name != "climb" && w.ways.floors.contains(h.at) && !named(w, h.at, "_ore") || (job.mining || job.name == "climb") && crowded(w, h.at, b.view.id)) {
         c.keys &= ~(1u32 << marrow.ACTION_ATTACK)
         c.clicks &= ~(1u32 << marrow.ACTION_ATTACK)
     }
