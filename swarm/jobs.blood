@@ -50,6 +50,11 @@ priv fn work(mut bot: sinew.Bot, j: Job, index: u64) needs { sinew.Body } fails 
         return
     }
     if j.to is .Some(p) {
+        if j.name == "pickup" {
+            if bot.here()?.distance(p) > 5.0 { bot.goto(sinew.near(p, 4))? }
+            bot.pick_up(p)?
+            return
+        }
         if j.name == "approach" { bot.goto(sinew.near(p, 7))?; return }
         if j.name == "scout" { bot.goto(sinew.Goal.Column { x: p.x, z: p.z })?; return }
         if j.name == "spread" { bot.goto(sinew.Goal.Column { x: p.x + (index % 10).to_i32(), z: p.z + (index / 10).to_i32() })? }

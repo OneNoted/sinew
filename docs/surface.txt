@@ -16,10 +16,12 @@ pub struct Census {
 }
 pub fn Census.new() -> Census
 pub fn Census.column(mut c: Census, a: Area, ore: str) -> bool needs { Body }
+pub fn Census.count(c: Census) -> u64
 pub fn Census.divide(c: Census, woods: bool) -> Vec<Piece>
 pub fn Census.trunks(c: Census) -> Vec<Piece>
 pub fn Piece.checkpoint(piece: Piece, bot: Bot) -> Option<Piece>
 pub fn Bot.harvest_piece(mut bot: Bot, piece: Piece) -> Report needs { Body } fails { Stop }
+pub fn product(name: str) -> str
 
 bag:
 pub struct Stack { pub slot: u32, pub item: u64, pub count: u32 }

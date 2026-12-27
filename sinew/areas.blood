@@ -117,6 +117,8 @@ pub fn Census.column(mut c: Census, a: Area, ore: str) -> bool needs { Body } {
     true
 }
 
+pub fn Census.count(c: Census) -> u64 { c.roots.len() + c.logs.len() }
+
 pub fn Census.divide(c: Census, woods: bool) -> Vec<Piece> { pieces(c.roots, woods) }
 
 pub fn Census.trunks(c: Census) -> Vec<Piece> { pieces(c.logs, false) }
@@ -428,7 +430,7 @@ priv fn Bot.take_tree(mut bot: Bot, b: Block, thick: bool, o: Mine, checked: [Po
     if left > 0 { fail .Trouble { kind: .NoPath, why: "$left logs out of reach" } }
 }
 
-priv fn product(name: str) -> str {
+pub fn product(name: str) -> str {
     let bare = name.replace("deepslate_", "")
     for (ore, item) in [("diamond_ore", "diamond"), ("emerald_ore", "emerald"), ("coal_ore", "coal"), ("copper_ore", "raw_copper"), ("iron_ore", "raw_iron"), ("gold_ore", "raw_gold"), ("redstone_ore", "redstone"), ("lapis_ore", "lapis_lazuli"), ("nether_gold_ore", "gold_nugget"), ("nether_quartz_ore", "quartz"), ("stone", "cobblestone"), ("deepslate", "cobbled_deepslate")] {
         if bare == ore { return item.clone() }
