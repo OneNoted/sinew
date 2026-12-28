@@ -282,7 +282,7 @@ fn Bot.dig_way(mut bot: Bot, target: Pos, o: Mine) needs { Body } fails { Stop }
     fail .Trouble { kind: .NoPath, why: "the tunnel is too long" }
 }
 
-priv fn Bot.keep_floor(mut bot: Bot, c: Pos) needs { Body } fails { Stop } {
+priv fn Bot.keep_floor(mut bot: Bot, c: Pos) fails { Stop } {
     let _ = bot.drive<bool>("remember the floor", 1) { bot =>
         if !bot.kit.trail.contains(c.down()) { bot.kit.trail.push(c.down()) }
         .Done { value: true }

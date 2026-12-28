@@ -2,7 +2,7 @@ namespace sinew
 
 const MOVES: u32 = 0b111_1111
 
-priv fn foresee(mut bot: Bot, keys: u32, yaw: f64, on: u32) -> (f64, bool) needs { Body } {
+priv fn foresee(mut bot: Bot, keys: u32, yaw: f64, on: u32) -> (f64, bool) {
     let body = bot.kit.body
     let deepest: f64 = 0.0
     for i in 0..24u32 {
@@ -24,7 +24,7 @@ priv fn breathe(mut bot: Bot) {
     if bot.tick.now.air < SHORT || bot.tick.hold & (MOVES | hands) == 0 { bot.tick.hold = bot.tick.hold & ~(1u32 << marrow.ACTION_SNEAK) | 1u32 << marrow.ACTION_JUMP }
 }
 
-priv fn guard(mut bot: Bot) needs { Body } {
+priv fn guard(mut bot: Bot) {
     if bot.tick.now.in_water || bot.tick.now.screen_open || bot.kit.legs.sure == bot.run.ticks { return }
     let (yaw, _) = view_after(bot)
     let want = bot.tick.hold
@@ -46,7 +46,7 @@ priv fn guard(mut bot: Bot) needs { Body } {
 /// `tools/live` turns this on to see each tick in which the look-ahead was wrong.
 const WATCHED: bool = false
 
-priv fn predict(mut bot: Bot) needs { Body } {
+priv fn predict(mut bot: Bot) {
     if bot.kit.expect is .Some(e) {
         let off = apart(e.pos, bot.tick.now.feet)
         bot.kit.off = off

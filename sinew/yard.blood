@@ -305,7 +305,7 @@ priv fn lay_out(mut slots: Vec<marrow.StackHandle>, first: u64, r: marrow.SimRec
     slots = move next
 }
 
-fn Stage.skirmish(mut g: Stage, keys: u32, clicks: u32, eye: marrow.Vec3d, dir: marrow.Vec3d, wall: f64) -> ai.EntityId needs { Body, marrow.WorldRead, marrow.WorldWrite } {
+fn Stage.skirmish(mut g: Stage, keys: u32, clicks: u32, eye: marrow.Vec3d, dir: marrow.Vec3d, wall: f64) -> ai.EntityId needs { Body, marrow.WorldWrite } {
     if held(clicks, marrow.ACTION_SWAP_HANDS) {
         let i = g.slot.to_u64()
         g.sim.with_mutex { st =>
