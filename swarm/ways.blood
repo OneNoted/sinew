@@ -9,6 +9,7 @@ priv struct Ways {
     last: bool = false
     roads: Vec<Vec<sinew.Pos>> = []
     paved: u64 = 0
+    dug: Map<u32, u64> = Map.new()
 }
 
 priv fn is_open(w: World, state: u32) -> bool {
@@ -74,8 +75,9 @@ priv fn remember(mut ways: Ways, mut c: Client, now: u64) {
     let trail = c.brain.tunnel_floors()
     for k in c.saved..trail.len() { let _ = ways.floors.insert(trail[k]) }
     c.saved = trail.len()
-    if c.bot.cut is .Some(p) {
-        ways.cuts.push(Cut { at: p, owner: i, until: now + 8000000000 })
+    if c.bot.cut is .Some((p, state)) {
+        ways.dug.insert(state, (ways.dug.get(state) ?? 0) + 1)
+        if !c.bot.scene.alone { ways.cuts.push(Cut { at: p, owner: i, until: now + 8000000000 }) }
         c.bot.cut = .None
     }
 }

@@ -27,6 +27,8 @@ priv struct Crew {
     parted: u64 = 0
     divided: bool = false
     clears: bool = false
+    opened: bool = false
+    crowded: bool = false
     started: u64 = 0
     next: u64 = 0
     dispatch: u64 = 0
@@ -49,6 +51,8 @@ priv fn order(a: sinew.Area) -> Crew {
 }
 
 priv const AHEAD: i32 = 2
+priv const STRAGGLERS: u64 = 50
+priv const WALKERS: u64 = 200
 
 priv fn shares(a: sinew.Area, hands: u64) -> Crew {
     let crew = Crew { divided: true, clears: true }
@@ -65,11 +69,17 @@ priv fn shares(a: sinew.Area, hands: u64) -> Crew {
     move crew
 }
 
-priv fn level(crew: Crew, mut clients: Vec<Client>, now: u64) {
-    let slowest = -64i32
-    let late = now - crew.started < 90000000000 && (crew.lots.any({ l => !l.done && l.owner.is_none() && l.tried.is_empty() }) || clients.any({ c => c.lot.is_some() && c.bot.layer == 320 }))
-    for c in clients { if c.lot.is_some() && c.bot.layer < 320 { slowest = std.num.max(slowest, c.bot.layer) } }
-    for c in mut clients { c.job.floor = if late { 320 } else { slowest - AHEAD } }
+priv fn level(mut crew: Crew, mut clients: Vec<Client>, now: u64) {
+    let layers: Vec<i32> = []
+    let walkers: u64 = 0
+    for c in clients { if c.lot.is_some() { if c.bot.layer < 320 { layers.push(c.bot.layer) } else { walkers += 1 } } }
+    let (ready, all) = (layers.len(), std.num.min(crew.lots.len(), usable(clients)))
+    crew.crowded = walkers >= WALKERS
+    crew.opened = crew.opened || ready == all || ready * 20 >= all * 19 && now - crew.started > 30000000000 || now - crew.started > 120000000000
+    if !crew.opened || layers.is_empty() { return }
+    layers.sort()
+    let slowest = layers[ready - 1 - ready / STRAGGLERS]
+    for c in mut clients { c.job.floor = slowest - AHEAD }
 }
 
 priv fn location(b: Bot) -> sinew.Pos {
@@ -262,7 +272,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         if dark.is_empty() || crew.census.count() != crew.counted { divide(mut crew, true, dark) }
         crew.parted = now + 2000000000
     }
-    if crew.clears { level(crew, mut clients, now) }
+    if crew.clears { level(mut crew, mut clients, now) }
     if !crew.clears && (crew.divided || !crew.listed.is_empty()) && now >= crew.looked && o.job.area is .Some(a) {
         remember_drops(mut crew, clients, a)
         crew.looked = now + 500000000
@@ -327,7 +337,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         return false
     }
     if !crew.stop.is_empty() { return true }
-    if choose(crew, clients, now) is .Some(pair) {
+    if !crew.crowded && choose(crew, clients, now) is .Some(pair) {
         let (i, k) = pair
         clients[i].lot = .Some(k)
         assign(mut crew.lots[k], mut clients[i], now)
@@ -423,7 +433,26 @@ priv fn contents(crew: Crew) -> str {
     std.text.join(parts, ", ")
 }
 
-priv fn progress(crew: Crew, clients: Vec<Client>, now: u64) needs { std.sys.Stdio } {
+priv fn harvest(w: World) -> str {
+    let (all, ores): (u64, Map<str, u64>) = (0, Map.new())
+    for state in w.ways.dug.keys_view() {
+        let n = w.ways.dug.get(state) ?? 0
+        all += n
+        let name = w.facts.states[state.to_u64()].name.split("[")[0].replace("minecraft:", "")
+        if name.ends_with("_ore") { let ore = name.replace("deepslate_", ""); ores.insert(ore.clone(), (ores.get(ore) ?? 0) + n) }
+    }
+    let line = "$all blocks"
+    for ore in ores.keys_view() { line.push(", ${ores.get(ore) ?? 0} $ore") }
+    move line
+}
+
+priv fn progress(crew: Crew, clients: Vec<Client>, w: World, now: u64) needs { std.sys.Stdio } {
+    if crew.clears {
+        let (low, high, busy) = (320i32, -64i32, 0u64)
+        for c in clients { if c.lot.is_some() && c.bot.layer < 320 { busy += 1; low = std.num.min(low, c.bot.layer); high = std.num.max(high, c.bot.layer) } }
+        std.sys.Stdio.eprintln("clearing | $busy at work, from layer $high down to $low | dug ${harvest(w)}")
+        return
+    }
     let (done, left, skipped, busy, gone, dark) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
     let cutting = crew.divided || !crew.listed.is_empty()
     let hands = usable(clients)

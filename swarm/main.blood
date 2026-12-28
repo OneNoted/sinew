@@ -4,6 +4,7 @@ priv const period: u64 = 50000000
 priv const MANY: u64 = 150
 priv const READS: u64 = 65536
 priv const JOINS: u64 = 25000000
+priv const DOORWAY: u64 = 64
 
 priv struct Options {
     host: str = "localhost"
@@ -280,6 +281,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
     let notice = start
     let join = start
     let alive: u64 = 0
+    let inside: u64 = 0
     let completed: u64 = 0
     let revision: u64 = 0
     loop {
@@ -295,10 +297,10 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
             break
         }
         if o.crew && crew.started > 0 && now >= notice {
-            progress(crew, clients, now)
+            progress(crew, clients, world, now)
             notice = now + 5000000000
         }
-        if clients.len() < o.count && now >= join {
+        if clients.len() < o.count && now >= join && alive < inside + DOORWAY {
             let id = clients.len()
             let angle = 6.283185307179586 * id.to_f64() / o.count.to_f64()
             let name = if o.single { "${o.name}" } else { "${o.name}${id + 1}" }
@@ -318,11 +320,11 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
             clients.push(Client { bot: move bot, last: now })
             join = now + JOINS
         }
-        let next = if clients.len() < o.count { join } else { now + period }
+        let next = if clients.len() < o.count && alive < inside + DOORWAY { join } else { now + period }
         let loaded: u64 = 0
         for i in 0..clients.len() {
             if clients[i].bot.phase is .Closed {
-                if o.crew && clients[i].retries < 3 && now >= clients[i].last + 2000000000 && now >= join {
+                if o.crew && clients[i].retries < 3 && now >= clients[i].last + 2000000000 && now >= join && alive < inside + DOORWAY {
                     clients[i].last = now
                     clients[i].retries += 1
                     join = now + 100000000
@@ -388,6 +390,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
             }
             next = std.num.min(next, clients[i].bot.due)
         }
+        inside = loaded
         if clients.len() == o.count && alive == 0 && (!o.crew || !clients.any({ c => c.retries < 3 })) { break }
         if o.crew && now >= crew.next {
             world.ways.cuts.retain { cut => cut.until > now }

@@ -8,6 +8,8 @@ priv struct Hand {
     tool: u32 = 0
     progress: f32 = 0.0
     sent: u64 = 0
+    told: [f64; 3] = [0.0; 3]
+    turned: bool = false
     used: u64 = 0
     start: u64 = 0
     setup: u64 = 0
@@ -98,12 +100,12 @@ priv fn dig(mut b: Bot, f: Facts, hit: Option<Hit>, attack: bool) fails { Bad } 
         action(mut b, 0, hit)?
         b.hand.progress = 0.0
         b.hand.tool = b.slot
-        if rate < 1.0 { b.hand.dig = hit } else { b.cut = .Some(h.at) }
+        if rate < 1.0 { b.hand.dig = hit } else { b.cut = .Some((h.at, h.state)) }
     } else {
         b.hand.progress += rate
         if b.hand.progress >= 1.0 {
             action(mut b, 3, hit)?
-            b.cut = .Some(h.at)
+            b.cut = .Some((h.at, h.state))
             b.hand.dig = .None
         }
         return
@@ -220,23 +222,27 @@ priv fn movement(mut b: Bot, c: Controls, brain: sinew.Bot) fails { Bad } {
         b.out.packet.push_byte(if b.v.flags & marrow.PLAYER_FLAG_SPRINTING != 0 { 1 } else { 2 })
         empty(mut b.out, 0)?
     }
-    let rotate = c.yaw != 0.0 || c.pitch != 0.0
+    b.hand.turned = b.hand.turned || c.yaw != 0.0 || c.pitch != 0.0
     b.yaw += c.yaw
     b.pitch = std.num.clamp(b.pitch + c.pitch, -90.0, 90.0)
-    let dirty = b.tick - b.hand.sent >= 20
     if moved is .Some(next) {
-        let p = next.0
-        let (dx, dy, dz) = (p.x - b.x, p.y - b.y, p.z - b.z)
-        dirty = dirty || dx * dx + dy * dy + dz * dz > 4.0e-8
-        b.x = p.x
-        b.y = p.y
-        b.z = p.z
+        b.x = next.0.x
+        b.y = next.0.y
+        b.z = next.0.z
         b.hand.eye = next.1
     }
-    if !dirty && !rotate && (old ^ b.v.flags) & 3 == 0 { return }
-    b.out.packet.push_byte(if dirty { if rotate { 31 } else { 30 } } else if rotate { 32 } else { 33 })
-    if dirty { position(mut b.out, b.x, b.y, b.z); b.hand.sent = b.tick }
-    if rotate { b.out.packet.push_u32_be(b.yaw.to_bits()); b.out.packet.push_u32_be(b.pitch.to_bits()) }
+    tell_place(mut b, (old ^ b.v.flags) & 3 != 0)?
+}
+
+priv fn tell_place(mut b: Bot, landed: bool) fails { Bad } {
+    let (dx, dy, dz) = (b.x - b.hand.told[0], b.y - b.hand.told[1], b.z - b.hand.told[2])
+    let quiet = b.tick - b.hand.sent
+    let moved = dx * dx + dy * dy + dz * dz > 4.0e-8 && (!b.calm || landed || quiet >= 2) || quiet >= (if b.calm { 100 } else { 20 })
+    let turned = b.hand.turned && (moved || !b.calm)
+    if !moved && !turned && !landed { return }
+    b.out.packet.push_byte(if moved { if turned { 31 } else { 30 } } else if turned { 32 } else { 33 })
+    if moved { position(mut b.out, b.x, b.y, b.z); b.hand.sent = b.tick; b.hand.told = [b.x, b.y, b.z] }
+    if turned { b.out.packet.push_u32_be(b.yaw.to_bits()); b.out.packet.push_u32_be(b.pitch.to_bits()); b.hand.turned = false }
     empty(mut b.out, (b.v.flags & 3).to_u8())?
 }
 

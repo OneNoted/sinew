@@ -420,3 +420,32 @@ test "few workers left are enough to finish a hopeless vein" {
     bots[2].retries = 3
     assert usable(bots) == 1 && !available(lot, usable(bots))
 }
+
+test "shares cover every column of a box once" {
+    for (x, z, hands) in [(96i32, 96i32, 1024u64), (96, 96, 1000), (10, 7, 100), (48, 96, 30), (3, 3, 5), (1, 1, 1)] {
+        let a = sinew.area(sinew.at(-7, 0, 5), sinew.at(x - 8, 9, z + 4))
+        let crew = shares(a, hands)
+        let seen: Set<(i32, i32)> = Set.new()
+        for l in crew.lots {
+            let .Some(s) = l.share else { assert false; continue }
+            for i in s.low.x..=s.high.x { for k in s.low.z..=s.high.z { assert seen.insert((i, k)) } }
+        }
+        assert seen.len() == (x * z).to_u64() && crew.lots.len() <= hands
+    }
+    assert shares(sinew.area(sinew.at(0, 0, 0), sinew.at(95, 9, 95)), 1024).lots.len() == 1024
+}
+
+test "nobody digs before the others are there or far below them" {
+    let a = sinew.area(sinew.at(0, 0, 0), sinew.at(5, 80, 2))
+    let crew = shares(a, 2)
+    let bots: Vec<Client> = [worker(0, 1.0), worker(1, 4.0)]
+    for i in 0..2u64 { bots[i].lot = .Some(i); assign(mut crew.lots[i], mut bots[i], 1) }
+    bots[0].bot.layer = 80
+    level(mut crew, mut bots, 1)
+    assert bots.all({ c => c.job.floor > 80 })
+    bots[1].bot.layer = 80
+    level(mut crew, mut bots, 1)
+    bots[0].bot.layer = 60
+    level(mut crew, mut bots, 1)
+    assert bots.all({ c => c.job.floor == 80 - AHEAD })
+}

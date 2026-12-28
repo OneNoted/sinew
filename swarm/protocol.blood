@@ -7,7 +7,7 @@ priv struct Bot {
     name: str
     member: bool = false
     active: bool = false
-    cut: Option<sinew.Pos> = .None
+    cut: Option<(sinew.Pos, u32)> = .None
     respawn: bool = false
     finished: bool = false
     report: str = ""
