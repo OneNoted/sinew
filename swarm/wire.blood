@@ -130,11 +130,12 @@ priv struct Out {
     data: std.bytes.Bytes = std.bytes.Bytes.new()
     packet: std.bytes.Bytes = std.bytes.Bytes.new()
     threshold: u64 = std.u64.MAX
+    seal: Stream = Stream {}
 }
 
 priv fn send(mut out: Out) fails { Bad } {
     if out.data.len() > 65536 { fail Bad { why: "send queue full" } }
-    let n = out.packet.len()
+    let (n, from) = (out.packet.len(), out.data.len())
     if n >= out.threshold {
         let raw = std.compress.deflate.deflate_zlib(out.packet.view_of())
         let length = std.bytes.Bytes.new()
@@ -147,6 +148,7 @@ priv fn send(mut out: Out) fails { Bad } {
         else { put(mut out.data, n + 1); out.data.push_byte(0) }
         out.data.push_bytes(out.packet.view_of())
     }
+    run_stream(mut out.seal, mut out.data.slice_mut(from, out.data.len()), true)
     out.packet.clear()
 }
 

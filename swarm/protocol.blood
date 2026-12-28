@@ -25,6 +25,8 @@ priv struct Bot {
     phase: Phase = .Login
     compression: u64 = std.u64.MAX
     out: Out = Out {}
+    open: Stream = Stream {}
+    ask: Option<Ask> = .None
     x: f64 = 0.0
     y: f64 = 0.0
     z: f64 = 0.0
@@ -73,7 +75,19 @@ priv fn configure(mut b: Bot) fails { Bad } {
 priv fn login(mut b: Bot, id: u64, mut r: std.bytes.Reader) fails { Bad } {
     match id {
         0 => fail Bad { why: text(mut r, 262144)? }
-        1 => fail Bad { why: "server requires account authentication" }
+        1 => {
+            let salt = word(mut r)?
+            let server = text(mut r, 20)?
+            let n = bounded(mut r, 512)?
+            let key = r.take(n) ?? fail Bad { why: "cut server key" }
+            b.ask = .Some(Ask { salt, server, key: key.to_vec(), online: byte(mut r)? != 0 })
+        }
+        6 => {
+            let sealed = byte(mut r)? & 1 != 0
+            b.open.on = sealed
+            empty(mut b.out, 5)?
+            b.out.seal.on = sealed
+        }
         3 => b.compression = bounded(mut r, 2147483647)?
         2 => {
             b.uid = uuid(mut r)?
@@ -307,13 +321,16 @@ priv fn decode(mut d: Decoder, mut w: World, mut b: Bot, data: [u8], now: u64) f
 
 priv fn receive(mut d: Decoder, mut w: World, mut b: Bot, mut rx: std.bytes.Bytes, now: u64) fails { Bad } {
     let r = std.bytes.Reader.new(rx.view_of())
-    let used: u64 = 0
+    let (used, turned) = (0u64, false)
     while frame(mut r)? is .Some(data) {
         if b.phase is .Play && b.out.threshold == std.u64.MAX && idle(data) { used = r.pos(); continue }
+        let plain = !b.open.on
         decode(mut d, mut w, mut b, data, now)?
         used = r.pos()
+        if plain && b.open.on { turned = true; break }
     }
     rx.consume(used)
+    if turned { run_stream(mut b.open, mut rx.slice_mut(0, rx.len()), false); return receive(mut d, mut w, mut b, mut rx, now)? }
     if rx.len() > 2097154 { fail Bad { why: "receive queue full" } }
 }
 

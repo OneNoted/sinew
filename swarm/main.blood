@@ -21,6 +21,8 @@ priv struct Options {
     wait: bool = false
     check: bool = false
     single: bool = false
+    session: bool = false
+    address: Option<std.sys.SocketAddr> = .None
 }
 
 priv struct Wish {
@@ -70,15 +72,17 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         if arg == "--home" { wish.home = true; continue }
         if arg == "--wait" { o.wait = true; continue }
         if arg == "--single" { o.single = true; continue }
+        if arg == "--session" { o.single = true; o.session = true; continue }
         if arg == "--probe" { o.probe = true; continue }
         if i >= args.len() { return .None }
         if arg == "--server" {
             let pair = args[i].split(":")
-            if pair.len() != 2 || (pair[0] != "localhost" && pair[0] != "127.0.0.1") { return .None }
+            if pair.len() != 2 || pair[0].is_empty() { return .None }
             o.host = pair[0].clone()
             let port = std.num.parse_u64(pair[1]) ?? return .None
             if port == 0 || port > 65535 { return .None }
             o.port = port.to_u16()
+        } else if arg == "--address" { o.address = .Some(std.sys.SocketAddr.parse(args[i]) ?? return .None)
         } else if arg == "--script" {
             o.script = args[i].clone()
         } else if arg == "--area" {
@@ -106,6 +110,7 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         if a.low.y < -64 || a.high.y > 319 || a.high.x - a.low.x >= 1024 || a.high.z - a.low.z >= 1024 { return .None }
     }
     if o.single && o.count > 1 { return .None }
+    if (o.address.is_some() || o.host != "localhost" && o.host != "127.0.0.1") && !(o.session && o.address.is_some()) { return .None }
     if o.script.is_empty() && o.wait { return .None }
     o.job = job_of(o.script, wish) ?? return .None
     .Some(move o)
@@ -220,7 +225,33 @@ priv fn eof(rx: std.bytes.Bytes) -> Bad {
     Bad { why: if rx.is_empty() { "connection closed" } else { "cut frame" } }
 }
 
-priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: World, mut stats: Stats, o: Options, mut boxes: Vec<Chest>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { Bad } {
+/// The account stays with the program that started this one. It is asked over the standard streams to tell Mojang about the join.
+priv fn authenticate(mut b: Bot, ask: Ask, o: Options) needs { std.sys.Stdio, std.sys.Random } fails { Bad } {
+    let secret: [u8; 32] = [0; 32]
+    let chance = std.sys.Random.bytes(32) catch { _ => fail Bad { why: "no random numbers" } }
+    for i in 0..32u64 { secret[i] = chance[i] }
+    let a = answer(ask, b.name, secret)?
+    if ask.online {
+        if !o.session { fail Bad { why: "server requires an account" } }
+        let said = std.bytes.Bytes.new()
+        std.sys.Stdio.write_out(std.bytes.of_str("join ${a.digest}\n")) catch { _ => fail Bad { why: "nobody holds the account" } }
+        while said.is_empty() || said.view_of()[said.len() - 1] != 10 {
+            let n = std.sys.Stdio.read_in(mut said) catch { _ => 0u64 }
+            if n == 0 { fail Bad { why: "nobody holds the account" } }
+        }
+        let word = (said.to_str() ?? "").trim().clone()
+        if word != "ok" { fail Bad { why: "the account was refused: $word" } }
+    }
+    b.out.packet.push_byte(1)
+    put(mut b.out.packet, a.key.len())
+    b.out.packet.push_bytes(a.key)
+    b.out.packet.push_bytes(a.proof)
+    send(mut b.out)?
+    b.out.seal = a.outbound
+    b.open = a.inbound
+}
+
+priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: World, mut stats: Stats, o: Options, mut boxes: Vec<Chest>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Random } fails { Bad } {
     let now = std.sys.Clock.now()
     if now - c.last > 45000000000 { fail Bad { why: "server timed out" } }
     if now >= c.bot.due {
@@ -231,7 +262,10 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
             if n == 0 { fail eof(c.rx) }
             c.last = now
             stats.bytes += n
+            let from = c.rx.len() - n
+            run_stream(mut c.bot.open, mut c.rx.slice_mut(from, c.rx.len()), false)
             receive(mut d, mut w, mut c.bot, mut c.rx, now)?
+            if std.mem.replace(mut c.bot.ask, .None) is .Some(ask) { authenticate(mut c.bot, ask, o)?; c.last = std.sys.Clock.now() }
             if n < READS { break }
         }
         if c.visit is .Some(k) { observe(mut boxes[k], c.bot.menu, w.facts) }
@@ -261,8 +295,8 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
     } else { flush(fd, mut c.bot.out, mut stats)? }
 }
 
-priv fn connect(port: u16) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
-    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: 1, nsec: 0 }))?
+priv fn connect(to: std.sys.SocketAddr) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.connect(to, .Some(std.os.Timespec { sec: 5, nsec: 0 }))?
     errdefer std.sys.Net.close_quiet(move fd)
     std.sys.Net.set_nonblocking(fd, true)?
     move fd
@@ -286,9 +320,9 @@ priv fn enter(mut c: Client, o: Options, now: u64) -> Option<std.os.Fd> needs { 
     c.tries = tries
     c.last = now
     hello(mut c.bot.out, c.bot.name, o.host, o.port)?
-    let fd = connect(o.port) catch {
+    let fd = connect(o.address ?? std.sys.SocketAddr.localhost(o.port)) catch {
         std.sys.IoError { .. } => {
-            std.sys.Stdio.eprintln("Could not connect ${c.bot.name} to the local server.")
+            std.sys.Stdio.eprintln("Could not connect ${c.bot.name} to ${o.host}.")
             c.last = now + 2000000000
             return .None
         }
@@ -321,7 +355,7 @@ priv fn dies(mut c: Client, mut crew: Crew, mut w: World, now: u64) {
     c.brain = sinew.Bot.new()
 }
 
-priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, Bad } {
+priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError, Bad } {
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer { let _ = try std.sys.Signals.close(move signals) }
     let sockets = Vec.new_linear<Option<std.os.Fd>>()
@@ -425,7 +459,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
     if !(o.job is .Idle) && completed != o.count { fail Bad { why: "$completed of ${o.count} jobs finished" } }
 }
 
-pub fn main() -> u8 needs { std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net } {
+pub fn main() -> u8 needs { std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let .Some(o) = options(std.os.args()) else {
         std.sys.Stdio.eprintln("Usage: swarm fell|mine [ore]|clear --area \"x y z x y z\" [--store \"x y z\"]... [--bots 1..1024] [--server localhost:25565]")
         std.sys.Stdio.eprintln("       swarm --server localhost:25565 [--bots 1..1024] [--name Worker] [--probe] [--script fell|mine|collect|craft|lumber|goto|spread] [--area \"x y z x y z\"] [--to \"x y z\"] [--item name] [--count n] [--store \"x y z\"] [--home] [--facts file] [--wait]")
