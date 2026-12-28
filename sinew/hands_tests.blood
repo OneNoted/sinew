@@ -73,3 +73,19 @@ test "item patterns share one count across stacks in both directions" {
         assert g.carries("birch_log") + g.carries("oak_log") == 7
     }
 }
+
+test "pickup follows a drop that falls below the chosen spot" {
+    let g = Stage.flat()
+    defer g.close()
+    let p = at(0, 64, 8)
+    g.put("stone", p.down(2))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.drop(hash_of("crafting_table"), marrow.Vec3d { x: 0.5, y: 64.1, z: 8.13 })
+        g.tap('T')
+        for i in 0..180 {
+            g.run(1) { => play("test", key: 'T') { bot => try bot.pick_up(p) } }
+            if i == 15 { g.put("air", p.down()) }
+        }
+        assert g.carries("crafting_table") == 1
+    }
+}

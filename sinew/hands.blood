@@ -244,6 +244,7 @@ fn sweep(mut bot: Bot, at: Pos, want: Items) -> Step<u32> needs { Body } {
         return if bot.kit.hands.wrong > 30 && room_for(d.item) { bot.lose(d, "I do not get it") } else { .More { why: "picking up" } }
     }
     if d.falls && bot.kit.hands.spent < 30 && rise > 1.6 { return .More { why: "waiting for the item to fall" } }
+    if bot.kit.hands.path is .Some(c) && d.pos.y <= c.y.to_f64() - 0.6 { bot.kit.hands.path = .None }
     if bot.kit.hands.path is .None && settled(bot) {
         let far: u32 = std.u32.MAX
         for (c, ticks) in bot.kit.ground.walks(stands(bot), 700) {
