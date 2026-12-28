@@ -184,7 +184,7 @@ WantedBy=default.target
 
 ![A thousand players in hard hats stand on a hill, and seen from above it turns into a deep square pit](https://raw.githubusercontent.com/OneNoted/sinew/media/dig.webp)
 
-That is one order for 1,024 players. The [whole film](https://github.com/OneNoted/sinew/releases/download/v0.0.5/dig-1000.mp4) is a minute long. There is also one of [five hundred in a forest](https://github.com/OneNoted/sinew/releases/download/v0.0.4/crew-500.mp4).
+That is one order for 1,024 players: 462,392 of 463,552 blocks out of a square of 96 by 96, and nobody died. For the film the trees were felled and the river was dammed first. The [whole film](https://github.com/OneNoted/sinew/releases/download/v0.0.5/dig-1000.mp4) is a good minute long. There is also one of [five hundred in a forest](https://github.com/OneNoted/sinew/releases/download/v0.0.4/crew-500.mp4).
 
 Tell a crew what to do with an area, and it does it:
 
@@ -200,7 +200,7 @@ For `clear` everybody gets a patch of his own, three by three blocks when there 
 
 `fell` and `mine` leave alone what touches something built, and ore beside water or lava. A line every five seconds says how far it is. At the end it names every block that is left and why. Ctrl C ends the work in an orderly way.
 
-The players need no game and no window. All of them share one program and one map of the land. A thousand of them need about 600 MB and less than one processor core. They have to be allowed to join: for now the server must run on this machine with account checks off. They never run ahead of a server that cannot keep up, they work as fast as it does.
+The players need no game and no window. All of them share one program and one map of the land. A thousand of them need 450 to 620 MB and less than one processor core. They have to be allowed to join: for now the server must run on this machine with account checks off. They never run ahead of a server that cannot keep up, they work as fast as it does.
 
 | Order | Players | Time | Result |
 |---|---:|---:|---|
@@ -208,10 +208,11 @@ The players need no game and no window. All of them share one program and one ma
 | The same forest | 100 | 36 s | the same 442 logs |
 | A forest of 391 by 371 blocks | 500 | under 6 min of game time | 19,447 logs. 3,303 of 3,455 trees, most of the others are fallen trunks or touch a bee nest |
 | All diamonds in 96 by 96 blocks from -60 to 16 | 40 | 7 min | 804 of 819 |
+| Everything in 96 by 96 blocks down to layer 16 | 1,024 | 17 min, under 5 min of game time | 99.75 % of 463,552 blocks. The server did about five ticks a second on a busy computer |
 
 ### A server for a thousand
 
-An untouched Minecraft server carries a thousand players at its full twenty ticks a second when you tell it these things:
+An untouched Minecraft server carries a thousand players when you tell it these things. On flat ground and a quiet computer it kept its full twenty ticks a second, with hills, caves and other work on the same computer it was five:
 
 | Where | What | Why |
 |---|---|---|
