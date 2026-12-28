@@ -167,33 +167,44 @@ WantedBy=default.target
 
 ## A whole crew on one order
 
-![Five hundred players in hard hats run into a forest, and seen from above it turns into a meadow](https://raw.githubusercontent.com/OneNoted/sinew/media/crew.webp)
+![A thousand players in hard hats stand on a hill, and seen from above it turns into a deep square pit](https://raw.githubusercontent.com/OneNoted/sinew/media/dig.webp)
 
-That is one order for five hundred players, seen from above up to 36 times as fast. The [whole film](https://github.com/OneNoted/sinew/releases/download/v0.0.4/crew-500.mp4) is a minute long.
+That is one order for 1,024 players. The [whole film](https://github.com/OneNoted/sinew/releases/download/v0.0.5/dig-1000.mp4) is a minute long. There is also one of [five hundred in a forest](https://github.com/OneNoted/sinew/releases/download/v0.0.4/crew-500.mp4).
 
 Tell a crew what to do with an area, and it does it:
 
 ```sh
 tools/swarm fell --area "240 50 240 360 120 360" --store "295 66 305" --store "303 66 305" --bots 20
 tools/swarm mine "*diamond_ore" --area "252 -60 252 347 16 347" --store "295 66 305" --bots 40
+tools/swarm clear --area "0 40 0 47 90 47" --bots 256
 ```
 
-The first line clears a forest, the second one takes the diamonds out of the ground. The crew looks through the area, shares out the trees or veins and brings everything to the chests. Nobody takes the tree of another one. Miners use the tunnels that others have dug, wait when somebody is in the way and light the way with torches. Put axes or picks and some food into the chests, or give them to the players. Without a pick a crew that has wood makes its own.
+The first line clears a forest, the second one takes the diamonds out of the ground, the third one takes everything away, layer by layer from the top. The crew looks through the area, shares out the work and brings everything to the chests. Nobody takes the tree of another one. Miners use the tunnels that others have dug, wait when somebody is in the way and light the way with torches. Put tools and some food into the chests, or give them to the players. Without a pick a crew that has wood makes its own.
 
-A crew leaves alone what touches something built, and ore beside water or lava. A line every five seconds says how far it is. At the end it names every block that is left and why. Ctrl C ends the work in an orderly way.
+For `clear` everybody gets a patch of his own, three by three blocks when there are enough players, and keeps what he digs in his bag. He steps down where it is shallowest, lands in his own water when it is deep and plugs springs. Let the crew `fell` the trees first. It leaves alone what stands over lava, and it takes away what somebody built, so mind the corners.
 
-The players need no game and no window. All of them share one program and one map. They have to be allowed to join: for now the server must run on this machine with account checks off.
+`fell` and `mine` leave alone what touches something built, and ore beside water or lava. A line every five seconds says how far it is. At the end it names every block that is left and why. Ctrl C ends the work in an orderly way.
 
-With more than a hundred players it is worth telling the server two things. `/gamerule locator_bar false` switches off the locator bar, which looks at every player for every step of every other one. `network-compression-threshold=-1` in `server.properties` saves both sides from packing what never leaves the computer. Players never run ahead of a server that cannot keep up, they work as fast as it does.
+The players need no game and no window. All of them share one program and one map of the land. A thousand of them need about 600 MB and less than one processor core. They have to be allowed to join: for now the server must run on this machine with account checks off. They never run ahead of a server that cannot keep up, they work as fast as it does.
 
-| Order | Players | Time | In the chests |
+| Order | Players | Time | Result |
 |---|---:|---:|---|
 | A forest of 121 by 121 blocks | 10 | 76 s | 442 logs, all but two trees that touch a house and a chest |
 | The same forest | 100 | 36 s | the same 442 logs |
-| A forest of 391 by 371 blocks, the one in the film | 500 | under 6 min of game time | 19,447 logs. 3,303 of 3,455 trees, most of the others are fallen trunks or touch a bee nest |
+| A forest of 391 by 371 blocks | 500 | under 6 min of game time | 19,447 logs. 3,303 of 3,455 trees, most of the others are fallen trunks or touch a bee nest |
 | All diamonds in 96 by 96 blocks from -60 to 16 | 40 | 7 min | 804 of 819 |
 
-Iron near the surface is harder, because much of it touches water. More numbers and how the crew works are in [the wire notes](docs/wire.md).
+### A server for a thousand
+
+An untouched Minecraft server carries a thousand players at its full twenty ticks a second when you tell it these things:
+
+| Where | What | Why |
+|---|---|---|
+| Start of the server | `java -Dio.netty.eventLoopThreads=6 -jar server.jar` | Without it the server starts a network thread for every core. They fall asleep between two packets, and waking them took half of its time. With 100 players digging a tick went from 27 to 5 ms |
+| `server.properties` | `network-compression-threshold=-1` | Saves both sides from packing what never leaves the computer |
+| `server.properties` | `entity-broadcast-range-percentage=10` | Players hear less of every item far away |
+| Commands | `/gamerule locator_bar false` and `/execute as @a run attribute @s waypoint_transmit_range base set 0` | The server compares the place of every player with all others for each step |
+| Commands | Tools with `unbreakable={}` | Each bit of wear is told to everybody around |
 
 ## Many players, each with his own script
 

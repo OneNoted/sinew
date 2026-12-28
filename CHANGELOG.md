@@ -2,13 +2,14 @@
 
 ## 0.0.5
 
-- `collect` digs through natural ground to reach stone and ore. Try `cookbook.diamonds` with an empty bag.
-- Item patterns such as `*_log` work across stacks in the bag, on the ground and in chests.
-- When a drop falls below his reach he looks for a lower place to pick it up.
-- Existing mods that use `sinew.Body.Live` need `marrow.Data` in the tick hook for the item names.
-
-- `tools/alone --account` plays with your real account on servers that check accounts. PrismLauncher does the login and starts the game, without a window, too.
+- `clear` takes everything out of a box, layer by layer from the top. `tools/swarm clear` shares a box out among a crew.
+- A crew can have 1,024 players now. They need a sixth of the memory, because all of them share one store of the land, and never outrun the server.
+- `cookbook.diamonds` goes from bare hands to three diamonds in eight lines. For that `collect` digs through natural ground to stone and ore it cannot walk to.
+- Patterns such as `*_log` mean the same everywhere: in the bag, on the ground and in chests.
+- `tools/alone --account` plays with your real account on servers that check accounts. PrismLauncher does the login and starts the game, also without a window.
 - `tools/alone` no longer hangs when it is told to stop twice in a row.
+- When a drop falls below his reach he looks for a lower place to pick it up.
+- Mods that use `sinew.Body.Live` themselves have to give their tick hook `marrow.Data`.
 
 ## 0.0.4
 
