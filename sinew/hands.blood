@@ -263,7 +263,7 @@ fn sweep(mut bot: Bot, at: Pos, want: Items) -> Step<u32> needs { Body } {
     }
     let feet = bot.tick.now.feet
     let rise = d.pos.y - feet.y
-    if flat(feet, d.pos) < 1.9 && rise > -0.6 && rise < 1.6 && settled(bot) {
+    if flat(feet, d.pos) < 1.9 && rise > -0.6 && rise < 0.6 && settled(bot) {
         nudge(mut bot, d.pos)
         if flat(feet, d.pos) < 0.5 { bot.kit.hands.wrong += 1 }
         return if bot.kit.hands.wrong > 30 && room_for(d.item) { bot.lose(d, "I do not get it") } else { .More { why: "picking up" } }
