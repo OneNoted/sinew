@@ -64,10 +64,17 @@ def long_job(g):
     g.check("nothing hangs in the air but the last tree", all(math.dist(spot, way[-1][1:4]) < 14 for spot in left), left)
 
 
-@case("cookbook.diamonds", places=((300, 300), (-1500, 1200)), single=False, named=True)
+COUNTRY = (
+    (300, 300), (-1500, 1200), (320, 320), (224, -224), (2592, -544),
+    (928, -928), (1184, -960), (188, 220), (-64, -64),
+)
+
+
+@case("cookbook.diamonds", places=COUNTRY, single=False, named=True)
 def diamonds(g):
     """From bare hands to three diamonds in untouched country."""
     g.stand()
+    x, y, z = map(math.floor, g.where())
     g.tell("clear Dev")
     g.play()
     said = g.finish(1500)
@@ -75,3 +82,4 @@ def diamonds(g):
     g.check("the script says it is done", said == "Diamonds: done", said)
     g.check("three diamonds", g.bag().get("diamond", 0) >= 3, g.bag())
     g.note("bag", g.bag())
+    g.note("biome", g.saved().biome(x, y, z))

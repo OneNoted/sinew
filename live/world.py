@@ -85,14 +85,19 @@ class World:
         chunk["by_height"] = {part["Y"]: self.unpack(part["block_states"]) for part in chunk["sections"] if "block_states" in part}
         return chunk
 
-    def unpack(self, states):
+    def unpack(self, states, size=4096, minimum=4):
         names = [short(entry if isinstance(entry, str) else entry.get("Name") or entry.get("name") or entry["id"]) for entry in states["palette"]]
         if len(names) == 1:
-            return names * 4096
-        bits = max(4, (len(names) - 1).bit_length())
+            return names * size
+        bits = max(minimum, (len(names) - 1).bit_length())
         each, mask = 64 // bits, (1 << bits) - 1
         found = [names[(word >> (slot * bits)) & mask] for word in states["data"] for slot in range(each)]
-        return found[:4096]
+        return found[:size]
+
+    def biome(self, x, y, z):
+        section = next(s for s in self.chunk(x >> 4, z >> 4)["sections"] if s["Y"] == y >> 4)
+        biomes = self.unpack(section["biomes"], size=64, minimum=1)
+        return biomes[(y & 12) << 2 | (z & 12) | (x & 12) >> 2]
 
     def block(self, x, y, z):
         chunk = self.chunk(x >> 4, z >> 4)
