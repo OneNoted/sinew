@@ -2,7 +2,7 @@ import json
 import math
 import time
 
-from rig import WATER, Tick, case
+from rig import WATER, case, read_tick
 
 SPRINT = 3.56
 LANE = 151
@@ -73,10 +73,10 @@ def flow_course(g):
 
 
 def legs(g):
-    found, start, goal, ticks, answer = [], None, None, [], ""
+    found, goal, ticks, answer = [], None, [], ""
     for mod, line in list(g.me.entries):
         if mod == "eyes" and line[:1].isdigit():
-            ticks.append(Tick(*[float(word) if "." in word or "e" in word else int(word) for word in line.split()]))
+            ticks.append(read_tick(line))
         elif line.startswith("no, "):
             answer = line[4:]
         elif line.startswith("goes "):
@@ -193,7 +193,7 @@ def doors(g):
     g.check("the script says it is done", said == "Doors: done", said)
     g.check("it went to the other end", max(t.z for t in way) > 59.5, max(t.z for t in way))
     g.check("it came back", math.dist(way[-1][1:4], (0.5, LANE, 0.5)) < 0.7, way[-1][1:4])
-    g.check("the iron door is still shut", g.ask(f"execute if block 0 {LANE} 30 iron_door[open=false]", r"Test (passed|failed)").group(1) == "passed")
+    g.check("the iron door is still shut", g.passes(f"if block 0 {LANE} 30 iron_door[open=false]"))
     off, late = misses(g)
     g.note("turns that came a tick late", late)
     g.check("the look-ahead fits the game", not off, off[:5])

@@ -35,8 +35,6 @@ pub struct Stage {
     pub grabbed: bool = true
     /// Ticks until any block breaks.
     pub dig_ticks: u32 = 20
-    /// Where the chest is.
-    pub chest: Pos = Pos { x: 0, y: -999, z: 0 }
     /// What was put into the chest.
     pub stored: u32 = 0
     /// Lines the script wrote in chat.
@@ -65,7 +63,6 @@ pub fn Stage.flat() -> Stage {
 /// Puts a block into the world.
 pub fn Stage.put(mut g: Stage, name: str, at: Pos) {
     let state = if name == "air" { 0u32 } else { g.state(name) }
-    if name == "chest" { g.chest = at }
     if short(name).ends_with("chest") || name == "barrel" { g.crates.push(Crate { at, slots: Vec.filled<marrow.StackHandle>(27, marrow.stack_handle_empty()) }) }
     provide { marrow.SimHost(g.sim) } { marrow.WorldWrite.set_block(0, at.x, at.y, at.z, state) }
 }
@@ -174,6 +171,22 @@ fn Stage.drop(mut g: Stage, item: u64, at: marrow.Vec3d) needs { marrow.WorldWri
     g.drops.push(Drop { id, item, at: spot, from: g.ticks + 10 })
 }
 
+priv fn Stage.take_up(mut g: Stage, here: marrow.Vec3d) needs { marrow.WorldWrite } {
+    let now = g.ticks
+    let i: u64 = 0
+    while i < g.drops.len() {
+        if !g.solid(pos_of(g.drops[i].at).down()) {
+            g.drops[i].at.y -= 1.0
+            let spot = g.drops[i].at
+            let _ = marrow.WorldWrite.entity_set_pose(g.drops[i].id, spot.x, spot.y, spot.z, 0.0, 0.0)
+        }
+        let d = g.drops[i]
+        if now < d.from || !near_enough(d.at, here) || !take_in(g.sim, d.item) { i += 1; continue }
+        let _ = marrow.WorldWrite.entity_despawn(d.id)
+        let _ = try g.drops.remove(i)
+    }
+}
+
 priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.WorldWrite } {
     if g.shown { let was = g.view; g.sim.with_mutex { st => st.yaw = was[0]; st.pitch = was[1] } }
     g.view = g.sim.with_mutex { st => [st.yaw, st.pitch] }
@@ -196,19 +209,7 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     if g.dug >= g.dig_ticks && spot is .Some(b) { g.break_at(b); g.dug = 0 }
     g.mend()
     g.slide()
-    let now = g.ticks
-    let i: u64 = 0
-    while i < g.drops.len() {
-        if !g.solid(pos_of(g.drops[i].at).down()) {
-            g.drops[i].at.y -= 1.0
-            let spot = g.drops[i].at
-            let _ = marrow.WorldWrite.entity_set_pose(g.drops[i].id, spot.x, spot.y, spot.z, 0.0, 0.0)
-        }
-        let d = g.drops[i]
-        if now < d.from || !near_enough(d.at, here) || !take_in(g.sim, d.item) { i += 1; continue }
-        let _ = marrow.WorldWrite.entity_despawn(d.id)
-        let _ = try g.drops.remove(i)
-    }
+    g.take_up(here)
     let bite = g.sim.with_mutex { st => st.players[0].inv[g.slot.to_u64()] }
     g.chewed = if held(keys, marrow.ACTION_USE) && bite.amount > 0 && is_food(bite.key.bits) { g.chewed + 1 } else { 0 }
     let ate = g.chewed == 32

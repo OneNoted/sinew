@@ -5,8 +5,7 @@ from rig import case
 
 def check_block(g, spot, name):
     coords = " ".join(map(str, spot))
-    result = g.ask(f"execute if block {coords} {name}", r"Test (passed|failed)")
-    g.check(f"{name} at {coords}", result.group(1) == "passed", result.group(0))
+    g.check(f"{name} at {coords}", g.passes(f"if block {coords} {name}"))
 
 
 def finish(g, home, done, left=0, seconds=100):
@@ -53,8 +52,7 @@ def deep(g, ores):
     g.hover(g.me, 0.5, -32, 0.5)
     g.tell("clear Dev", "fill 0 -32 0 0 -31 1 air")
     for x, y, z in ores:
-        source = g.ask(f"execute if block {x} {y} {z} deepslate", r"Test (passed|failed)")
-        if source.group(1) == "failed":
+        if not g.passes(f"if block {x} {y} {z} deepslate"):
             check_block(g, (x, y, z), "tuff")
         g.tell(f"setblock {x} {y} {z} deepslate_diamond_ore")
     g.land(g.me, "tp Dev 0.5 -32 0.5 0 0")

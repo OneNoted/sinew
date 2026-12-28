@@ -323,7 +323,7 @@ priv fn still_fits(mut bot: Bot, end: u64) -> bool {
     bot.kit.racer.stops_well(bot.kit.racer.beats.view_of()[..end], bot.kit.racer.beat, bot.kit.body, bot.kit.racer.low, mut bot.kit.ground, mut bot.kit.near)
 }
 
-fn races_on(mut bot: Bot) -> bool needs { Body } {
+fn races_on(mut bot: Bot) -> bool {
     if bot.kit.racer.beat >= bot.kit.racer.beats.len() { return false }
     if !still_fits(mut bot, bot.kit.racer.beats.len()) {
         bot.note("the way ahead has changed at ${here_of(bot).text()}")

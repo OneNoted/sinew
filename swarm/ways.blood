@@ -71,7 +71,7 @@ priv fn remember(mut ways: Ways, mut c: Client, now: u64) {
     if !eligible(c) { let _ = ways.feet.remove(i); return }
     ways.feet.insert(i, location(c.bot))
     if std.mem.replace(mut c.over, false) { keep_road(mut ways, mut c.way) }
-    if c.job.mining && c.bot.v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0 { passage(mut ways, mut c.way, location(c.bot)) }
+    if c.job is .Harvest { mining: true, .. } && c.bot.v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0 { passage(mut ways, mut c.way, location(c.bot)) }
     let trail = c.brain.tunnel_floors()
     for k in c.saved..trail.len() { let _ = ways.floors.insert(trail[k]) }
     c.saved = trail.len()
@@ -131,9 +131,9 @@ priv fn leftover(mut crew: Crew, mut clients: Vec<Client>, now: u64) -> bool {
         let drop = crew.loose.values_view()[k]
         if drop.visits >= 3 { continue }
         let p = drop.at
-        if clients.any({ c => c.job.name == "pickup" && c.job.to is .Some(q) && p.distance(q) < 6.0 }) { continue }
+        if clients.any({ c => c.job is .Pickup { to: q, .. } && p.distance(q) < 6.0 }) { continue }
         for i in 0..clients.len() {
-            if !eligible(clients[i]) || clients[i].luck.stranded || clients[i].luck.trapped || clients[i].luck.rests > now || !clients[i].job.name.is_empty() || crew.swept.contains((id, i)) { continue }
+            if !free(clients[i], now) || crew.swept.contains((id, i)) { continue }
             let distance = location(clients[i].bot).distance(p)
             if distance < best { best = distance; choice = .Some((i, id, p)) }
         }
@@ -143,7 +143,7 @@ priv fn leftover(mut crew: Crew, mut clients: Vec<Client>, now: u64) -> bool {
     drop.visits += 1
     crew.loose.insert(id, drop.clone())
     let _ = crew.swept.insert((id, i))
-    clients[i].job = Job { name: "pickup", to: .Some(p), item: drop.item.clone() }
+    clients[i].job = .Pickup { to: p, item: drop.item.clone() }
     begin(mut clients[i], now)
     true
 }

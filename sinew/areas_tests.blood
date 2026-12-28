@@ -492,10 +492,14 @@ test "areas choose among a thousand pieces as fast as among ten" {
     let best = choose_piece(g.ground, HOME, many, 10.0)
     assert many[best].blocks[0].at.distance(HOME) < 12.0
     provide { std.sys.Host } {
-        let from = std.sys.Clock.now()
-        for _ in 0..20 { let _ = choose_piece(g.ground, HOME, many, 10.0) }
-        let took = (std.sys.Clock.now() - from) / 20
-        let _ = dbg(took)
+        let quickest = [std.u64.MAX; 2]
+        for _ in 0..20 { for (i, n) in [(0u64, 10u64), (1, 1000)] {
+            let from = std.sys.Clock.now()
+            let _ = choose_piece(g.ground, HOME, many.view_of()[..n], 10.0)
+            quickest[i] = std.num.min(quickest[i], std.sys.Clock.now() - from)
+        } }
+        dbg("ten ${quickest[0]} ns, a thousand ${quickest[1]} ns")
+        assert quickest[1] < 30 * quickest[0]
     }
 }
 

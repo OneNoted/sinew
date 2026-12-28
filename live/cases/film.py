@@ -1,3 +1,4 @@
+import functools
 import math
 import subprocess
 import time
@@ -28,19 +29,26 @@ def look_around(g):
         nap(g, 1 / 30)
 
 
+@functools.cache
+def font():
+    return subprocess.run(["fc-match", "monospace", "-f", "%{file}"], capture_output=True, text=True).stdout
+
+
 def text(words, more):
     safe = words.replace("\\", "\\\\\\\\").replace("'", "\\\\\\'").replace(":", "\\:").replace("%", "\\\\%").replace(",", "\\,")
-    font = subprocess.run(["fc-match", "monospace", "-f", "%{file}"], capture_output=True, text=True).stdout
-    return f"drawtext=fontfile={font}:text='{safe}':{more}"
+    return f"drawtext=fontfile={font()}:text='{safe}':{more}"
+
+
+def subtitles(captions):
+    ends = [at for at, _ in captions[1:]] + [1e6]
+    return [text(words, f"fontcolor=white:fontsize=30:box=1:boxcolor=black@0.55:boxborderw=14:x=(w-text_w)/2:y=h-150:enable='between(t,{at:.2f},{min(at + 3.5, end):.2f})'") for (at, words), end in zip(captions, ends)]
 
 
 def finish(raw, out, lines, captions):
     code = [text(line.strip(), f"fontcolor={'0x8FA08A' if line.startswith('///') else 'white'}:fontsize=22:x={110 + 13.2 * (len(line) - len(line.lstrip())):.0f}:y={250 + 38 * i}") for i, line in enumerate(lines)]
     box = f"drawbox=x=70:y=170:w=1140:h={104 + 38 * len(lines)}:color=black@0.62:t=fill"
     card = ",".join([BLUR, box, text("lumberjack/lib.blood", "fontcolor=0x9AD67B:fontsize=20:x=110:y=196"), *code, "fps=60,format=yuv420p,setpts=PTS-STARTPTS"])
-    ends = [at for at, _ in captions[1:]] + [1e6]
-    under = [text(words, f"fontcolor=white:fontsize=30:box=1:boxcolor=black@0.55:boxborderw=14:x=(w-text_w)/2:y=h-150:enable='between(t,{at:.2f},{min(at + 3.2, end):.2f})'") for (at, words), end in zip(captions, ends)]
-    film = ",".join(["scale=1280:720:flags=lanczos", *under, "fps=60,format=yuv420p,setpts=PTS-STARTPTS"])
+    film = ",".join(["scale=1280:720:flags=lanczos", *subtitles(captions), "fps=60,format=yuv420p,setpts=PTS-STARTPTS"])
     first = raw.with_name("first.png")
     command = ["ffmpeg", "-loglevel", "error", "-y"]
     subprocess.run([*command, "-i", raw, "-frames:v", "1", first], check=True)
@@ -96,9 +104,7 @@ def parkour_film(g):
 
 
 def under(raw, out, captions):
-    ends = [at for at, _ in captions[1:]] + [1e6]
-    lines = [text(words, f"fontcolor=white:fontsize=30:box=1:boxcolor=black@0.55:boxborderw=14:x=(w-text_w)/2:y=h-150:enable='between(t,{at:.2f},{min(at + 3.5, end):.2f})'") for (at, words), end in zip(captions, ends)]
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", raw, "-vf", ",".join(["scale=1280:720:flags=lanczos", *lines, "format=yuv420p"]), "-an", "-c:v", "libx264", "-crf", "24", "-preset", "slow", "-movflags", "+faststart", out], check=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", raw, "-vf", ",".join(["scale=1280:720:flags=lanczos", *subtitles(captions), "format=yuv420p"]), "-an", "-c:v", "libx264", "-crf", "24", "-preset", "slow", "-movflags", "+faststart", out], check=True)
 
 
 @case("live.moves", single=False, wide=True, named=True)

@@ -40,7 +40,7 @@ def odd_jobs(g):
 @case("live.odd_job", seconds=300, wide=True)
 def own_screens(g):
     """K belongs to the bag, to the name in an anvil and to the chat while they are open. Whoever opens a screen in a walk has control."""
-    c = Odd(g)
+    g.flat()
     g.tell("fill -12 151 -12 24 166 14 air", "setblock 0 151 -1 white_terracotta", "setblock 2 151 0 anvil", "clear Dev", "give Dev dirt 3")
 
     def silent(what):
@@ -97,7 +97,7 @@ def interrupted_mast(g):
         g.me.press("K")
     said = g.finish(120)
     time.sleep(1)
-    left = [y for y in range(151, 168) if g.ask(f"execute if block 0 {y} 0 dirt", r"Test (passed|failed)").group(1) == "passed"]
+    left = [y for y in range(151, 168) if g.passes(f"if block 0 {y} 0 dirt")]
     g.check("the script says it is done", said == "Mast: done", said)
     g.check("he was taken over ten times", sum("you have control" in line for line in g.lines()) == 10)
     g.check("no dirt is left", not left, left)

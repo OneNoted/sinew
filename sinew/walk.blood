@@ -388,6 +388,17 @@ fn beside(p: marrow.Vec3d, a: marrow.Vec3d, b: marrow.Vec3d) -> f64 {
 
 priv fn Trial.fine(t: Trial, most: f64) -> bool { !t.hurt && !t.sinks && t.fall <= most && t.off < 1.6 }
 
+priv fn loses_way(mut bot: Bot, whole: u64) -> bool needs { Body } {
+    bot.kit.legs.edition = bot.kit.ground.edition
+    for i in bot.kit.legs.next..std.num.min(bot.kit.legs.next + 12, whole + 1) {
+        let c = bot.kit.legs.route[i]
+        if !(bot.kit.ground.reads(c) is .Yes) || !(bot.kit.ground.foot(c).how is .No) || bot.kit.ground.is_wet(c) || bot.kit.ground.holds(c) { continue }
+        bot.kit.legs.route.clear()
+        return true
+    }
+    false
+}
+
 priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } {
     let now = bot.tick.now
     if threads(mut bot, goal) is .Some(step) { return step }
@@ -397,15 +408,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     let last = bot.kit.legs.brink(bot.kit.ground, now.feet)
     bot.kit.legs.end = last
     let ends = last == whole
-    if bot.kit.legs.edition != bot.kit.ground.edition {
-        bot.kit.legs.edition = bot.kit.ground.edition
-        for i in bot.kit.legs.next..std.num.min(bot.kit.legs.next + 12, whole + 1) {
-            let c = bot.kit.legs.route[i]
-            if !(bot.kit.ground.reads(c) is .Yes) || !(bot.kit.ground.foot(c).how is .No) || bot.kit.ground.is_wet(c) || bot.kit.ground.holds(c) { continue }
-            bot.kit.legs.route.clear()
-            return .More { why: "the way changed" }
-        }
-    }
+    if bot.kit.legs.edition != bot.kit.ground.edition && loses_way(mut bot, whole) { return .More { why: "the way changed" } }
     if !ends && flat(now.feet, bot.kit.legs.route[last].middle()) < 1.0 && std.f64.abs(now.feet.y - bot.kit.legs.route[last].y.to_f64()) < 1.0 && bot.kit.ground.is_narrow(bot.kit.legs.route[last], bot.kit.legs.route[last + 1]) {
         bot.kit.legs.rung = last + 1
         bot.kit.legs.since = bot.run.ticks
@@ -434,6 +437,11 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     if opens_door(mut bot, next, last) { return .More { why: "opening a door" } }
     if races(mut bot, bot.kit.legs.next) { return .More { why: "running to ${goal.text()}, ${whole - bot.kit.legs.next} left" } }
     if bot.kit.legs.route.is_empty() { return .More { why: "tries another way" } }
+    steers(mut bot, next, last, goal)
+}
+
+priv fn steers(mut bot: Bot, next: u64, last: u64, goal: Goal) -> Step<bool> {
+    let now = bot.tick.now
     let near = bot.kit.legs.onward(bot.kit.ground, bot.kit.legs.aim, bot.kit.body)
     let spot = bot.kit.legs.route[near].middle()
     if is_beside(bot, last) {
@@ -444,7 +452,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
         }
         return .More { why: "stepping to ${goal.text()}" }
     }
-    let (keys, fine) = if now.in_water { (swims(mut bot, next, last), false) } else { runs(mut bot, next, last) }
+    let (keys, fine) = if now.in_water { (swims(mut bot, next, last), false) } else { runs(mut bot, last) }
     if fine { bot.kit.legs.sure = bot.run.ticks }
     let yaw = now.yaw.to_f64() + bot.kit.legs.steer(now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), swift(bot), now.feet, near, now.in_water, bot.kit.body.bumped)
     bot.tick.hold |= if now.in_water { keys } else { headed(keys, mut bot.kit.gaze.aside, yaw, now.feet, spot) }
@@ -461,11 +469,10 @@ priv fn tries_again(mut bot: Bot, here: Pos, next: u64, goal: Goal) -> Step<bool
     bot.kit.legs.still = 0
     blames(mut bot, spot)
     bot.note("no progress at ${here.text()}, next is ${spot.text()}")
-    let until = bot.run.ticks + 60
     if bot.kit.legs.tries >= TRIES { return .Failed { kind: .Stuck, why: "stuck at ${here.text()} on the way to ${goal.text()}" } }
     bot.kit.legs.route.clear()
-    bot.kit.legs.careful = until
-    return .More { why: "tries another way" }
+    bot.kit.legs.careful = bot.run.ticks + 60
+    .More { why: "tries another way" }
 }
 
 priv fn is_beside(bot: Bot, last: u64) -> bool {
@@ -510,7 +517,7 @@ fn Legs.farthest(l: Legs, g: Ground, from: marrow.Vec3d, next: u64, last: u64, w
     (aim, sure)
 }
 
-priv fn runs(mut bot: Bot, next: u64, last: u64) -> (u32, bool) needs { Body } {
+priv fn runs(mut bot: Bot, last: u64) -> (u32, bool) {
     let now = bot.tick.now
     let run = if now.food > 6 { RUN } else { WALKS }
     let most = bot.rules.most_fall.to_f64() + 0.4
@@ -546,7 +553,7 @@ priv fn runs(mut bot: Bot, next: u64, last: u64) -> (u32, bool) needs { Body } {
     if try_out(mut bot, 0).fine(most) { (0, true) } else { (SINK, false) }
 }
 
-priv fn swims(mut bot: Bot, next: u64, last: u64) -> u32 needs { Body } {
+priv fn swims(mut bot: Bot, next: u64, last: u64) -> u32 {
     let now = bot.tick.now
     let top = pos_of(now.feet)
     for y in [0i32, 1, -1] { if bot.kit.ground.water(top.up(y)) > 0.0 { top = top.up(y); break } }

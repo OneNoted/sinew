@@ -34,7 +34,7 @@ test "a box comes out from the top down and he stands on its floor" {
 }
 
 test "he does not dig his floor away over lava or over a deep hole" {
-    for (what, high) in [("lava", 1i32), ("air", 9)] {
+    for (what, high, why) in [("lava", 1i32, "lava or something unknown below"), ("air", 9, "a drop of 9 blocks below")] {
         let g = Stage.flat()
         defer g.close()
         g.build("stone", at(-6, 40, -6), at(12, 62, 12))
@@ -42,8 +42,9 @@ test "he does not dig his floor away over lava or over a deep hole" {
         digger(mut g)
         let box = area(at(2, 56, 2), at(4, 63, 4))
         provide { marrow.SimHost(g.sim), Body.Live } {
-            let _ = plays(mut g, 3000) { bot => try clears(mut bot, box, 0) }
-            assert g.body.pos.y >= 61.0 && g.block(pos_of(g.body.pos).down()) == "stone"
+            let said = plays(mut g, 3000) { bot => try clears(mut bot, box, 0) }
+            assert said.contains(why) && left_in(g, area(at(2, 61, 2), box.high)).is_empty()
+            assert g.body.pos.y == 61.0 && g.block(pos_of(g.body.pos).down()) == "stone"
         }
     }
 }

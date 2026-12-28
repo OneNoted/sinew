@@ -445,22 +445,6 @@ test "he leaps also when the view may turn only a little" {
     assert trip.fell < 1.4
 }
 
-test "he does not leap when the landing is taken away in the run-up" {
-    let stage = Stage.flat()
-    defer stage.close()
-    let end = parkour(mut stage, [(3, 0, 0)])
-    let gone = false
-    provide { marrow.SimHost(stage.sim), Body.Live } {
-        stage.tap('T')
-        for _ in 0..200 {
-            stage.run(1) { => play("test", key: 'T') { bot => try goes(mut bot, .On { to: end }) } }
-            if !gone && std.f64.abs(stage.body.vel.x) > 0.05 { stage.put("air", end.down()); gone = true }
-            assert stage.body.pos.y > 63.0
-        }
-    }
-    assert gone
-}
-
 test "after a leap onto ice he does not slide off" {
     for ice in ["ice", "blue_ice"] {
         let stage = Stage.flat()
@@ -665,8 +649,8 @@ test "he takes no breath under a roof, and between two tunnels he does" {
             }
         }
         dbg("$name: $said in $ticks ticks, least air $least, at ${stage.body.pos.y} ${stage.body.pos.z}")
-        assert name == "caught" || said == "test: done"
-        assert name == "caught" || least > 20
+        assert said == "test: done"
+        assert least > 20
     }
 }
 

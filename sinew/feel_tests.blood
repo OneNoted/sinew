@@ -72,7 +72,6 @@ fn clicks(mut g: Stage) { g.sim.with_mutex { st => st.mouse_buttons = 1 } }
 fn releases(mut g: Stage) { g.sim.with_mutex { st => st.mouse_buttons = 0 } }
 fn moves_cursor(mut g: Stage) { g.sim.with_mutex { st => st.pointer_x += 9.0 } }
 fn closes_chest(mut g: Stage) { marrow.sim_close_menu(g.sim) }
-fn nothing(mut g: Stage) {}
 
 test "the player takes over in a dig, a meal and an open chest, and the key goes on" {
     let stage = home_with_chores()
@@ -82,19 +81,19 @@ test "the player takes over in a dig, a meal and an open chest, and the key goes
         until_it(mut stage, "a dig") { s => held(s.held, marrow.ACTION_ATTACK) }
         check_grab(mut stage, { g => holds_back(mut g) }) { g => lets_go(mut g) }
         until_it(mut stage, "a dig") { s => held(s.held, marrow.ACTION_ATTACK) }
-        check_grab(mut stage, { g => pulls(mut g) }) { g => nothing(mut g) }
+        check_grab(mut stage, { g => pulls(mut g) }) { _ => () }
         stage.set_food(6)
         until_it(mut stage, "a meal") { s => held(s.held, marrow.ACTION_USE) }
         check_grab(mut stage, { g => holds_back(mut g) }) { g => lets_go(mut g) }
         until_it(mut stage, "a meal") { s => held(s.held, marrow.ACTION_USE) }
-        check_grab(mut stage, { g => pulls(mut g) }) { g => nothing(mut g) }
+        check_grab(mut stage, { g => pulls(mut g) }) { _ => () }
         until_it(mut stage, "an open chest") { s => s.open }
         play_chores(mut stage, 6)
         check_grab(mut stage, { g => clicks(mut g) }) { g => releases(mut g) }
         play_chores(mut stage, 6)
-        check_grab(mut stage, { g => moves_cursor(mut g) }) { g => nothing(mut g) }
+        check_grab(mut stage, { g => moves_cursor(mut g) }) { _ => () }
         play_chores(mut stage, 6)
-        check_grab(mut stage, { g => marrow.sim_tap_key(g.sim, 'E'); closes_chest(mut g) }) { g => nothing(mut g) }
+        check_grab(mut stage, { g => marrow.sim_tap_key(g.sim, 'E'); closes_chest(mut g) }) { _ => () }
         play_chores(mut stage, 600)
     }
     assert last(stage) == "chores: done"

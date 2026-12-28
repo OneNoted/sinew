@@ -44,6 +44,9 @@ body:
 pub service Body
 pub layer Body.Live: Body needs { marrow.Core, marrow.Data, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead }
 
+clear:
+pub fn Bot.clear(mut bot: Bot, where: Area) -> Report needs { Body } fails { Stop }
+
 craft:
 pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop }
 
@@ -167,9 +170,9 @@ pub layer Body.Remote: Body needs { Wire }
 pub fn Bot.predicted(bot: Bot, mut v: marrow.PlayerVitals) -> Option<(marrow.Vec3d, f64)>
 pub fn Bot.tunnel_floors(bot: Bot) -> [Pos] from
 pub fn Bot.new() -> Bot
-pub fn Bot.renew(mut bot: Bot, cx: i32, cz: i32)
-pub struct Terrain { priv shapes: Shapes = Shapes {} }
+pub struct Terrain { priv land: Land = Land { shared: true } }
 pub fn Terrain.new() -> Terrain
+pub fn Terrain.renew(mut t: Terrain, cx: i32, cz: i32)
 pub fn Bot.exchange(mut bot: Bot, mut terrain: Terrain)
 
 script:
@@ -226,7 +229,6 @@ pub struct Stage {
     pub late: bool = false
     pub grabbed: bool = true
     pub dig_ticks: u32 = 20
-    pub chest: Pos = Pos { x: 0, y: -999, z: 0 }
     pub stored: u32 = 0
     pub said: Vec<str> = []
     pub ticks: u64 = 0

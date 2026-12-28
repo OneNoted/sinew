@@ -21,7 +21,7 @@ def reach(g, what, seconds, ready):
 def grab(g, what, touch, let_go=lambda: None):
     before, since = len(g.lines()), g.me.ticks()[-1].n
     touch()
-    said = next((line for line in [g.wait_for_new("paused", 5, before)] if line), "")
+    said = next((line for line in [g.wait_for("paused", 5, before)] if line), "")
     g.check(f"{what}: it says that the player has control", said.endswith("you have control"), g.lines()[before:])
     time.sleep(0.4)
     let_go()
@@ -121,7 +121,7 @@ def edits(g):
         if reach(g, what, 60, ready):
             before, since = len(g.lines()), g.me.ticks()[-1].n
             g.check(f"marrow dev loads the change in {what}", g.edit(old, new), (g.folder / "dev.txt").read_text()[-300:])
-            g.check(f"it goes on after the change in {what}", g.wait_for_new("goes on after", 20, before))
+            g.check(f"it goes on after the change in {what}", g.wait_for("goes on after", 20, before))
             ticks = [t for t in g.me.ticks() if t.n > since]
             g.check(f"it was in {what} when the change came", any(ready(t) for t in ticks))
     said = g.finish(90)

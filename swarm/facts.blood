@@ -20,7 +20,6 @@ priv struct Item {
     stack: u32
     durability: u32
     food: u32
-    saturation: f32
     attributes: Vec<Attribute> = []
     wear: u32 = 0
     tools: Vec<Speed> = []
@@ -38,11 +37,6 @@ priv struct Facts {
     creatures: Vec<Creature> = []
 }
 
-priv fn label(mut r: std.bytes.Reader) -> str fails { Bad } {
-    let n = r.u16_be() ?? fail Bad { why: "cut label" }
-    string(mut r, n.to_u64())?
-}
-
 priv fn real(mut r: std.bytes.Reader) -> f32 fails { Bad } {
     let f = std.f32.from_bits(integer(mut r)?)
     if !f.is_finite() { fail Bad { why: "invalid float" } }
@@ -51,15 +45,15 @@ priv fn real(mut r: std.bytes.Reader) -> f32 fails { Bad } {
 
 priv fn facts(data: [u8]) -> Facts fails { Bad } {
     let r = std.bytes.Reader.new(data)
-    if label(mut r)? != "sinew-1/26.4.1" { fail Bad { why: "run tools/facts for this build" } }
+    if short_text(mut r)? != "sinew-1/26.4.1" { fail Bad { why: "run tools/facts for this build" } }
     let f = Facts {}
     for _ in 0..integer(mut r)? {
         let tags: Vec<u64> = []
-        for _ in 0..integer(mut r)? { tags.push(prim.id_hash_full(label(mut r)?)) }
+        for _ in 0..integer(mut r)? { tags.push(prim.id_hash_full(short_text(mut r)?)) }
         f.tags.push(move tags)
     }
     for _ in 0..integer(mut r)? {
-        let name = label(mut r)?
+        let name = short_text(mut r)?
         let block = integer(mut r)?.to_u64()
         if block >= f.tags.len() { fail Bad { why: "unknown block" } }
         let info = marrow.block_facts_empty()
@@ -82,16 +76,16 @@ priv fn facts(data: [u8]) -> Facts fails { Bad } {
         s.facts.box_count = count
     }
     for _ in 0..integer(mut r)? {
-        let label_text = label(mut r)?
+        let label_text = short_text(mut r)?
         let key = prim.id_hash_full(label_text)
         let stack = integer(mut r)?
         let durability = integer(mut r)?
         let food = integer(mut r)?
-        let saturation = real(mut r)?
-        let item = Item { name: label_text.replace("minecraft:", ""), key, stack, durability, food, saturation }
+        skip(mut r, 4)?
+        let item = Item { name: label_text.replace("minecraft:", ""), key, stack, durability, food }
         for _ in 0..integer(mut r)? {
-            let attr = prim.id_hash_full(label(mut r)?)
-            let slot = label(mut r)?
+            let attr = prim.id_hash_full(short_text(mut r)?)
+            let slot = short_text(mut r)?
             let op = integer(mut r)?
             let amount = std.f64.from_bits(word(mut r)?)
             item.attributes.push(Attribute { key: attr, slot, op, amount })
@@ -106,7 +100,7 @@ priv fn facts(data: [u8]) -> Facts fails { Bad } {
         f.items.push(move item)
     }
     for _ in 0..integer(mut r)? {
-        let key = prim.id_hash_full(label(mut r)?)
+        let key = prim.id_hash_full(short_text(mut r)?)
         let width = real(mut r)?
         let height = real(mut r)?
         let eye = real(mut r)?

@@ -12,6 +12,7 @@ priv struct Bot {
     finished: bool = false
     report: str = ""
     layer: i32 = 320
+    floor: i32 = -64
     own: u64 = 0
     uid: (u64, u64) = no_uuid()
     v: marrow.PlayerVitals = healthy()
@@ -77,12 +78,7 @@ priv fn login(mut b: Bot, id: u64, mut r: std.bytes.Reader) fails { Bad } {
         2 => {
             b.uid = uuid(mut r)?
             let _ = text(mut r, 64)?
-            let count = bounded(mut r, 1024)?
-            for _ in 0..count {
-                let _ = text(mut r, 256)?
-                let _ = text(mut r, 131068)?
-                if byte(mut r)? != 0 { let _ = text(mut r, 131068)? }
-            }
+            pass_properties(mut r, 1024)?
             skip(mut r, 16)?
             let flags = byte(mut r)?
             empty(mut b.out, 3)?

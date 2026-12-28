@@ -30,7 +30,7 @@ def result(g, kills):
     health = g.ask("data get entity Dev Health", r"entity data: ([\d.]+)f").group(1)
     g.check("the player lived", float(health) > 0, health)
     g.note("health", health)
-    g.check("the shield is in the other hand", g.ask("execute if items entity Dev weapon.offhand shield", "Test (passed|failed)").group(1) == "passed")
+    g.check("the shield is in the other hand", g.passes("if items entity Dev weapon.offhand shield"))
 
 
 def duel(g, kind):

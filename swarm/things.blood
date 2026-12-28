@@ -61,6 +61,15 @@ priv fn uuid(mut r: std.bytes.Reader) -> (u64, u64) fails { Bad } {
     (high, word(mut r)?)
 }
 
+priv fn pass_properties(mut r: std.bytes.Reader, limit: u64) fails { Bad } {
+    let count = bounded(mut r, limit)?
+    for _ in 0..count {
+        let _ = text(mut r, 256)?
+        let _ = text(mut r, 131068)?
+        if byte(mut r)? != 0 { let _ = text(mut r, 131068)? }
+    }
+}
+
 priv fn players(mut scene: Scene, remove: bool, mut r: std.bytes.Reader) fails { Bad } {
     let flags = if remove { 0u8 } else { byte(mut r)? }
     let count = bounded(mut r, 4096)?
@@ -70,12 +79,7 @@ priv fn players(mut scene: Scene, remove: bool, mut r: std.bytes.Reader) fails {
         if flags & 1 != 0 {
             scene.players.insert(key, text(mut r, 64)?)
             if scene.players.len() > 4096 { fail Bad { why: "too many players" } }
-            let n = bounded(mut r, 256)?
-            for _ in 0..n {
-                let _ = text(mut r, 256)?
-                let _ = text(mut r, 131068)?
-                if byte(mut r)? != 0 { let _ = text(mut r, 131068)? }
-            }
+            pass_properties(mut r, 256)?
         }
         if flags & 2 != 0 && byte(mut r)? != 0 {
             skip(mut r, 24)?
@@ -164,71 +168,77 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
         return
     }
     let who = number(mut r)?
-    if id == 102 && who == own {
-        let index = byte(mut r)?
-        if index == 0 && number(mut r)? == 0 {
-            skip(mut r, 1)?
-            index = byte(mut r)?
-        }
-        if index == 1 && number(mut r)? == 1 { vitals.air = number(mut r)?.to_i32() }
-        return
-    }
-    if id == 1 {
-        let uid = uuid(mut r)?
-        let kind = number(mut r)?
-        let size = f.creatures.get(kind) ?? return
-        if scene.alone && creature_flags(size.key) & marrow.ENTITY_FLAG_HOSTILE == 0 { return }
-        let pos = point(mut r)?
-        let vel = motion(mut r)?
-        let pitch = angle(mut r)?
-        let yaw = angle(mut r)?
-        let flags = creature_flags(size.key)
-        let info = marrow.EntityInfo { type_hash: size.key, dim: 0, flags, pos, vel, bb_min: zero, bb_max: zero, yaw, pitch, health: if flags == 0 { 0.0 } else { 20.0 } }
-        if scene.entities.len() >= 4096 { fail Bad { why: "too many entities" } }
-        scene.entities.insert(who, Thing { uuid: uid, size, info })
-    }
+    if id == 102 && who == own { own_air(mut vitals, mut r)?; return }
+    if id == 1 { appear(mut scene, who, f, mut r)? }
     let slot = scene.entities.index_of_opt(who) ?? return
     let all = scene.entities.values_view_mut()
+    alter_entity(mut all[slot], f, spells, id, mut r)?
+}
+
+priv fn own_air(mut vitals: marrow.PlayerVitals, mut r: std.bytes.Reader) fails { Bad } {
+    let index = byte(mut r)?
+    if index == 0 && number(mut r)? == 0 {
+        skip(mut r, 1)?
+        index = byte(mut r)?
+    }
+    if index == 1 && number(mut r)? == 1 { vitals.air = number(mut r)?.to_i32() }
+}
+
+priv fn appear(mut scene: Scene, who: u64, f: Facts, mut r: std.bytes.Reader) fails { Bad } {
+    let uid = uuid(mut r)?
+    let size = f.creatures.get(number(mut r)?) ?? return
+    let flags = creature_flags(size.key)
+    if scene.alone && flags & marrow.ENTITY_FLAG_HOSTILE == 0 { return }
+    let pos = point(mut r)?
+    let vel = motion(mut r)?
+    let pitch = angle(mut r)?
+    let yaw = angle(mut r)?
+    if scene.entities.len() >= 4096 { fail Bad { why: "too many entities" } }
+    let info = marrow.EntityInfo { type_hash: size.key, dim: 0, flags, pos, vel, bb_min: zero, bb_max: zero, yaw, pitch, health: if flags == 0 { 0.0 } else { 20.0 } }
+    scene.entities.insert(who, Thing { uuid: uid, size, info })
+}
+
+priv fn alter_entity(mut e: Thing, f: Facts, spells: [u64], id: u64, mut r: std.bytes.Reader) fails { Bad } {
     match id {
         55 | 56 => {
             let head = bounded(mut r, 513)?
             let n = head >> 1
-            all[slot].lands(head & 1 != 0)
+            e.lands(head & 1 != 0)
             if n > 0 { skip(mut r, 1)? }
             for _ in 0..std.num.max(n, 1) {
                 if n > 0 { let _ = number(mut r)? }
-                all[slot].info.pos.x += short(mut r)?.to_f64() / 4096.0
-                all[slot].info.pos.y += short(mut r)?.to_f64() / 4096.0
-                all[slot].info.pos.z += short(mut r)?.to_f64() / 4096.0
+                e.info.pos.x += short(mut r)?.to_f64() / 4096.0
+                e.info.pos.y += short(mut r)?.to_f64() / 4096.0
+                e.info.pos.z += short(mut r)?.to_f64() / 4096.0
             }
-            if id == 56 { all[slot].info.yaw = angle(mut r)?; all[slot].info.pitch = angle(mut r)? }
+            if id == 56 { e.info.yaw = angle(mut r)?; e.info.pitch = angle(mut r)? }
         }
-        58 => { let on = byte(mut r)? != 0; all[slot].lands(on); all[slot].info.yaw = angle(mut r)?; all[slot].info.pitch = angle(mut r)? }
+        58 => { let on = byte(mut r)? != 0; e.lands(on); e.info.yaw = angle(mut r)?; e.info.pitch = angle(mut r)? }
         36 => {
-            if bounded(mut r, 1)? == 0 { all[slot].info.pos = point(mut r)? }
+            if bounded(mut r, 1)? == 0 { e.info.pos = point(mut r)? }
             else {
                 let count = bounded(mut r, 256)?
-                for _ in 0..count { all[slot].info.pos = point(mut r)?; let _ = number(mut r)? }
+                for _ in 0..count { e.info.pos = point(mut r)?; let _ = number(mut r)? }
                 skip(mut r, 1)?
             }
-            all[slot].info.yaw = real(mut r)?
-            all[slot].info.pitch = real(mut r)?
+            e.info.yaw = real(mut r)?
+            e.info.pitch = real(mut r)?
             skip(mut r, 4)?
             let on = byte(mut r)? != 0
-            all[slot].lands(on)
+            e.lands(on)
         }
-        102 => metadata(mut all[slot], f, spells, mut r)?
-        104 => all[slot].info.vel = motion(mut r)?
+        102 => metadata(mut e, f, spells, mut r)?
+        104 => e.info.vel = motion(mut r)?
         105 => {
             for _ in 0..8 {
                 let hand = byte(mut r)?
                 let .Ok(s) = try stack(mut r, spells) else {
-                    all[slot].main = marrow.stack_handle_empty()
-                    all[slot].off = marrow.stack_handle_empty()
+                    e.main = marrow.stack_handle_empty()
+                    e.off = marrow.stack_handle_empty()
                     return
                 }
-                if hand & 127 == 0 { all[slot].main = s.handle(f) }
-                if hand & 127 == 1 { all[slot].off = s.handle(f) }
+                if hand & 127 == 0 { e.main = s.handle(f) }
+                if hand & 127 == 1 { e.off = s.handle(f) }
                 if hand < 128 { break }
             }
         }
@@ -237,16 +247,16 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
             let (yaw, pitch) = (real(mut r)?, real(mut r)?)
             let rel = integer(mut r)?
             let on = byte(mut r)? != 0
-            let was = all[slot].info
-            all[slot].info.pos = marrow.Vec3d { x: pos.x + (if rel & 1 != 0 { was.pos.x } else { 0.0 }), y: pos.y + (if rel & 2 != 0 { was.pos.y } else { 0.0 }), z: pos.z + (if rel & 4 != 0 { was.pos.z } else { 0.0 }) }
-            all[slot].info.vel = marrow.Vec3d { x: vel.x + (if rel & 32 != 0 { was.vel.x } else { 0.0 }), y: vel.y + (if rel & 64 != 0 { was.vel.y } else { 0.0 }), z: vel.z + (if rel & 128 != 0 { was.vel.z } else { 0.0 }) }
-            all[slot].info.yaw = yaw + (if rel & 8 != 0 { was.yaw } else { 0.0 })
-            all[slot].info.pitch = pitch + (if rel & 16 != 0 { was.pitch } else { 0.0 })
-            all[slot].lands(on)
+            let was = e.info
+            e.info.pos = marrow.Vec3d { x: pos.x + (if rel & 1 != 0 { was.pos.x } else { 0.0 }), y: pos.y + (if rel & 2 != 0 { was.pos.y } else { 0.0 }), z: pos.z + (if rel & 4 != 0 { was.pos.z } else { 0.0 }) }
+            e.info.vel = marrow.Vec3d { x: vel.x + (if rel & 32 != 0 { was.vel.x } else { 0.0 }), y: vel.y + (if rel & 64 != 0 { was.vel.y } else { 0.0 }), z: vel.z + (if rel & 128 != 0 { was.vel.z } else { 0.0 }) }
+            e.info.yaw = yaw + (if rel & 8 != 0 { was.yaw } else { 0.0 })
+            e.info.pitch = pitch + (if rel & 16 != 0 { was.pitch } else { 0.0 })
+            e.lands(on)
         }
         _ => ()
     }
-    let p = all[slot].info.pos
+    let p = e.info.pos
     if std.f64.abs(p.x) > 32000000.0 || std.f64.abs(p.y) > 32000000.0 || std.f64.abs(p.z) > 32000000.0 { fail Bad { why: "entity outside world" } }
-    box_entity(mut all[slot])
+    box_entity(mut e)
 }
