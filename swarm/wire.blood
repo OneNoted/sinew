@@ -47,8 +47,8 @@ priv fn text(mut r: std.bytes.Reader, limit: u64) -> str fails { Bad } {
 
 priv const LONGEST_LINE: u64 = 4096
 
-priv fn nbt_name(mut r: std.bytes.Reader) -> str fails { Bad } {
-    let n = r.u16_be() ?? fail Bad { why: "cut NBT name" }
+priv fn short_text(mut r: std.bytes.Reader) -> str fails { Bad } {
+    let n = r.u16_be() ?? fail Bad { why: "cut name" }
     string(mut r, n.to_u64())?
 }
 
@@ -90,7 +90,7 @@ priv fn nbt(mut r: std.bytes.Reader, tag: u8, depth: u64, mut line: str) fails {
     if depth > 16 { fail Bad { why: "nested text" } }
     match tag {
         8 => {
-            let part = nbt_name(mut r)?
+            let part = short_text(mut r)?
             if line.len() + part.len() <= LONGEST_LINE { line.push(part) }
         }
         9 => {
@@ -103,7 +103,7 @@ priv fn nbt(mut r: std.bytes.Reader, tag: u8, depth: u64, mut line: str) fails {
             loop {
                 let kind = byte(mut r)?
                 if kind == 0 { break }
-                let name = nbt_name(mut r)?
+                let name = short_text(mut r)?
                 if name == "" || name == "text" || name == "translate" || name == "extra" || name == "with" { nbt(mut r, kind, depth + 1, mut line)? }
                 else { pass_nbt(mut r, kind, depth + 1)? }
             }

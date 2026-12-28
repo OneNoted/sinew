@@ -26,8 +26,7 @@ priv fn registry(mut book: Book, mut r: std.bytes.Reader) fails { Bad } {
     for _ in 0..count {
         book.spells.push(prim.id_hash_full(text(mut r, 256)?))
         if byte(mut r)? != 0 {
-            let tag = byte(mut r)?
-            pass_nbt(mut r, tag, 0)?
+            pass_tag(mut r)?
         }
     }
 }
@@ -93,8 +92,7 @@ priv fn display(book: Book, f: Facts, mut r: std.bytes.Reader, depth: u32) -> (u
     if kind == 3 { let _ = number(mut r)? }
     if kind == 8 && number(mut r)? == 0 {
         let _ = text(mut r, 256)?
-        let tag = byte(mut r)?
-        pass_nbt(mut r, tag, 0)?
+        pass_tag(mut r)?
         skip(mut r, 1)?
     }
     a
