@@ -258,26 +258,26 @@ fn Bot.bore_to(mut bot: Bot, block: Block, o: Mine) needs { Body } fails { Stop 
 
 fn Bot.dig_way(mut bot: Bot, target: Pos, o: Mine) needs { Body } fails { Stop } {
     let _ = bot.drive<bool>("start to dig", 1) { bot => bot.kit.shut.clear(); .Done { value: true } }?
-    let turned: u32 = 0
     for _ in 0..64 {
-        let path = bot.route_to(target)?
-        bot.keep_floor(path[0])?
-        let blocked: Option<(Pos, str)> = .None
-        for i in 1..path.len() {
-            let to = path[i]
-            bot.dig_step(path[i - 1], to, o) catch {
-                Stop.Trouble { kind: .Danger | .Blocked | .NoPath, why } => { blocked = .Some((to, why)); break },
-                _ => ?,
+        let reached = bot.part<bool>("tunnel towards ${target.text()}") { bot =>
+            let path = bot.route_to(target)?
+            bot.keep_floor(path[0])?
+            for i in 1..path.len() {
+                let to = path[i]
+                bot.dig_step(path[i - 1], to, o) catch {
+                    Stop.Trouble { kind: .Danger | .Blocked | .NoPath, why } => {
+                        return bot.drive<bool>("take another way", 1) { bot =>
+                            if bot.kit.shut.len() >= 3 { return .Failed { kind: .Danger, why: why.clone() } }
+                            bot.kit.shut.push(to)
+                            .Done { value: false }
+                        }?
+                    },
+                    _ => ?,
+                }
             }
-        }
-        if blocked is .Some(b) {
-            turned += 1
-            if turned > 3 { fail .Trouble { kind: .Danger, why: b.1.clone() } }
-            let shut = b.0
-            let _ = bot.drive<bool>("take another way", 1) { bot => bot.kit.shut.push(shut); .Done { value: true } }?
-            continue
-        }
-        if faces(path[path.len() - 1], target) { return }
+            faces(path[path.len() - 1], target)
+        }?
+        if reached { return }
     }
     fail .Trouble { kind: .NoPath, why: "the tunnel is too long" }
 }
