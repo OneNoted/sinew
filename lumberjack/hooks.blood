@@ -1,6 +1,6 @@
 namespace lumberjack
 
-pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead } {
+pub fn on_client_tick() needs { marrow.Core, marrow.Data, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead } {
     provide { sinew.Body.Live } { sinew.play("Lumberjack", key: 'K') { bot => try script(mut bot) } }
 }
 

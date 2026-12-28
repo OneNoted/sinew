@@ -83,6 +83,7 @@ struct Kit {
     racer: Racer = Racer {}
     hands: Hands = Hands {}
     book: Book = Book {}
+    patterns: Map<str, Vec<u64>> = Map.new()
     combat: Combat = Combat {}
     scan: Scan = Scan {}
     survey: Survey = Survey {}

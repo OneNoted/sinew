@@ -127,8 +127,8 @@ priv fn short_of(why: str, item: str, have: u32, count: u32, left: u32) -> str {
 }
 
 fn Bot.check_room(mut bot: Bot, item: str, have: u32, count: u32) needs { Body } fails { Stop } {
-    let _ = bot.drive<bool>("room for $item", 1) { _ =>
-        if room_for(hash_of(item)) { .Done { value: true } } else { .Failed { kind: .Full, why: "the bag is full, I have $have of $count $item" } }
+    let _ = bot.drive<bool>("room for $item", 1) { bot =>
+        if bot.items(item).room() { .Done { value: true } } else { .Failed { kind: .Full, why: "the bag is full, I have $have of $count $item" } }
     }?
 }
 
@@ -170,7 +170,7 @@ priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) 
 
 /// Looks at two more trees and answers with the cheapest one when all were looked at.
 priv fn Bot.compare(mut bot: Bot, item: str, count: u32, source: str, radius: u32) -> Step<Block> needs { Body } {
-    let need = std.u32.saturating_sub(count, bag_count(hash_of(item)))
+    let need = std.u32.saturating_sub(count, bot.items(item).count())
     for _ in 0..2 {
         let i = bot.tick.phase.to_u64() - 1
         let .Some(b) = bot.kit.hands.found.get_cloned(i) else {
@@ -205,15 +205,15 @@ pub fn Bot.pick_up(mut bot: Bot, at: Pos, item: str = "*") needs { Body } fails 
 
 /// Picks up one kind of item around a place, leaves the rest where it is and answers how many nobody can get at.
 fn Bot.pick(mut bot: Bot, item: str, at: Pos) -> u32 needs { Body } fails { Stop } {
-    let want: u64 = if item == "*" { 0 } else { hash_of(item) }
     bot.work<u32>("pick up $item at ${at.text()}", 900) { bot =>
         if bot.fresh { bot.kit.hands.start() }
+        let want = bot.items(item)
         sweep(mut bot, at, want)
     }?
 }
 
 /// One tick of picking up what lies around a place. Answers how many nobody can get at.
-fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
+fn sweep(mut bot: Bot, at: Pos, want: Items) -> Step<u32> needs { Body } {
     let .Some(d) = drop_near(bot, at, want) else {
         bot.tick.phase += 1
         let left = bot.kit.hands.lost.len().to_u32()
@@ -539,7 +539,7 @@ fn nudge(mut bot: Bot, to: marrow.Vec3d) {
 @derive(Copy)
 struct Dropped { id: u64, item: u64, pos: marrow.Vec3d, falls: bool }
 
-fn drop_near(bot: Bot, to: Pos, want: u64) -> Option<Dropped> needs { Body } {
+fn drop_near(bot: Bot, to: Pos, want: Items) -> Option<Dropped> needs { Body } {
     let ids: [ai.EntityId; 64] = [ai.ENTITY_NULL; 64]
     let (item, c) = (hash_of("item"), to.middle())
     let n = Body.entity_query_box(bot.kit.dim, marrow.Vec3d { x: c.x - 6.0, y: c.y - 8.0, z: c.z - 6.0 }, marrow.Vec3d { x: c.x + 6.0, y: c.y + 12.0, z: c.z + 6.0 }, mut ids)
@@ -548,7 +548,7 @@ fn drop_near(bot: Bot, to: Pos, want: u64) -> Option<Dropped> needs { Body } {
         let .Some(e) = Body.entity_get(ids[i]) else { continue }
         if e.type_hash != item || apart(e.pos, bot.tick.now.feet) >= far || bot.kit.hands.lost.contains(ids[i].bits) { continue }
         let what = Body.entity_item(ids[i], marrow.ENTITY_HAND_MAIN).key.bits
-        if want != 0 && what != want { continue }
+        if !want.has(what) { continue }
         far = apart(e.pos, bot.tick.now.feet)
         best = .Some(Dropped { id: ids[i].bits, item: what, pos: e.pos, falls: e.flags & marrow.ENTITY_FLAG_ON_GROUND == 0 })
     }

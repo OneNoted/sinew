@@ -117,7 +117,7 @@ pub fn Bot.clean_up(mut bot: Bot) needs { Body } fails { Stop } {
         for p in mine { bot.dig(p.at) catch { Stop.Trouble { why, .. } => { left += 1; reason = why.clone() }, _ => ? } }
         let _ = bot.work<u32>("pick up my blocks", 900) { bot =>
             if bot.fresh { bot.kit.hands.start() }
-            for p in mine { if drop_near(bot, p.at, p.item).is_some() { return sweep(mut bot, p.at, p.item) } }
+            for p in mine { if drop_near(bot, p.at, Items { key: p.item }).is_some() { return sweep(mut bot, p.at, Items { key: p.item }) } }
             bot.tick.phase += 1
             if bot.tick.phase > 6 { .Done { value: 0 } } else { .More { why: "waiting for the items" } }
         }?

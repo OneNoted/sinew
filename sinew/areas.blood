@@ -500,7 +500,7 @@ priv fn Bot.take_ore(mut bot: Bot, b: Block, o: Mine) needs { Body } fails { Sto
     if lost == 0 { return }
     let drop = bot.drive<Option<Pos>>("where the ore fell", 1) { bot =>
         bot.kit.hands.lost.clear()
-        let item = drop_near(bot, p, hash_of(product(b.name))) ?? drop_near(bot, p, hash_of(b.name)) ?? Dropped { id: 0, item: 0, pos: ZERO, falls: false }
+        let item = drop_near(bot, p, Items { key: hash_of(product(b.name)) }) ?? drop_near(bot, p, Items { key: hash_of(b.name) }) ?? Dropped { id: 0, item: 0, pos: ZERO, falls: false }
         .Done { value: if item.id == 0 { .None } else { .Some(pos_of(item.pos)) } }
     }?
     let .Some(c) = drop else { return }

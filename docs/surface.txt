@@ -33,7 +33,7 @@ pub struct From {
     pub at: Option<Pos> = .None
 }
 pub fn Bot.count(mut bot: Bot, item: str) -> u32 needs { Body } fails { Stop }
-pub fn Bot.bag(mut bot: Bot) -> Vec<Stack> needs { Body } fails { Stop }
+pub fn Bot.bag(mut bot: Bot, item: str = "*") -> Vec<Stack> needs { Body } fails { Stop }
 pub fn Bot.store(mut bot: Bot, item: str, o: Store = Store {}) needs { Body } fails { Stop }
 pub fn Bot.take(mut bot: Bot, item: str, count: u32, o: From = From {}) needs { Body } fails { Stop }
 pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
@@ -42,7 +42,7 @@ pub fn Bot.equip(mut bot: Bot, item: str) needs { Body } fails { Stop }
 
 body:
 pub service Body
-pub layer Body.Live: Body needs { marrow.Core, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead }
+pub layer Body.Live: Body needs { marrow.Core, marrow.Data, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead }
 
 craft:
 pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop }
