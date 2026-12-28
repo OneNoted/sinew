@@ -46,7 +46,6 @@ test "craft waits for recipes that a busy server opens late" {
     defer g.close()
     teach(mut g, 1, "oak_planks", 4, 1, ["oak_log"])
     teach(mut g, 3, TABLE, 1, 2, Vec.filled(4, "oak_planks"))
-    g.sim.with_mutex { st => marrow.sim_set_item_tooltip_lines(mut st, hash_of("wooden_pickaxe"), 0, [marrow.SimTooltipHookLine { text: "Wooden Pickaxe", flags: 0, rgba: 0 }]) }
     g.give(2, "oak_log", 3)
     provide { marrow.SimHost(g.sim), Body.Live } {
         g.tap('T')
@@ -69,7 +68,6 @@ test "craft waits for the recipe when the stick is in the bag before it" {
     teach(mut g, 1, "oak_planks", 4, 1, ["oak_log"])
     teach(mut g, 2, "stick", 4, 1, ["oak_planks", "oak_planks"])
     teach(mut g, 3, TABLE, 1, 2, Vec.filled(4, "oak_planks"))
-    g.sim.with_mutex { st => marrow.sim_set_item_tooltip_lines(mut st, hash_of("wooden_pickaxe"), 0, [marrow.SimTooltipHookLine { text: "Wooden Pickaxe", flags: 0, rgba: 0 }]) }
     g.give(1, "stick", 2)
     g.give(2, "oak_log", 2)
     provide { marrow.SimHost(g.sim), Body.Live } {

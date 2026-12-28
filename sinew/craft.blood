@@ -3,6 +3,8 @@ namespace sinew
 const TABLE: str = "crafting_table"
 const LESSON: u32 = 60
 
+priv fn is_wooden_tool(item: str) -> bool { item is "wooden_axe" | "wooden_pickaxe" | "wooden_shovel" | "wooden_sword" | "wooden_hoe" }
+
 /// The recipe book of the player, sorted by what comes out. It is read again only when it changed.
 struct Book {
     revision: u64 = 0
@@ -189,7 +191,7 @@ priv fn cheapest(ways: Vec<Bill>) -> Option<Bill> {
 /// The game opens some recipes only when the player has held something made of wood. This makes that first.
 priv fn unlock(mut book: Book, bag: Bill, item: str) -> Option<Bill> needs { Body } {
     let stick = hash_of("stick")
-    if item != "stick" && (!item.starts_with("wooden_") || ingredient(hash_of(item)) == "ingredient") { return .None }
+    if item != "stick" && !is_wooden_tool(item) && (!item.starts_with("wooden_") || ingredient(hash_of(item)) == "ingredient") { return .None }
     let order = Order {}
     if book.by_item.contains(stick) {
         if (bag.bag.get(stick) ?? 0) > 0 { return .None }

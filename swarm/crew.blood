@@ -253,7 +253,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
                 let end = c.brain.standing()
                 if c.job.name == "climb" { climbed(mut c, end.doing, now) } else if walled_in(end.doing) { c.trapped = true; c.approached = false }
                 release_visit(mut crew, mut c, end.doing)
-            } else if overdue(c, 2400) {
+            } else if overdue(c, if c.job.name == "pickup" { 900 } else { 2400 }) {
                 if c.job.name == "climb" { climbed(mut c, "time limit", now) }
                 release_visit(mut crew, mut c, "time limit")
                 stop_work(mut c)?
