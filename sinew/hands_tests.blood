@@ -89,3 +89,22 @@ test "pickup follows a drop that falls below the chosen spot" {
         assert g.carries("crafting_table") == 1
     }
 }
+
+test "a dig that never started gets a fresh press" {
+    let g = Stage.flat()
+    defer g.close()
+    let p = at(0, 64, 2)
+    g.put("dirt", p)
+    g.grabbed = false
+    g.dig_ticks = 5
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        let held_once = false
+        for _ in 0..250 {
+            g.run(1) { => play("test", key: 'T') { bot => try bot.dig(p) } }
+            if held(marrow.sim_mod_held_actions(g.sim), marrow.ACTION_ATTACK) { held_once = true }
+            else if held_once { g.grabbed = true }
+        }
+        assert g.block(p) == "air"
+    }
+}
