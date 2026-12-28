@@ -1,8 +1,7 @@
 import math
-import time
 
 from cases.work import chest_beside, hanging
-from rig import Tick, case, held
+from rig import case, held, read_tick
 
 MINUTES = 15
 
@@ -15,7 +14,7 @@ def pauses(g):
             continue
         if not line[:1].isdigit():
             continue
-        now = Tick(*[float(word) if "." in word or "e" in word else int(word) for word in line.split()])
+        now = read_tick(line)
         if now.n < g.first:
             continue
         idle = before and not held(now) and not now.screen and math.dist(now[1:6], before[1:6]) < 0.02

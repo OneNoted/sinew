@@ -23,7 +23,7 @@ def iron_pick(g):
     g.check("crafted", said == "Make pick: done", said)
     bag = g.bag()
     g.check("one iron pickaxe", bag == {"iron_pickaxe": 1}, bag)
-    g.check("the table is still there", g.ask("execute if block 3 151 0 crafting_table", "Test (passed|failed)").group(1) == "passed")
+    g.check("the table is still there", g.passes("if block 3 151 0 crafting_table"))
 
 
 @case("live.make_pick")
@@ -61,4 +61,4 @@ def make_furnace(g):
     g.check("smelted", said == "Smelt iron: done", said)
     bag = g.bag()
     g.check("two planks burned and the furnace came back", bag == {"iron_ingot": 2, "raw_iron": 1, "oak_planks": 2, "furnace": 1, "iron_pickaxe": 1}, bag)
-    g.check("the table is still there", g.ask("execute if block 3 151 0 crafting_table", "Test (passed|failed)").group(1) == "passed")
+    g.check("the table is still there", g.passes("if block 3 151 0 crafting_table"))

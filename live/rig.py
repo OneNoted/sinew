@@ -12,7 +12,7 @@ from pathlib import Path
 
 import common
 from game import end_of, launch, start
-from world import World, count
+from world import World
 
 CASES = {}
 Case = namedtuple("Case", "name play about script places friend seconds single server more blurs address wide named alone runner")
@@ -127,15 +127,16 @@ class Film:
 
     def shoot(self):
         gate = json.loads((self.game.me.game / ".marrow/control.json").read_text())
+        door = http.client.HTTPConnection("127.0.0.1", gate["port"], timeout=20)
         began, picture = time.time(), b""
         while not self.over:
             due = began + self.taken * self.game.me.slower / 60
             time.sleep(max(0, due - time.time()))
             if time.time() < due + self.game.me.slower / 60 or not picture:
-                door = http.client.HTTPConnection("127.0.0.1", gate["port"], timeout=20)
                 door.request("GET", "/screenshot", headers={"Authorization": "Bearer " + gate["token"]})
                 answer = door.getresponse()
                 found = answer.read()
+                door.close()
                 if answer.status == 200:
                     picture = found
             else:
@@ -221,11 +222,7 @@ class Client:
             end_of(self.process, 90)
 
     def ticks(self):
-        found = []
-        for mod, line in list(self.entries):
-            if mod == "eyes" and line[:1].isdigit():
-                found.append(Tick(*[float(word) if "." in word or "e" in word else int(word) for word in line.split()]))
-        return found
+        return [read_tick(line) for mod, line in list(self.entries) if mod == "eyes" and line[:1].isdigit()]
 
 
 class Game:
@@ -258,17 +255,14 @@ class Game:
         self.tell(line)
         return until(lambda: re.search(answer, self.server.text()[before:]), seconds, f"an answer to /{line}")
 
+    def passes(self, test):
+        return self.ask(f"execute {test}", r"Test (passed|failed)").group(1) == "passed"
+
     def where(self, who="Dev"):
         return tuple(float(part) for part in self.ask(f"data get entity {who} Pos", rf"{who} has the following entity data: \[(\S+)d, (\S+)d, (\S+)d\]").groups())
 
     def bag(self, who="Dev"):
-        text = self.ask(f"data get entity {who} Inventory", rf"{who} has the following entity data: (\[.*\])").group(1)
-        found = {}
-        for one in re.split(r"(?=\{)", text):
-            name, number = re.search(r'id: "minecraft:(\w+)"', one), re.search(r"count: (\d+)", one)
-            if name:
-                found[name.group(1)] = found.get(name.group(1), 0) + (int(number.group(1)) if number else 1)
-        return found
+        return item_counts(self.ask(f"data get entity {who} Inventory", rf"{who} has the following entity data: (\[.*\])").group(1))
 
     def chat(self, who="Dev"):
         return re.findall(rf"\[Server thread/INFO\]: (?:\[Not Secure\] )?<{who}> (.*)", (self.server or self.me).text())
@@ -279,11 +273,11 @@ class Game:
         self.calm()
         self.hover(one, x + 0.5, 200, z + 0.5)
         for x in range(x, x + 24, 3):
-            top = f"execute in overworld positioned {x}.5 0 {z}.5 positioned over motion_blocking_no_leaves"
-            on_a_log, free = (self.ask(f"{top} if block {test}", r"Test (passed|failed)").group(1) == "passed" for test in ("~ ~-1 ~ #minecraft:logs", "~ ~1 ~ air"))
+            top = f"in overworld positioned {x}.5 0 {z}.5 positioned over motion_blocking_no_leaves"
+            on_a_log, free = (self.passes(f"{top} if block {test}") for test in ("~ ~-1 ~ #minecraft:logs", "~ ~1 ~ air"))
             if free and not on_a_log:
                 break
-        self.land(one, f"{top} run tp {one.name} ~ ~ ~")
+        self.land(one, f"execute {top} run tp {one.name} ~ ~ ~")
 
     def flat(self, height=150, length=24, floor="stone"):
         self.calm()
@@ -328,13 +322,7 @@ class Game:
     def lines(self):
         return [line for mod, line in list(self.me.entries) if mod not in ("eyes", "sinew")]
 
-    def wait_for(self, text, seconds):
-        try:
-            return until(lambda: next((line for line in self.lines() if text in line), None), seconds, text)
-        except Broken:
-            return ""
-
-    def wait_for_new(self, text, seconds, before):
+    def wait_for(self, text, seconds, before=0):
         try:
             return until(lambda: next((line for line in self.lines()[before:] if text in line), None), seconds, text)
         except Broken:
@@ -403,6 +391,19 @@ class Game:
         for heavy in ("Dev/game", "Dev/natives", f"{self.case.friend}/game", f"{self.case.friend}/natives", "server/world"):
             if not heavy.startswith("/"):
                 shutil.rmtree(self.folder / heavy, ignore_errors=True)
+
+
+def read_tick(line):
+    return Tick(*[float(word) if "." in word or "e" in word else int(word) for word in line.split()])
+
+
+def item_counts(text):
+    found = {}
+    for one in re.split(r"(?=\{)", text):
+        name, number = re.search(r'id: "minecraft:(\w+)"', one), re.search(r"count: (\d+)", one)
+        if name:
+            found[name.group(1)] = found.get(name.group(1), 0) + (int(number.group(1)) if number else 1)
+    return found
 
 
 def named(key):

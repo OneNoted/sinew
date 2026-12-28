@@ -2,7 +2,7 @@ import math
 import re
 import time
 
-from rig import case
+from rig import case, item_counts
 
 NATURAL = ("air", "cave_air", "water", "_leaves", "_log", "grass", "fern", "snow", "vine", "bush", "flower", "mushroom", "sapling", "leaf_litter")
 FORESTS = ((300, 300), (-1500, 1200))
@@ -30,7 +30,7 @@ def chest_beside(g):
     for dx, dz in ((2, 0), (-2, 0), (0, 2), (0, -2), (2, 2), (-2, -2), (3, 0), (-3, 0), (0, 3), (0, -3)):
         spot = (x + dx, y, z + dz)
         tests = (f"{spot[0]} {y - 1} {spot[2]} air", f"{spot[0]} {y} {spot[2]} air", f"{spot[0]} {y + 1} {spot[2]} air")
-        if [g.ask(f"execute if block {test}", r"Test (passed|failed)").group(1) for test in tests] == ["failed", "passed", "passed"]:
+        if [g.passes(f"if block {test}") for test in tests] == [False, True, True]:
             break
     g.tell("setblock {} {} {} chest".format(*spot))
     return spot
@@ -96,15 +96,10 @@ class Chores:
 
     def box(self, x, y, z):
         text = self.g.ask(f"data get block {x} {y} {z} Items", rf"{x}, {y}, {z} has the following block data: (\[.*\])|Found no elements").group(1) or ""
-        found = {}
-        for one in re.split(r"(?=\{)", text):
-            name, number = re.search(r'id: "minecraft:(\w+)"', one), re.search(r"count: (\d+)", one)
-            if name:
-                found[name.group(1)] = found.get(name.group(1), 0) + (int(number.group(1)) if number else 1)
-        return found
+        return item_counts(text)
 
     def is_there(self, x, y, z, block):
-        return self.g.ask(f"execute if block {x} {y} {z} {block}", r"Test (passed|failed)").group(1) == "passed"
+        return self.g.passes(f"if block {x} {y} {z} {block}")
 
 
 def full(at, item="stone", slots=27):
@@ -121,7 +116,7 @@ def failures(g):
     c.expect("covered chest", c.ask("magenta", "give Dev dirt 10", "setblock 3 151 0 chest", "setblock 3 152 0 stone"), "gave up, chest at 3 151 0 does not open, stone is on top")
     c.expect("full bag", c.ask("light_blue", "setblock 0 150 5 dirt", "setblock 0 151 5 oak_log", *[f"item replace entity Dev {'hotbar' if i < 9 else 'inventory'}.{i % 9 if i < 9 else i - 9} with dirt 64" for i in range(36)]), "gave up, the bag is full, I have 0 of 4 oak_log")
     c.expect("no tool", c.ask("yellow", "setblock 3 151 2 iron_ore"), "gave up, iron_ore gives nothing without a stone_pickaxe or a better one")
-    c.expect("lost drop", c.ask("light_blue", "give Dev iron_axe", "fill 23 150 -12 24 150 14 air", "setblock 23 151 0 oak_log"), r"gave up, no oak_log within 32 blocks.*")
+    c.expect("a drop that falls out of sight", c.ask("light_blue", "give Dev iron_axe", "fill 23 150 -12 24 150 14 air", "setblock 23 151 0 oak_log"), "gave up, no oak_log within 32 blocks")
     c.expect("no block to put it against", c.ask("light_gray", "give Dev dirt 2", "fill 2 150 -1 4 150 1 air"), "gave up, nothing to put it against at 3 151 0")
     c.expect("iron door", c.ask("cyan", "setblock 3 151 0 iron_door[half=lower]", "setblock 3 152 0 iron_door[half=upper]"), "gave up, iron_door at 3 15[12] 0 does not react")
 
