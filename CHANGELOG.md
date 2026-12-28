@@ -2,6 +2,11 @@
 
 ## 0.0.5
 
+- `collect` digs through natural ground to reach stone and ore. Try `cookbook.diamonds` with an empty bag.
+- Item patterns such as `*_log` work across stacks in the bag, on the ground and in chests.
+- When a drop falls below his reach he looks for a lower place to pick it up.
+- Existing mods that use `sinew.Body.Live` need `marrow.Data` in the tick hook for the item names.
+
 - `tools/alone --account` plays with your real account on servers that check accounts. PrismLauncher does the login and starts the game, without a window, too.
 - `tools/alone` no longer hangs when it is told to stop twice in a row.
 

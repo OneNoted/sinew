@@ -82,6 +82,14 @@ sinew.play("Night lamps", key: 'J', rules: sinew.Rules { eat_at: 10, stop_at_hea
 
 [`cookbook/scripts.blood`](cookbook/scripts.blood) has more scripts to copy: answer in chat, come when called, dig a room, light a way, cut wood all day. `tools/pack cookbook.echo` packs one of them as it is.
 
+## From bare hands to diamonds
+
+The eight steps in [`cookbook.diamonds`](cookbook/scripts.blood) start with an empty bag. He cuts whatever trees grow nearby, makes a wooden pick, digs stone for a better pick and a furnace, smelts iron and takes an iron pick down to the diamonds.
+
+`bot.collect("*_log", 7)` counts every kind of log together, including the ones already in the bag. The same patterns work in `count`, `bag`, `pick_up`, `equip`, `store` and `take`. For example, `bot.store("*_log", keep: 2)` leaves two logs in all.
+
+For ore, `collect` looks up to 160 blocks up and down in the loaded chunks. The default reach to the sides is 32 blocks. Change either with `height` and `radius`. When no walk leads to stone or ore, he digs stairs as he does for `mine`. He needs a safe way through natural ground and enough material for his tools.
+
 ## While it runs
 
 The sign in the corner names the step and the reason. Its colour, which the route in the world shares, says how it is going:
