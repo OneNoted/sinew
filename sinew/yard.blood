@@ -202,6 +202,37 @@ priv fn open_box(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, id: i32)
     }
 }
 
+priv fn click_slot(mut all: Vec<marrow.StackHandle>, mut hand: marrow.StackHandle, i: u64, kind: u32, button: u64, first: u64, craft: bool) {
+    if i >= all.len() { return }
+    if kind == marrow.MENU_CLICK_SWAP {
+        let j = first + 27 + button
+        let s = all[i]
+        all[i] = all[j]
+        all[j] = s
+    } else if kind == marrow.MENU_CLICK_QUICK_MOVE {
+        let s = all[i]
+        let (from, to) = if i < first { (first, all.len()) } else { (0u64, first) }
+        let part: Vec<marrow.StackHandle> = [all[k] for k in from..to]
+        let left = stack_up(mut part, s.key.bits, s.amount)
+        for k in from..to { all[k] = part[k - from] }
+        all[i] = less(s, s.amount - left)
+        if craft && i == 0 && left == 0 { for k in 1..first { all[k] = marrow.stack_handle_empty() } }
+    } else if kind == marrow.MENU_CLICK_PICKUP && button == 0 {
+        let s = all[i]
+        if hand.amount > 0 && s.amount > 0 && s.key.bits == hand.key.bits {
+            let n = std.num.min(hand.amount, most_of(s.key.bits) - s.amount)
+            all[i] = marrow.StackHandle { amount: s.amount + n, ..s }
+            hand = less(hand, n)
+        } else {
+            all[i] = hand
+            hand = s
+        }
+    } else if kind == marrow.MENU_CLICK_PICKUP && hand.amount > 0 && (all[i].amount <= 0 || all[i].key.bits == hand.key.bits && all[i].amount < most_of(hand.key.bits)) {
+        all[i] = marrow.StackHandle { amount: std.num.max(all[i].amount, 0) + 1, ..hand }
+        hand = less(hand, 1)
+    }
+}
+
 fn Stage.menu(mut g: Stage) {
     let box: Vec<marrow.StackHandle> = []
     let first: u64 = if g.table { 10 } else { 9 }
@@ -234,35 +265,7 @@ fn Stage.menu(mut g: Stage) {
                 for r in st.recipes.entries { if r.info.id == a.recipe_id { lay_out(mut all, first, r) } }
                 continue
             }
-            let i = a.slot.to_u64()
-            if i >= all.len() { continue }
-            if a.kind == marrow.MENU_CLICK_SWAP {
-                let j = first + 27 + a.button.to_u64()
-                let s = all[i]
-                all[i] = all[j]
-                all[j] = s
-            } else if a.kind == marrow.MENU_CLICK_QUICK_MOVE {
-                let s = all[i]
-                let (from, to) = if i < first { (first, all.len()) } else { (0u64, first) }
-                let part: Vec<marrow.StackHandle> = [all[k] for k in from..to]
-                let left = stack_up(mut part, s.key.bits, s.amount)
-                for k in from..to { all[k] = part[k - from] }
-                all[i] = less(s, s.amount - left)
-                if craft && i == 0 && left == 0 { for k in 1..first { all[k] = marrow.stack_handle_empty() } }
-            } else if a.kind == marrow.MENU_CLICK_PICKUP && a.button == 0 {
-                let s = all[i]
-                if hand.amount > 0 && s.amount > 0 && s.key.bits == hand.key.bits {
-                    let n = std.num.min(hand.amount, most_of(s.key.bits) - s.amount)
-                    all[i] = marrow.StackHandle { amount: s.amount + n, ..s }
-                    hand = less(hand, n)
-                } else {
-                    all[i] = hand
-                    hand = s
-                }
-            } else if a.kind == marrow.MENU_CLICK_PICKUP && hand.amount > 0 && (all[i].amount <= 0 || all[i].key.bits == hand.key.bits && all[i].amount < most_of(hand.key.bits)) {
-                all[i] = marrow.StackHandle { amount: std.num.max(all[i].amount, 0) + 1, ..hand }
-                hand = less(hand, 1)
-            }
+            click_slot(mut all, mut hand, a.slot.to_u64(), a.kind, a.button.to_u64(), first, craft)
         }
         st.menu_actions.clear()
         st.menu_carried = hand

@@ -161,31 +161,34 @@ fn Bot.cut_tree(mut bot: Bot, foot: Block) needs { Body } fails { Stop } {
     }?
 }
 
+priv fn looks_at_trunk(mut bot: Bot, foot: Pos, wood: u64, name: str, only: [Pos]) -> Option<(Kind, str)> needs { Body } {
+    forget_gone(mut bot)
+    let found = if only.is_empty() {
+        tree_at(mut bot, foot, wood, bot.kit.hands.tree.foot != .Some(foot))
+    } else {
+        [c for c in only if !is_mine(bot, c) && bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.land.shapes.known(s).name == wood]
+    }
+    if bot.kit.hands.tree.foot != .Some(foot) {
+        if found.contains(foot) && !bot.rules.break_builds && !is_tree(mut bot, found) { return .Some((.NotAllowed, "$name at ${foot.text()} may be part of a build")) }
+        bot.kit.hands.tree = Tree { foot: .Some(foot), all: found.clone() }
+    }
+    let now = found.clone()
+    for c in bot.kit.hands.tree.all { if !found.contains(c) && !is_mine(bot, c) && bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.land.shapes.of(s).name == wood { now.push(c) } }
+    now.retain { c => !bot.kit.hands.tree.left.contains(c) }
+    for c in now {
+        if !bot.kit.hands.tree.cut.contains(c) { continue }
+        if came_back(mut bot, c) { return .Some((.Refused, "the server put $name at ${c.text()} back")) }
+        bot.kit.hands.tree.cut.retain { other => other != c }
+    }
+    for c in bot.kit.hands.tree.logs { if !now.contains(c) { bot.kit.hands.stand = .None; if bot.kit.ground.state(c) == .Some(0) { bot.kit.hands.tree.cut.push(c) } } }
+    bot.kit.hands.tree.logs = move now
+    bot.kit.hands.tree.edition = bot.kit.ground.edition
+    .None
+}
+
 priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str, only: [Pos]) -> Step<u32> needs { Body } {
     if bot.fresh { bot.kit.hands.start(); bot.kit.hands.tree.tower = .None; bot.kit.hands.tree.sweeps = false; bot.kit.hands.tree.swept = false; bot.kit.hands.tree.came = false }
-    if bot.fresh || bot.kit.hands.tree.edition != bot.kit.ground.edition {
-        forget_gone(mut bot)
-        let found = if only.is_empty() {
-            tree_at(mut bot, foot, wood, bot.kit.hands.tree.foot != .Some(foot))
-        } else {
-            [c for c in only if !is_mine(bot, c) && bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.land.shapes.known(s).name == wood]
-        }
-        if bot.kit.hands.tree.foot != .Some(foot) {
-            if found.contains(foot) && !bot.rules.break_builds && !is_tree(mut bot, found) { return .Failed { kind: .NotAllowed, why: "$name at ${foot.text()} may be part of a build" } }
-            bot.kit.hands.tree = Tree { foot: .Some(foot), all: found.clone() }
-        }
-        let now = found.clone()
-        for c in bot.kit.hands.tree.all { if !found.contains(c) && !is_mine(bot, c) && bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.land.shapes.of(s).name == wood { now.push(c) } }
-        now.retain { c => !bot.kit.hands.tree.left.contains(c) }
-        for c in now {
-            if !bot.kit.hands.tree.cut.contains(c) { continue }
-            if came_back(mut bot, c) { return .Failed { kind: .Refused, why: "the server put $name at ${c.text()} back" } }
-            bot.kit.hands.tree.cut.retain { other => other != c }
-        }
-        for c in bot.kit.hands.tree.logs { if !now.contains(c) { bot.kit.hands.stand = .None; if bot.kit.ground.state(c) == .Some(0) { bot.kit.hands.tree.cut.push(c) } } }
-        bot.kit.hands.tree.logs = move now
-        bot.kit.hands.tree.edition = bot.kit.ground.edition
-    }
+    if (bot.fresh || bot.kit.hands.tree.edition != bot.kit.ground.edition) && looks_at_trunk(mut bot, foot, wood, name, only) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
     if bot.kit.hands.fill.is_some() { return go_up(mut bot, name) }
     if bot.run.ticks < bot.kit.hands.hold { return .More { why: "waiting for the server" } }
     if not_yet(mut bot) is .Some(why) { return .More { why } }
