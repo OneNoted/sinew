@@ -99,7 +99,8 @@ def play(folder, binary, count):
     log = folder / "client.log"
     client = None
     try:
-        server.tell("setworldspawn 0 -60 0")
+        for line in ("setworldspawn 0 -60 0", "gamerule spawn_mobs false", "gamerule random_tick_speed 0"):
+            server.tell(line)
         args = [binary, "--server", f"localhost:{server.port}", "--bots", str(count), "--name", "Worker"]
         if count == 100:
             args.append("--probe")

@@ -40,7 +40,7 @@ priv fn Bot.clear_around(mut bot: Bot, a: Area, middle: Pos) -> Vec<str> needs {
         let .Some(c) = patch.left else { return why }
         let reason = patch.why.clone()
         if patch.leaks && (bot.plug(c) catch { Stop.Trouble { why: no, .. } => { reason = no.clone(); false }, _ => ? }) {
-            if c.y > middle.y { bot.dig(c) catch { Stop.Trouble { .. } => (), _ => ? } }
+            if c.y > middle.y { bot.dig(c) catch { Stop.Trouble { why: no, .. } => why.push(no.clone()), _ => ? } }
             continue
         }
         stuck.push(c)
