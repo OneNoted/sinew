@@ -50,9 +50,9 @@ priv fn order(a: sinew.Area) -> Crew {
     move crew
 }
 
-priv const AHEAD: i32 = 2
-priv const STRAGGLERS: u64 = 50
-priv const WALKERS: u64 = 128
+priv const AHEAD: i32 = 6
+priv const STRAGGLERS: u64 = 25
+priv const WALKERS: u64 = 200
 
 priv fn shares(a: sinew.Area, hands: u64) -> Crew {
     let crew = Crew { divided: true, clears: true }

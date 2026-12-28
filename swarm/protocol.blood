@@ -200,7 +200,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
         76 | 77 => if b.active { recipes(mut b.book, w.facts, mut r, id == 77)? }
         138 => if b.active { tags(mut b.book, w.facts, mut r)? }
         131 => if b.active {
-            let rate = std.num.clamp(real(mut r)?, 1.0, 20.0)
+            let rate = std.num.clamp(real(mut r)?, 1.0, 100.0)
             b.asked = (1000000000.0 / rate.to_f64()).to_u64()
             b.interval = b.asked
             b.heard = 0
