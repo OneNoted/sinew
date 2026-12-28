@@ -60,3 +60,31 @@ test "bedrock stays and the rest of the layer goes" {
         assert left_in(g, box) == ["bedrock 3 62 3"]
     }
 }
+
+test "over a cave he goes down where it is shallowest, so nothing stays above him" {
+    let g = Stage.flat()
+    defer g.close()
+    g.build("stone", at(-6, 40, -6), at(12, 62, 12))
+    g.build("air", at(2, 52, 2), at(4, 60, 4))
+    g.build("stone", at(4, 52, 2), at(4, 59, 2))
+    digger(mut g)
+    let box = area(at(2, 51, 2), at(4, 63, 4))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 4000) { bot => try clears(mut bot, box, 0) } == "test: done"
+        assert left_in(g, box).is_empty()
+    }
+}
+
+test "a spring in the box is plugged and dug out" {
+    let g = Stage.flat()
+    defer g.close()
+    g.build("stone", at(-6, 50, -6), at(12, 62, 12))
+    g.put("water[level=0]", at(4, 61, 3))
+    digger(mut g)
+    g.give(1, "dirt", 8)
+    let box = area(at(2, 60, 2), at(4, 63, 4))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 3000) { bot => try clears(mut bot, box, 0) } == "test: done"
+        assert left_in(g, box).is_empty() && g.carries("dirt") >= 7
+    }
+}

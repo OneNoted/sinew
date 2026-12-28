@@ -525,11 +525,9 @@ priv fn Bot.seal_lava(mut bot: Bot, p: Pos) needs { Body } fails { Stop } {
         }
         .Done { value: out }
     }?
-    for c in open {
-        for item in FILLERS {
-            if bot.count(item)? == 0 { continue }
-            bot.place(item, c)?
-            break
-        }
-    }
+    for c in open { bot.plug(c)? }
+}
+
+fn Bot.plug(mut bot: Bot, c: Pos) needs { Body } fails { Stop } {
+    for item in FILLERS { if bot.count(item)? > 0 { bot.place(item, c)?; return } }
 }

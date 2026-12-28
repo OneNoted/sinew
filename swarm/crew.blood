@@ -50,7 +50,7 @@ priv fn order(a: sinew.Area) -> Crew {
     move crew
 }
 
-priv const AHEAD: i32 = 6
+priv const AHEAD: i32 = 16
 priv const STRAGGLERS: u64 = 25
 priv const WALKERS: u64 = 200
 

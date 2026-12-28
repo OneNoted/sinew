@@ -13,7 +13,7 @@ pub fn Bot.clear(mut bot: Bot, where: Area) -> Report needs { Body } fails { Sto
 }
 
 @derive(std.Json)
-struct Patch { stuck: Option<Pos> = .None, why: str = "" }
+struct Patch { leak: Option<Pos> = .None, stuck: Option<Pos> = .None, why: str = "" }
 
 priv fn Bot.clear_layer(mut bot: Bot, a: Area, y: i32, back: bool) -> Report needs { Body } fails { Stop } {
     let total = Report {}
@@ -23,56 +23,80 @@ priv fn Bot.clear_layer(mut bot: Bot, a: Area, y: i32, back: bool) -> Report nee
         let row = n / wide
         let x = if row % 2 == 0 { n % wide } else { wide - 1 - n % wide }
         let middle = at(std.num.min(a.low.x + x * 3 + 1, a.high.x), y, std.num.min(a.low.z + row * 3 + 1, a.high.z))
-        let stuck: Vec<Pos> = []
-        loop {
-            let patch = bot.work<Patch>("clear around ${middle.text()}", 2400) { bot => clear_patch(mut bot, a, middle, stuck) }?
-            let .Some(c) = patch.stuck else { break }
-            stuck.push(c)
-            total.add(Report { left: 1, why: [patch.why.clone()] })
+        for last in [false, true] {
+            let left = bot.clear_around(a, middle)?
+            if left.is_empty() { break }
+            if last { for why in left { total.add(Report { left: 1, why: [why.clone()] }) } }
         }
         total.done += 1
     }
     total
 }
 
+priv fn Bot.clear_around(mut bot: Bot, a: Area, middle: Pos) -> Vec<str> needs { Body } fails { Stop } {
+    let (stuck, why): (Vec<Pos>, Vec<str>) = ([], [])
+    loop {
+        let patch = bot.work<Patch>("clear around ${middle.text()}", 2400) { bot => clear_patch(mut bot, a, middle, stuck) }?
+        if patch.leak is .Some(c) { bot.plug(c) catch { Stop.Trouble { .. } => stuck.push(c), _ => ? }; continue }
+        let .Some(c) = patch.stuck else { return why }
+        stuck.push(c)
+        why.push(patch.why.clone())
+    }
+}
+
+const BOTTOMLESS: i32 = 1000
+
+priv fn Ground.drop_below(g: Ground, c: Pos) -> i32 {
+    for d in 0..64i32 {
+        match g.room(c.down(d + 1)) { .Open => (), .Harm | .Unknown => return BOTTOMLESS, _ => return d }
+    }
+    BOTTOMLESS
+}
+
 priv fn clear_patch(mut bot: Bot, a: Area, middle: Pos, stuck: Vec<Pos>) -> Step<Patch> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
-    let floor = stands(bot).down()
-    let steps_down = bot.kit.ground.room(floor.down()) is .Floor
-    let next: Option<Pos> = .None
+    if bot.tick.now.in_water { bot.tick.press(marrow.ACTION_SNEAK) }
+    if !bot.tick.now.on_ground { return .More { why: "sinking to the ground" } }
+    let here = stands(bot)
+    let (todo, exit, drop): (Vec<Pos>, Pos, i32) = ([], here.down(), BOTTOMLESS)
     for (x, z) in PATCH {
         let c = middle.plus(x, 0, z)
         if !a.contains(c) || stuck.contains(c) { continue }
         let state = state_at(bot, c)
-        if is_empty(mut bot, state) || facts_of(state).hardness < 0.0 { continue }
-        if next is .None || (c == floor) == steps_down { next = .Some(c) }
+        let name = state_name(state)
+        if state != 0 && name.ends_with("[level=0]") && here.distance(c) < 4.0 { return .Done { value: Patch { leak: .Some(c) } } }
+        let solid = !is_empty(mut bot, state) && facts_of(state).hardness >= 0.0
+        if solid { todo.push(c) }
+        let below = bot.kit.ground.drop_below(c)
+        if (solid || below == 0) && (below < drop || below == drop && c == here.down()) { exit = c; drop = below }
     }
-    let .Some(c) = next else { return .Done { value: Patch {} } }
-    if c == floor && bot.landing_below(floor) is .Some(why) { return .Done { value: Patch { stuck: next, why } } }
-    match bot.hew(c) {
-        .Failed { why, .. } => .Done { value: Patch { stuck: next, why } },
+    if todo.is_empty() { return .Done { value: Patch {} } }
+    todo.sort_by { p, q => nearer(here.distance(p), here.distance(q)) }
+    let first = todo[0]
+    let next = first
+    if here.y == middle.y + 1 {
+        let floor = here.down()
+        let rest = todo.clone()
+        rest.retain { c => c != floor && c != exit }
+        if drop > 0 && !rest.is_empty() { next = rest[0] }
+        else if drop < BOTTOMLESS && (floor != exit && drop > 0 || !todo.contains(exit)) {
+            if exit == floor { nudge(mut bot, exit.middle()); return .More { why: "stepping off the edge" } }
+            return match go(mut bot, .On { to: if drop > 0 { exit.up() } else { exit } }) { .Failed { why, .. } => .Done { value: Patch { stuck: .Some(first), why } }, _ => .More { why: "stepping to the way down" } }
+        } else if todo.contains(exit) { next = exit }
+        if next == floor && drop >= std.num.max(bot.rules.most_fall.to_i32(), plunges(bot)) {
+            return .Done { value: Patch { stuck: .Some(floor), why: if drop == BOTTOMLESS { "lava or something unknown below ${floor.text()}" } else { "a drop of $drop blocks below ${floor.text()}" } } }
+        }
+    }
+    match bot.hew(next) {
+        .Failed { why, .. } => .Done { value: Patch { stuck: .Some(next), why } },
         .Done { .. } => .More { why: "stepping closer" },
         .More { why } => .More { why },
     }
 }
 
-priv fn Bot.landing_below(mut bot: Bot, floor: Pos) -> Option<str> needs { Body } {
-    for (x, z) in PATCH { if bot.kit.ground.room(floor.plus(x, 0, z)) is .Harm { return .Some("lava or danger beside ${floor.text()}") } }
-    let most = std.num.max(bot.rules.most_fall.to_i32(), plunges(bot))
-    for d in 1..=most {
-        match bot.kit.ground.room(floor.down(d)) {
-            .Open => (),
-            .Harm => return .Some("lava or danger below ${floor.text()}"),
-            .Unknown => return .Some("nobody knows what is below ${floor.text()}"),
-            _ => return .None,
-        }
-    }
-    .Some("a drop of more than $most blocks below ${floor.text()}")
-}
-
 priv fn Bot.hew(mut bot: Bot, c: Pos) -> Step<bool> needs { Body } {
     let feet = bot.tick.now.feet
-    let near = std.num.max(std.f64.abs(feet.x - c.x.to_f64() - 0.5), std.f64.abs(feet.z - c.z.to_f64() - 0.5)) < 1.6
+    let near = std.num.max(std.f64.abs(feet.x - c.x.to_f64() - 0.5), std.f64.abs(feet.z - c.z.to_f64() - 0.5)) < 2.6
     let over = feet.y - c.y.to_f64()
     if bot.tick.now.on_ground && near && (over == 1.0 || over == 0.0) { bot.kit.hands.aim = .Some(Aim { to: c, point: marrow.Vec3d { y: c.y.to_f64() + 1.0, ..c.middle() }, soft: 0, first: c }) }
     else if come_close(mut bot, c, true) is .Some(step) { return step }
