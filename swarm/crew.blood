@@ -165,11 +165,12 @@ priv fn choose(crew: Crew, clients: Vec<Client>, now: u64) -> Option<(u64, u64)>
     let hands = usable(clients)
     let crowd: Map<(i32, i32), f64> = Map.new()
     for l in crew.lots {
-        if l.owner.is_none() || l.group != 0 || l.piece.is_none() { continue }
+        if l.owner.is_none() { continue }
+        if l.group != 0 { let _ = busy.insert(l.group); continue }
+        if l.piece.is_none() { continue }
         let cell = elbow_room(l.at)
         crowd.insert(cell, (crowd.get(cell) ?? 0.0) + 30.0)
     }
-    for l in crew.lots { if l.owner.is_some() && l.group != 0 { let _ = busy.insert(l.group) } }
     for i in 0..clients.len() {
         if !eligible(clients[i]) || clients[i].lot.is_some() || !clients[i].job.name.is_empty() || clients[i].waiting || clients[i].luck.rests > now || clients[i].luck.stranded || clients[i].luck.trapped { continue }
         let here = location(clients[i].bot)

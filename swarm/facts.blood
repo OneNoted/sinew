@@ -20,7 +20,6 @@ priv struct Item {
     stack: u32
     durability: u32
     food: u32
-    saturation: f32
     attributes: Vec<Attribute> = []
     wear: u32 = 0
     tools: Vec<Speed> = []
@@ -87,8 +86,8 @@ priv fn facts(data: [u8]) -> Facts fails { Bad } {
         let stack = integer(mut r)?
         let durability = integer(mut r)?
         let food = integer(mut r)?
-        let saturation = real(mut r)?
-        let item = Item { name: label_text.replace("minecraft:", ""), key, stack, durability, food, saturation }
+        skip(mut r, 4)?
+        let item = Item { name: label_text.replace("minecraft:", ""), key, stack, durability, food }
         for _ in 0..integer(mut r)? {
             let attr = prim.id_hash_full(label(mut r)?)
             let slot = label(mut r)?

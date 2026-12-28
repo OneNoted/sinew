@@ -65,7 +65,7 @@ test "nobody opens the ground under a worker or lets gravel fall on him" {
     arrive(mut w, mut v, flat_chunk(0, 0, 1).view_of())?
     let p = sinew.at(2, 30, 1)
     w.ways.feet.insert(0, p)
-    for y in 30i64..34 { place(mut w, v, single(2, y, 1, 0).view_of())? }
+    for y in 30i32..34 { place(mut w, v, single(2, y, 1, 0).view_of())? }
     place(mut w, v, single(2, 35, 1, 2).view_of())?
     assert crowded(w, p.down(), 1) && !crowded(w, p.plus(1, -1, 0), 1)
     assert !crowded(w, p.down(), 0) && !crowded(w, p.plus(1, 0, 0), 1)
@@ -204,7 +204,7 @@ test "a mine starts on open ground and never beside another entrance" {
     let first = entrance(w, Set.new(), from, target, target)
     let .Some(a) = first else { assert false; return }
     assert a.0.y == 64
-    place(mut w, v, single(a.0.x.to_i64(), 64, a.0.z.to_i64(), 2).view_of())?
+    place(mut w, v, single(a.0.x, 64, a.0.z, 2).view_of())?
     let .Some(b) = entrance(w, Set.new(), from, target, target) else { assert false; return }
     assert b.0.distance(a.0) > 4.5
     let doors: Set<(i32, i32)> = Set.new()
@@ -371,7 +371,7 @@ test "who gets no tree brings his wood home while others still cut" {
     provide { std.sys.Clock.Live, std.sys.SystemStdio } {
         let o = Options { job: Job { name: "fell", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 90, 15))) } }
         let w = World {}
-        for name in ["oak_log", "iron_axe", "bread"] { w.facts.items.push(Item { name: name.clone(), key: 1, stack: 64, durability: 0, food: if name == "bread" { 5 } else { 0 }, saturation: 0.0 }) }
+        for name in ["oak_log", "iron_axe", "bread"] { w.facts.items.push(Item { name: name.clone(), key: 1, stack: 64, durability: 0, food: if name == "bread" { 5 } else { 0 } }) }
         let crew = Crew { divided: true, started: 1, boxes: [Chest { at: sinew.at(2, 64, 2) }], lots: [Lot { at: sinew.at(4, 64, 4), group: 1, tried: [0] }] }
         let bots: Vec<Client> = [worker(0, 0.0), worker(1, 0.0)]
         for c in mut bots { c.bot.v.flags = marrow.PLAYER_FLAG_ON_GROUND; c.bot.tick = 7; c.luck.approached = true }
