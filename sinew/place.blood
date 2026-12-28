@@ -154,6 +154,7 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
     if bot.tick.ticks < 60 && flat(bot.tick.now.feet, to.middle()) < 16.0 && !bot.kit.ground.knows(to, 4) { return .More { why: "looking around" } }
     if drops_down(item) && bot.kit.ground.room(to.down()) is .Open | .Water { return .Failed { kind: .Refused, why: "$item would fall down from ${to.text()}" } }
     let here = pos_of(bot.tick.now.feet)
+    if bot.kit.hands.stand.is_some() && touches_me(bot, to) { return go_beside(mut bot, to) }
     if to == here { return under_me(mut bot, item, to) }
     if touches_me(bot, to) { return step_away(mut bot, to) }
     if in_hand(mut bot, slot) is .Some(why) { return .More { why } }
