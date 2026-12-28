@@ -42,3 +42,81 @@ test "a player is found by name also when somebody stands closer" {
 }
 
 fn here_of_player() -> Pos needs { Body } { pos_of(Body.player_pos(ME)) }
+
+test "item patterns count the logs already carried and pick up only matching drops" {
+    let g = Stage.flat()
+    defer g.close()
+    g.give(0, "birch_log", 3)
+    g.give(1, "bread", 2)
+    plant(mut g, at(0, 64, 5), 4)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 900) { bot => try bot.collect("*_log", 7) } == "test: done"
+        assert g.carries("oak_log") == 4
+        g.lay("spruce_log", at(6, 64, 5))
+        g.lay("stick", at(10, 64, 5))
+        assert plays(mut g, 300) { bot => try bot.pick_up(at(7, 64, 5), "spruce_*") } == "test: done"
+        assert g.carries("spruce_log") == 1 && g.carries("stick") == 0
+    }
+}
+
+test "item patterns share one count across stacks in both directions" {
+    let g = Stage.flat()
+    defer g.close()
+    g.put("chest", at(3, 64, 0))
+    g.give(0, "birch_log", 3)
+    g.give(1, "oak_log", 5)
+    g.give(2, "bread", 1)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 400) { bot => try bot.store("*_log", keep: 2) } == "test: done"
+        assert g.carries("birch_log") + g.carries("oak_log") == 2 && g.carries("bread") == 1
+        assert plays(mut g, 400) { bot => try bot.take("minecraft:*_log", 7) } == "test: done"
+        assert g.carries("birch_log") + g.carries("oak_log") == 7
+    }
+}
+
+test "pickup follows a drop that falls below the chosen spot" {
+    let g = Stage.flat()
+    defer g.close()
+    let p = at(0, 64, 8)
+    g.put("stone", p.down(2))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.drop(hash_of("crafting_table"), marrow.Vec3d { x: 0.5, y: 64.1, z: 8.13 })
+        g.tap('T')
+        for i in 0..180 {
+            g.run(1) { => play("test", key: 'T') { bot => try bot.pick_up(p) } }
+            if i == 15 { g.put("air", p.down()) }
+        }
+        assert g.carries("crafting_table") == 1
+    }
+}
+
+test "a dig that never started gets a fresh press" {
+    let g = Stage.flat()
+    defer g.close()
+    let p = at(0, 64, 2)
+    g.put("dirt", p)
+    g.grabbed = false
+    g.dig_ticks = 5
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        let held_once = false
+        for _ in 0..250 {
+            g.run(1) { => play("test", key: 'T') { bot => try bot.dig(p) } }
+            if held(marrow.sim_mod_held_actions(g.sim), marrow.ACTION_ATTACK) { held_once = true }
+            else if held_once { g.grabbed = true }
+        }
+        assert g.block(p) == "air"
+    }
+}
+
+test "pickup climbs a step when the item is just beyond reach" {
+    let g = Stage.flat()
+    defer g.close()
+    let p = at(0, 65, 1)
+    g.build("stone", p.down(), p.plus(0, -1, 1))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.drop(hash_of("crafting_table"), marrow.Vec3d { x: 0.5, y: 65.1, z: 2.22 })
+        assert plays(mut g, 300) { bot => try bot.pick_up(p) } == "test: done"
+        assert g.carries("crafting_table") == 1
+    }
+}

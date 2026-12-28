@@ -300,9 +300,15 @@ pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
 fn Bot.set_station(mut bot: Bot, name: str) -> Pos needs { Body } fails { Stop } {
     let spot = bot.work<Pos>("room for $name", 100) { bot =>
         if not_yet(mut bot) is .Some(why) { return .More { why } }
+        let fallback: Option<Pos> = .None
         for (c, _) in bot.kit.ground.walks(stands(bot), 50) {
-            if c != stands(bot) && state_at(bot, c) == 0 && bot.kit.ground.room(c.down()) is .Floor { return .Done { value: c } }
+            if touches_me(bot, c) || !(bot.kit.ground.room(c.down()) is .Floor) { continue }
+            let state = state_at(bot, c)
+            if state != 0 && !(stuff_at(mut bot, c) is .Plant && facts_of(state).flags & marrow.BLOCK_REPLACEABLE != 0) { continue }
+            if face_for(mut bot, eye_of(bot.tick.now.feet), c).is_some() { return .Done { value: c } }
+            if fallback.is_none() { fallback = .Some(c) }
         }
+        if fallback is .Some(c) { return .Done { value: c } }
         .Failed { kind: .Blocked, why: "no room for $name here" }
     }?
     bot.place(name, spot)?

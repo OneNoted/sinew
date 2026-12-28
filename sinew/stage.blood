@@ -89,7 +89,7 @@ pub fn Stage.give(mut g: Stage, slot: u32, item: str, count: u32) {
 }
 
 /// Lays an item on the ground.
-fn Stage.lay(mut g: Stage, item: str, at: Pos) { provide { marrow.SimHost(g.sim) } { g.drop(hash_of(item), marrow.Vec3d { y: at.y.to_f64() + 0.1, ..at.middle() }) } }
+fn Stage.lay(mut g: Stage, item: str, at: Pos) { let _ = g.state(item); provide { marrow.SimHost(g.sim) } { g.drop(hash_of(item), marrow.Vec3d { y: at.y.to_f64() + 0.1, ..at.middle() }) } }
 
 /// Sets the food bar.
 pub fn Stage.set_food(mut g: Stage, food: u32) {
@@ -127,6 +127,7 @@ pub fn Stage.close(move g: Stage) { let Stage { sim, .. } = move g; marrow.sim_c
 fn Stage.state(mut g: Stage, name: str) -> u32 {
     for i in 0..g.names.len() { if g.names[i] == name { return i.to_u32() + 1 } }
     g.names.push(name.clone())
+    marrow.sim_set_registry_ids(g.sim, hash_of("item"), [if n.contains(":") { n.clone() } else { "minecraft:$n" } for n in g.names])
     let id = g.names.len().to_u32()
     let plain = short(name)
     for (fluid, flag) in [("water", marrow.BLOCK_FLUID_WATER), ("lava", marrow.BLOCK_FLUID_LAVA)] {

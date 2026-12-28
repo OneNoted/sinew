@@ -20,18 +20,42 @@ pub struct From {
     pub at: Option<Pos> = .None
 }
 
+struct Items {
+    key: u64
+    more: Vec<u64> = []
+}
+
+fn Items.has(items: Items, key: u64) -> bool { items.key == 0 || items.key == key || items.more.contains(key) }
+
+fn Bot.items(mut bot: Bot, pattern: str) -> Items needs { Body } {
+    if pattern == "*" { return Items { key: 0 } }
+    let key = hash_of(pattern)
+    if !pattern.contains("*") { return Items { key } }
+    if bot.kit.patterns.get_cloned(pattern) is .Some(more) { return Items { key, more } }
+    let empty: [u8; 0] = []
+    let size = Body.item_ids(mut empty)
+    if size <= 0 { return Items { key } }
+    let raw: Vec<u8> = Vec.filled(size.to_u64(), 0)
+    if Body.item_ids(mut raw.view_of_mut()) != size { return Items { key } }
+    let names = std.text.from_utf8(raw) ?? ""
+    let more = [hash_of(name) for name in names.lines() if fits(pattern, name)]
+    bot.kit.patterns.insert(pattern.clone(), more.clone())
+    Items { key, more }
+}
+
 /// How many of an item are in the bag.
 pub fn Bot.count(mut bot: Bot, item: str) -> u32 needs { Body } fails { Stop } {
-    bot.drive<u32>("count $item", 1) { _ => .Done { value: bag_count(hash_of(item)) } }?
+    bot.drive<u32>("count $item", 1) { bot => .Done { value: bot.items(item).count() } }?
 }
 
 /// Everything in the bag.
-pub fn Bot.bag(mut bot: Bot) -> Vec<Stack> needs { Body } fails { Stop } {
-    bot.drive<Vec<Stack>>("bag", 1) { _ =>
+pub fn Bot.bag(mut bot: Bot, item: str = "*") -> Vec<Stack> needs { Body } fails { Stop } {
+    bot.drive<Vec<Stack>>("bag $item", 1) { bot =>
+        let items = bot.items(item)
         let all: Vec<Stack> = []
         for slot in 0..36u32 {
             let s = Body.player_slot_get(ME, slot.to_u16())
-            if s.amount > 0 { all.push(Stack { slot, item: s.key.bits, count: s.amount.to_u32() }) }
+            if s.amount > 0 && items.has(s.key.bits) { all.push(Stack { slot, item: s.key.bits, count: s.amount.to_u32() }) }
         }
         .Done { value: all }
     }?
@@ -189,7 +213,7 @@ fn shut(mut bot: Bot) needs { Body } {
 pub fn Bot.equip(mut bot: Bot, item: str) needs { Body } fails { Stop } {
     let _ = bot.drive<bool>("equip $item", 200) { bot =>
         if bot.fresh { bot.kit.hands.start() }
-        let .Some(slot) = slot_with(hash_of(item)) else { return .Failed { kind: .Missing, why: "no $item in the bag" } }
+        let .Some(slot) = bot.items(item).slot() else { return .Failed { kind: .Missing, why: "no $item in the bag" } }
         if in_hand(mut bot, slot) is .Some(why) { .More { why } } else { .Done { value: true } }
     }?
 }
@@ -239,30 +263,36 @@ priv fn spare_slot() -> u32 needs { Body } {
 }
 
 /// The slot of the bag that holds an item, the hotbar first.
-fn slot_with(want: u64) -> Option<u32> needs { Body } {
+fn slot_with(want: u64) -> Option<u32> needs { Body } { Items { key: want }.slot() }
+
+fn Items.slot(items: Items) -> Option<u32> needs { Body } {
     for slot in 0..36u32 {
         let s = Body.player_slot_get(ME, slot.to_u16())
-        if s.amount > 0 && s.key.bits == want { return .Some(slot) }
+        if s.amount > 0 && items.has(s.key.bits) { return .Some(slot) }
     }
     .None
 }
 
-fn bag_count(want: u64) -> u32 needs { Body } {
+fn bag_count(want: u64) -> u32 needs { Body } { Items { key: want }.count() }
+
+fn Items.count(items: Items) -> u32 needs { Body } {
     let sum: i64 = 0
     for slot in 0..36u32 {
         let s = Body.player_slot_get(ME, slot.to_u16())
-        if s.key.bits == want { sum += s.amount }
+        if items.has(s.key.bits) { sum += s.amount }
     }
     sum.to_u32()
 }
 
 /// True when the bag can hold one more of an item.
-fn room_for(want: u64) -> bool needs { Body } {
+fn room_for(want: u64) -> bool needs { Body } { Items { key: want }.room() }
+
+fn Items.room(items: Items) -> bool needs { Body } {
     for slot in 0..36u32 {
         let s = Body.player_slot_get(ME, slot.to_u16())
         if s.amount == 0 { return true }
         let most = if Body.player_item_details(ME, slot.to_u16()) is .Some(d) { d.max_stack.to_i64() } else { 64 }
-        if s.key.bits == want && s.amount < most { return true }
+        if items.key != 0 && items.has(s.key.bits) && s.amount < most { return true }
     }
     false
 }
@@ -289,9 +319,9 @@ priv fn shift(mut bot: Bot, box_at: Pos, item: str, goal: u32, into: bool) -> St
     }
     let slots: Vec<marrow.StackHandle> = Vec.filled<marrow.StackHandle>(m.slot_count.to_u64(), marrow.stack_handle_empty())
     let _ = Body.menu_slots(mut slots)
-    let (want, end, box) = (hash_of(item), slots.len(), (m.slot_count - m.player_slot_count).to_u64())
+    let (items, end, box) = (bot.items(item), slots.len(), (m.slot_count - m.player_slot_count).to_u64())
     let (bag, there): (i64, i64) = (0, 0)
-    for i in 0..end { if slots[i].key.bits == want { if i < box { there += slots[i].amount } else { bag += slots[i].amount } } }
+    for i in 0..end { if slots[i].amount > 0 && items.has(slots[i].key.bits) { if i < box { there += slots[i].amount } else { bag += slots[i].amount } } }
     let hand = Body.menu_carried()
     let (src, dst) = if into { ((box, end), (0u64, box)) } else { ((0u64, box), (box, end)) }
     let need = if into { bag + (if hand.amount > 0 { hand.amount } else { 0 }) - goal.to_i64() } else { goal.to_i64() - bag }
@@ -303,21 +333,22 @@ priv fn shift(mut bot: Bot, box_at: Pos, item: str, goal: u32, into: bool) -> St
     if bot.tick.ticks % 3 != 1 { return .More { why } }
     bot.kit.hands.wrong += 1
     let stuck = bot.kit.hands.wrong > 3
-    let room = free_slot(slots, dst.0, dst.1, want)
     if hand.amount > 0 {
+        let want = hand.key.bits
+        let room = free_slot(slots, dst.0, dst.1, want)
         let back = free_slot(slots, src.0, src.1, want)
         let (whole, one): (Option<u64>, Option<u64>) = if need <= 0 || room is .None { (back, .None) } else if need >= hand.amount { (room, .None) } else if hand.amount - need < need { (.None, back) } else { (.None, room) }
         if whole is .Some(i) { let _ = Body.menu_click(m.container_id, i.to_i32(), 0, marrow.MENU_CLICK_PICKUP) }
         if one is .Some(i) { let _ = Body.menu_click(m.container_id, i.to_i32(), 1, marrow.MENU_CLICK_PICKUP) }
         return if stuck { .Failed { kind: .Refused, why: "the chest does not let me move $item" } } else { .More { why } }
     }
-    if room is .None && !into { return .Failed { kind: .Full, why: "the bag is full, $need $item stay in the chest" } }
-    if room is .None || stuck { return .Done { value: need.to_u32() } }
     let pick: Option<u64> = .None
     for i in src.0..src.1 {
-        if slots[i].key.bits != want || slots[i].amount <= 0 { continue }
+        if slots[i].amount <= 0 || !items.has(slots[i].key.bits) || free_slot(slots, dst.0, dst.1, slots[i].key.bits).is_none() { continue }
         if pick is .None || pick is .Some(p) && slots[p].amount > need && slots[i].amount < slots[p].amount { pick = .Some(i) }
     }
+    if pick is .None && !into { return .Failed { kind: .Full, why: "the bag is full, $need $item stay in the chest" } }
+    if stuck { return .Done { value: need.to_u32() } }
     let .Some(i) = pick else { return .Done { value: need.to_u32() } }
     let _ = if slots[i].amount <= need { Body.menu_click(m.container_id, i.to_i32(), 0, marrow.MENU_CLICK_QUICK_MOVE) } else { Body.menu_click(m.container_id, i.to_i32(), 0, marrow.MENU_CLICK_PICKUP) }
     .More { why }

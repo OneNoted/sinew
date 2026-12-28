@@ -584,3 +584,20 @@ test "grass in front of a block is cut from wherever the view rests" {
         }
     }
 }
+
+test "place can cross the empty spot to use the face on the far side" {
+    let g = Stage.flat()
+    defer g.close()
+    g.give(0, "stone", 1)
+    let to = at(1, 64, 0)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 300) { bot =>
+            if bot.kit.hands.stand.is_none() {
+                bot.kit.hands.avoid = [at(0, 64, 0)]
+                bot.kit.hands.stand = .Some(Stand { at: at(2, 64, 0), to, ticks: 6 })
+            }
+            try bot.place("stone", to)
+        } == "test: done"
+        assert g.block(to) == "stone"
+    }
+}

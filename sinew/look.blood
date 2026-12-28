@@ -72,7 +72,7 @@ struct Scan {
     /// The lowest cells of the sections that are left and how close they come, the nearest one at the end.
     left: Vec<(f64, Pos)> = []
     /// The states that were met, and whether their name fits.
-    known: Map<u32, bool> = Map.new<u32, bool>()
+    known: Map<u32, str> = Map.new()
     hits: Vec<(f64, u32, Pos)> = []
     beyond: f64 = 1.0e9
 }
@@ -104,12 +104,14 @@ fn Scan.work(mut s: Scan, g: Ground, what: [str], o: Search, count: u32, shunned
         look_through(g, mut s, low, what, o, shunned)
         if s.hits.len() == before { continue }
         s.hits.sort_by { a, b => nearer(a.0, b.0) }
+        let dense = s.hits.len() - before > 256
         s.hits.truncate(most)
+        if dense { break }
     }
     s.left.is_empty()
 }
 
-fn Scan.blocks(s: Scan) -> Vec<Block> needs { Body } { [Block { at: h.2, name: short(state_name(h.1)) } for h in s.hits] }
+fn Scan.blocks(s: Scan) -> Vec<Block> { [Block { at: h.2, name: s.known.get_cloned(h.1) ?? "" } for h in s.hits] }
 
 /// The sections that a search has to look through, the farthest first.
 priv fn sections(home: Pos, o: Search) -> Vec<(f64, Pos)> {
@@ -145,10 +147,10 @@ priv fn look_through(g: Ground, mut s: Scan, low: Pos, what: [str], o: Search, s
 }
 
 priv fn Scan.fitting(mut s: Scan, state: u32, what: [str]) -> bool needs { Body } {
-    if s.known.get_cloned(state) is .Some(fit) { return fit }
+    if s.known.get_view(state) is .Some(name) { return !name.is_empty() }
     let (fit, name) = (false, state_name(state))
     for one in what { fit = fit || fits(one, name) }
-    s.known.insert(state, fit)
+    s.known.insert(state, if fit { short(name) } else { "" })
     fit
 }
 

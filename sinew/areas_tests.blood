@@ -619,3 +619,60 @@ test "areas a torch on the ore stays and ore that is gone counts as done" {
         assert plays(mut g, 200) { bot => try took(mut bot, gone) } == "test: done"
     }
 }
+
+test "collect tunnels to buried ore beyond the local search and keeps the stairs" {
+    let g = Stage.flat()
+    defer g.close()
+    miner(mut g)
+    g.build("stone", at(-20, 17, -20), at(20, 63, 30))
+    g.put(DEEP, at(0, 24, 12))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 5000) { bot => try bot.collect(DEEP, 1, from: "*diamond_ore") } == "test: done"
+        assert g.carries(DEEP) == 1
+        assert plays(mut g, 900) { bot => try bot.goto(HOME) } == "test: done"
+    }
+}
+
+test "collect reaches stone under a closed surface" {
+    let g = Stage.flat()
+    defer g.close()
+    miner(mut g)
+    g.build("stone", at(-9, 55, -9), at(9, 61, 9))
+    g.build("dirt", at(-9, 62, -9), at(9, 62, 9))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 900) { bot => try bot.collect("stone", 3) } == "test: done"
+        assert g.carries("stone") >= 3
+    }
+}
+
+test "a dense search shares the work over ticks and still returns the closest blocks" {
+    let g = Stage.flat()
+    defer g.close()
+    g.build("stone", at(-16, 48, -16), at(15, 63, 15))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        for _ in 0..80 { g.ground.follow(0, HOME) }
+        let o = Search { radius: 16, height: 16 }
+        let scan = Scan { home: HOME, left: sections(g.ground, HOME, o) }
+        assert !scan.work(g.ground, ["stone"], o, 40, [], false)
+        while !scan.work(g.ground, ["stone"], o, 40, [], false) {}
+        let hits = scan.blocks()
+        assert hits.len() == 40 && hits[0].at == HOME.down()
+        for i in 1..hits.len() { assert hits[i].at.distance(HOME) >= hits[i - 1].at.distance(HOME) }
+    }
+}
+
+test "a long tunnel keeps only its unfinished stretch to replay" {
+    let g = Stage.flat()
+    defer g.close()
+    miner(mut g)
+    g.build("stone", at(-20, 17, -20), at(20, 63, 30))
+    let target = at(0, 24, 12)
+    g.put(DEEP, target)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 5000) { bot =>
+            let done = try bot.dig_way(target, Mine {})
+            if done is .Ok(_) { assert bot.lanes[bot.lane].marks.len() < 10 }
+            done
+        } == "test: done"
+    }
+}

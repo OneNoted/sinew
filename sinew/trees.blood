@@ -210,7 +210,7 @@ priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str, only: [Pos]) -> Step
     if bot.run.ticks < bot.kit.hands.hold { return .More { why: "waiting for the server" } }
     if not_yet(mut bot) is .Some(why) { return .More { why } }
     if bot.kit.hands.tree.sweeps {
-        if sweep(mut bot, foot, wood) is .More { why } { return .More { why } }
+        if sweep(mut bot, foot, Items { key: wood }) is .More { why } { return .More { why } }
         bot.kit.hands.tree.sweeps = false
         bot.kit.hands.stand = .None
         bot.kit.hands.tree.swept = true

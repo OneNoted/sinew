@@ -78,7 +78,7 @@ pub struct Gather {
     /// The block that drops the item. Without it the block has the name of the item.
     pub from: str = ""
     pub radius: u32 = 32
-    pub height: u32 = 16
+    pub height: u32 = 160
 }
 
 /// What one round of `collect` brought. `left` items around `at` lie where he could not get them.
@@ -127,33 +127,59 @@ priv fn short_of(why: str, item: str, have: u32, count: u32, left: u32) -> str {
 }
 
 fn Bot.check_room(mut bot: Bot, item: str, have: u32, count: u32) needs { Body } fails { Stop } {
-    let _ = bot.drive<bool>("room for $item", 1) { _ =>
-        if room_for(hash_of(item)) { .Done { value: true } } else { .Failed { kind: .Full, why: "the bag is full, I have $have of $count $item" } }
+    let _ = bot.drive<bool>("room for $item", 1) { bot =>
+        if bot.items(item).room() { .Done { value: true } } else { .Failed { kind: .Full, why: "the bag is full, I have $have of $count $item" } }
     }?
 }
 
 priv fn Bot.fetch(mut bot: Bot, source: str, item: str, count: u32, o: Gather) -> Catch needs { Body } fails { Stop } {
     let had = bot.count(item)?
     let block = bot.choose(source, item, count, o)?
-    bot.work_at(block) catch {
+    let left = bot.work_at(block, item) catch {
         Stop.Trouble { kind: .NoPath | .Stuck | .Blocked | .Danger | .NotAllowed, why } => { bot.shun(block.at, why)?; return Catch { tried: false, at: block.at } },
         _ => ?,
     }
-    let left = bot.pick(item, block.at)?
     Catch { got: bot.count(item)?.to_i64() - had.to_i64(), left, at: block.at }
 }
 
-priv fn Bot.work_at(mut bot: Bot, block: Block) needs { Body } fails { Stop } { if is_log(block.name) { bot.cut_tree(block)? } else { bot.dig(block)? } }
+priv fn Bot.work_at(mut bot: Bot, block: Block, item: str) -> u32 needs { Body } fails { Stop } {
+    if rock(block.name) { return bot.mine_block(block, Mine {}, item)? }
+    if is_log(block.name) { bot.cut_tree(block)? } else { bot.dig(block)? }
+    bot.pick(item, block.at)?
+}
 
 /// Picks the block that is the quickest to get at. Of trees it takes the one that gives the most for the time.
 priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) -> Block needs { Body } fails { Stop } {
-    bot.drive<Block>("find $source", 200) { bot =>
+    bot.drive<Block>("find $source", 800) { bot =>
         if bot.fresh { bot.kit.hands.start() }
         if bot.tick.phase > 0 { return bot.compare(item, count, source, o.radius) }
-        let .Some(hits) = search(mut bot, [source.clone()], Search { radius: o.radius, height: o.height }, 400, 8.0) else { return .More { why: "looking around for $source" } }
+        let limit: u32 = if rock(source) { 40 } else { 400 }
+        let .Some(hits) = search(mut bot, [source.clone()], Search { radius: o.radius, height: o.height }, limit, 8.0) else { return .More { why: "looking around for $source" } }
         let below = stands(bot).down()
-        let found = [b.clone() for b in hits if b.at != below && open_side(mut bot, b.at)]
-        let .Some(first) = found.get_cloned(0) else { return .Failed { kind: .Missing, why: "no $source within ${o.radius} blocks" } }
+        let found: Vec<Block> = []
+        let buried: Option<Block> = .None
+        for b in hits {
+            if b.at == below || bot.kit.trail.contains(b.at) { continue }
+            if buried.is_none() && rock(b.name) { buried = .Some(b.clone()) }
+            if open_side(mut bot, b.at) { found.push(b.clone()) }
+            if found.len() >= 40 && !is_log(b.name) { break }
+        }
+        if found.is_empty() && buried.is_none() && is_ore(source) {
+            let home = bot.kit.scan.home
+            let (r, h) = (o.radius.to_i32(), o.height.to_i32())
+            let bounds = area(home.plus(-r, std.num.max(-h, -64 - home.y), -r), home.plus(r, h, r))
+            if bot.tick.count == 0 { bot.kit.survey = Survey {}; bot.tick.count = 1 }
+            if !bot.kit.survey.read(bot.kit.dim, bounds, source) { return .More { why: "looking deeper for $source" } }
+            for b in bot.kit.survey.out.found {
+                if b.at == below || bot.kit.shunned.contains(b.at) || bot.kit.trail.contains(b.at) { continue }
+                if buried is .Some(best) && best.at.distance(home) <= b.at.distance(home) { continue }
+                buried = .Some(b.clone())
+            }
+        }
+        let .Some(first) = found.get_cloned(0) else {
+            if buried is .Some(b) { return .Done { value: b.clone() } }
+            return .Failed { kind: .Missing, why: "no $source within ${o.radius} blocks" }
+        }
         if is_log(first.name) {
             bot.kit.hands.found = feet_of(mut bot, found)
             if bot.kit.hands.found.is_empty() && !bot.kit.shunned.is_empty() { return .Failed { kind: .NoPath, why: "no $source within ${o.radius} blocks that I can get at" } }
@@ -161,16 +187,15 @@ priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) 
             bot.tick.phase = 1
             return .More { why: "comparing trees" }
         }
-        found.truncate(40)
         let spots = [b.at for b in found]
         if best_stand(mut bot, spots, false, []) is .Some(s) { for b in found { if b.at == s.to { return .Done { value: b.clone() } } } }
-        .Done { value: first }
+        .Done { value: buried ?? first }
     }?
 }
 
 /// Looks at two more trees and answers with the cheapest one when all were looked at.
 priv fn Bot.compare(mut bot: Bot, item: str, count: u32, source: str, radius: u32) -> Step<Block> needs { Body } {
-    let need = std.u32.saturating_sub(count, bag_count(hash_of(item)))
+    let need = std.u32.saturating_sub(count, bot.items(item).count())
     for _ in 0..2 {
         let i = bot.tick.phase.to_u64() - 1
         let .Some(b) = bot.kit.hands.found.get_cloned(i) else {
@@ -205,15 +230,15 @@ pub fn Bot.pick_up(mut bot: Bot, at: Pos, item: str = "*") needs { Body } fails 
 
 /// Picks up one kind of item around a place, leaves the rest where it is and answers how many nobody can get at.
 fn Bot.pick(mut bot: Bot, item: str, at: Pos) -> u32 needs { Body } fails { Stop } {
-    let want: u64 = if item == "*" { 0 } else { hash_of(item) }
     bot.work<u32>("pick up $item at ${at.text()}", 900) { bot =>
         if bot.fresh { bot.kit.hands.start() }
+        let want = bot.items(item)
         sweep(mut bot, at, want)
     }?
 }
 
 /// One tick of picking up what lies around a place. Answers how many nobody can get at.
-fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
+fn sweep(mut bot: Bot, at: Pos, want: Items) -> Step<u32> needs { Body } {
     let .Some(d) = drop_near(bot, at, want) else {
         bot.tick.phase += 1
         let left = bot.kit.hands.lost.len().to_u32()
@@ -238,12 +263,13 @@ fn sweep(mut bot: Bot, at: Pos, want: u64) -> Step<u32> needs { Body } {
     }
     let feet = bot.tick.now.feet
     let rise = d.pos.y - feet.y
-    if flat(feet, d.pos) < 1.9 && rise > -0.6 && rise < 1.6 && settled(bot) {
+    if flat(feet, d.pos) < 1.9 && rise > -0.6 && rise < 0.6 && settled(bot) {
         nudge(mut bot, d.pos)
         if flat(feet, d.pos) < 0.5 { bot.kit.hands.wrong += 1 }
         return if bot.kit.hands.wrong > 30 && room_for(d.item) { bot.lose(d, "I do not get it") } else { .More { why: "picking up" } }
     }
     if d.falls && bot.kit.hands.spent < 30 && rise > 1.6 { return .More { why: "waiting for the item to fall" } }
+    if bot.kit.hands.path is .Some(c) && d.pos.y <= c.y.to_f64() - 0.6 { bot.kit.hands.path = .None }
     if bot.kit.hands.path is .None && settled(bot) {
         let far: u32 = std.u32.MAX
         for (c, ticks) in bot.kit.ground.walks(stands(bot), 700) {
@@ -431,10 +457,11 @@ fn strike(mut bot: Bot, mining: bool = false) -> Option<(Kind, str)> needs { Bod
     }
     bot.kit.hands.wrong = 0
     bot.kit.hands.busy += 1
-    bot.tick.press(marrow.ACTION_ATTACK)
     let slow: u32 = if bot.tick.now.on_ground && !bot.tick.now.in_water { 1 } else { 5 }
     let patience: u32 = if bot.rules.snaps { 120 } else { 30 }
-    if bot.kit.hands.busy > tool.1.to_u32() * slow * 2 + patience { return .Some(if afloat(bot) { (.Blocked, "I get nothing done at ${work.text()} while I swim") } else { (.Refused, "digging does nothing, click into the game window") }) }
+    let limit = tool.1.to_u32() * slow * 2 + patience
+    if bot.kit.hands.busy != limit / 2 { bot.tick.press(marrow.ACTION_ATTACK) }
+    if bot.kit.hands.busy > limit { return .Some(if afloat(bot) { (.Blocked, "I get nothing done at ${work.text()} while I swim") } else { (.Refused, "digging does nothing, click into the game window") }) }
     .None
 }
 
@@ -539,7 +566,7 @@ fn nudge(mut bot: Bot, to: marrow.Vec3d) {
 @derive(Copy)
 struct Dropped { id: u64, item: u64, pos: marrow.Vec3d, falls: bool }
 
-fn drop_near(bot: Bot, to: Pos, want: u64) -> Option<Dropped> needs { Body } {
+fn drop_near(bot: Bot, to: Pos, want: Items) -> Option<Dropped> needs { Body } {
     let ids: [ai.EntityId; 64] = [ai.ENTITY_NULL; 64]
     let (item, c) = (hash_of("item"), to.middle())
     let n = Body.entity_query_box(bot.kit.dim, marrow.Vec3d { x: c.x - 6.0, y: c.y - 8.0, z: c.z - 6.0 }, marrow.Vec3d { x: c.x + 6.0, y: c.y + 12.0, z: c.z + 6.0 }, mut ids)
@@ -548,7 +575,7 @@ fn drop_near(bot: Bot, to: Pos, want: u64) -> Option<Dropped> needs { Body } {
         let .Some(e) = Body.entity_get(ids[i]) else { continue }
         if e.type_hash != item || apart(e.pos, bot.tick.now.feet) >= far || bot.kit.hands.lost.contains(ids[i].bits) { continue }
         let what = Body.entity_item(ids[i], marrow.ENTITY_HAND_MAIN).key.bits
-        if want != 0 && what != want { continue }
+        if !want.has(what) { continue }
         far = apart(e.pos, bot.tick.now.feet)
         best = .Some(Dropped { id: ids[i].bits, item: what, pos: e.pos, falls: e.flags & marrow.ENTITY_FLAG_ON_GROUND == 0 })
     }
