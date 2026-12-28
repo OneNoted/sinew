@@ -180,6 +180,21 @@ TimeoutStopSec=15
 WantedBy=default.target
 ```
 
+## Without the game
+
+`tools/light` runs a script as one small program. No Minecraft is started, and a player needs about 20 MB.
+
+```sh
+tools/light wood_run --server localhost
+tools/light cookbook.woodcutter --server play.example.org --account
+```
+
+It takes your own scripts as they are. With `--account` PrismLauncher logs in and starts the program in place of the game. A small helper then tells Mojang about the join. The program that plays never gets to see your login. One account is one player at a time.
+
+Before it joins a server on another computer it asks once whether you are allowed to run a bot there. After a kick or a lost connection it comes back and goes on, with the same waits as `tools/alone`. Ctrl C stops it.
+
+What it cannot do yet: other places than the overworld, and chat on servers that only take signed messages.
+
 ## A whole crew on one order
 
 ![A thousand players in hard hats stand on a hill, and seen from above it turns into a deep square pit](https://raw.githubusercontent.com/OneNoted/sinew/media/dig.webp)

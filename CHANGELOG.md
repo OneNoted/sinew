@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- `tools/light` runs any script without the game. With `--account` it plays on servers that check accounts, with 20 MB for a player.
+
 ## 0.0.5
 
 - `clear` takes everything out of a box, layer by layer from the top. `tools/swarm clear` shares a box out among a crew.
