@@ -173,9 +173,9 @@ With more than a hundred players it is worth telling the server two things. `/ga
 | Order | Players | Time | In the chests |
 |---|---:|---:|---|
 | A forest of 121 by 121 blocks | 10 | 76 s | 442 logs, all but two trees that touch a house and a chest |
-| The same forest | 100 | 56 s | the same 442 logs |
+| The same forest | 100 | 36 s | the same 442 logs |
 | A forest of 391 by 371 blocks, the one in the film | 500 | under 6 min of game time | 19,447 logs. 3,303 of 3,455 trees, most of the others are fallen trunks or touch a bee nest |
-| All diamonds in 96 by 96 blocks from -60 to 16 | 40 | 8 min | 804 of 819 |
+| All diamonds in 96 by 96 blocks from -60 to 16 | 40 | 7 min | 804 of 819 |
 
 Iron near the surface is harder, because much of it touches water. More numbers and how the crew works are in [the wire notes](docs/wire.md).
 

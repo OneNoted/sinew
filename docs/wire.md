@@ -65,17 +65,22 @@ The times start at the release signal after joining. Rates count goods in the fi
 | Order | Bots | Seconds | Stored | Per minute | MB | Cores | Server ms | TPS |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Forest | 10 | 76.3 | 442 | 347.6 | 62.5 | 0.035 | 3.1 | 20.0 |
-| Forest | 100 | 78.2 | 442 | 339.1 | 421.4 | 0.148 | 18.3 | 20.0 |
-| Forest | 200 | 73.4 | 442 | 361.5 | 476.7 | 0.271 | 52.2 | 15.8 |
-| Forest | 300 | 88.5 | 436 | 295.6 | 540.5 | 0.345 | 83.7 | 8.1 |
+| Forest | 100 | 72.3 | 440 | 365.4 | 434.4 | 0.155 | 19.7 | 20.0 |
+| Forest, no locator bar | 100 | 36.0 | 442 | 736.4 | 426.4 | 0.222 | 15.6 | 20.0 |
+| Forest | 200 | 63.2 | 437 | 414.7 | 706.5 | 0.234 | 37.2 | 19.3 |
+| Forest, no locator bar | 200 | 50.6 | 442 | 524.5 | 543.8 | 0.206 | 25.1 | 20.0 |
+| Forest | 300 | 118.0 | 439 | 223.2 | 963.7 | 0.222 | 76.4 | 11.2 |
+| Forest, no locator bar | 300 | 84.8 | 436 | 308.5 | 1046.9 | 0.269 | 43.6 | 19.1 |
 | Iron | 20 | 480.1 | 1143 | 142.9 | 154.1 | 0.067 | 3.0 | 20.0 |
-| Diamonds | 40 | 480.0 | 804 | 100.5 | 107 to 300 | 0.126 | | |
+| Diamonds | 40 | 420.1 | 804 | 114.8 | 290 | 0.107 | | |
 
-The forest has 454 logs in 121 by 121 blocks. The runs with 10, 100 and 200 players left the same 12 logs, two birches that touch a house and a chest, and brought everything else to the chests. With 300 players two more trees stayed. Both houses stayed whole. More players than trees do not make this order faster. From about 150 players in one place the server becomes the limit. The client on its one thread still has room.
+The forest has 454 logs in 121 by 121 blocks. The runs with 10 players and with 100 and 200 without the locator bar left the same 12 logs, two birches that touch a house and a chest, and brought everything else to the chests. In the others one or two more trees stayed. Both houses stayed whole. More players than trees do not make this order faster. The time of single runs varies by a third, because the last tree decides.
+
+The film shows 500 players in a forest of 391 by 371 blocks with 3,455 trees and trunks, the server slowed to 8 ticks a second and without the locator bar and compression, with 60 chests and a camera with a view of 22 chunks. The order took about 345 seconds of game time. 3,303 were cut and 19,447 logs stored. Nobody died and no connection was lost. The client used 0.42 cores and up to 4 GB. The server swept up saplings, sticks and apples every five seconds, because it looks at every item on the ground for every step of every player.
 
 With ten players thrown out and ten killed after twelve seconds, all twenty came back and all 442 logs reached the chests after 91 seconds.
 
-The diamond area covers 96 by 96 blocks from height -60 to 16 and holds 819 diamond ores in 196 veins. Forty miners mined 806 of them, stored 804 and had no death. Of the seven veins left, two touch lava, one water and one the wall of a trial chamber. For the other three nobody found a way.
+The diamond area covers 96 by 96 blocks from height -60 to 16 and holds 819 diamond ores in 196 veins. Forty miners mined 809 of them, stored 804 and had no death. Of the seven veins left, two touch lava, two water and one the wall of a trial chamber. To the other two at bedrock nobody found a safe tunnel.
 
 The iron area covers 96 by 96 from 10 to 60 with 1,605 ores in 306 veins. The run ended at the time limit with 1,391 mined, 245 of them still in the bags. Of the 56 veins left, 43 were not finished yet and most of the others touch water.
 
