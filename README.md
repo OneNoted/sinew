@@ -161,12 +161,12 @@ The first line clears a forest, the second one takes the diamonds out of the gro
 
 A crew leaves alone what touches something built, and ore beside water or lava. A line every five seconds says how far it is. At the end it names every block that is left and why. Ctrl C ends the work in an orderly way.
 
-The players need no game and no window. A hundred of them share one program that takes about a seventh of a processor core and 420 MB. All players have to be allowed to join: for now the server must run on this machine with account checks off. In one place it is the server that sets the limit. On one desktop it kept its full speed with a hundred players and fell to 16 ticks a second with two hundred.
+The players need no game and no window. A hundred of them share one program that takes about a seventh of a processor core and 420 MB. All players have to be allowed to join: for now the server must run on this machine with account checks off. In one place it is the server that sets the limit, and most of that is the locator bar, which looks at every player for every step of every other one. Switch it off for a large crew: `/gamerule locator_bar false`. On one desktop three hundred players then left the server at its full speed, with the bar it fell to 9 ticks a second. Players never run ahead of a server that cannot keep up, they work as fast as it does.
 
 | Order | Players | Time | In the chests |
 |---|---:|---:|---|
 | A forest of 121 by 121 blocks | 10 | 76 s | 442 logs, all but two trees that touch a house and a chest |
-| The same forest | 100 | 78 s | the same 442 logs |
+| The same forest | 100 | 56 s | the same 442 logs |
 | All diamonds in 96 by 96 blocks from -60 to 16 | 40 | 8 min | 804 of 819 |
 
 Iron near the surface is harder, because much of it touches water. More numbers and how the crew works are in [the wire notes](docs/wire.md).

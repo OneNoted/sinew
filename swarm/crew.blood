@@ -171,7 +171,11 @@ priv fn release_lot(mut crew: Crew, mut c: Client, reason: str, now: u64) {
             crew.lots[k].slips += 1
             if lost(reason, now.saturating_sub(c.since)) { c.lost += 1 }
             if c.lost > 3 { c.rests = now + 10000000000; c.lost = 1 }
+        } else if astray(crew.lots[k], reason) && c.lost > 1 {
+            c.trapped = true
+            c.lost = 0
         } else {
+            if astray(crew.lots[k], reason) { c.lost += 1 }
             crew.lots[k].tried.push(id)
             let why = if reason == "done" { "chunk still unseen" } else { reason.clone() }
             crew.lots[k].reasons.push("${c.bot.name} $why")
@@ -182,6 +186,8 @@ priv fn release_lot(mut crew: Crew, mut c: Client, reason: str, now: u64) {
     c.bot.finished = false
     c.bot.hand.start = 0
 }
+
+priv fn astray(l: Lot, reason: str) -> bool { l.group != 0 && reason.contains("no way to within") }
 
 priv fn overdue(c: Client, ticks: u64, now: u64) -> bool { now.saturating_sub(c.since) > ticks * c.bot.interval }
 
@@ -276,7 +282,6 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         return false
     }
     for c in mut clients {
-        if o.job.name != "mine" { c.trapped = false }
         if !c.trapped || c.stranded || !eligible(c) || !c.job.name.is_empty() || c.rests > now { continue }
         c.trapped = false
         c.job = Job { name: "climb" }

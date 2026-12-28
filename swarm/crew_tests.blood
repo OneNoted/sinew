@@ -254,6 +254,21 @@ test "a vein is not blamed for a worker in a bad spot" {
     assert crew.lots[0].tried.len() == 1
 }
 
+test "a worker who finds no way three times in a row digs himself out and spoils no more trees" {
+    let crew = Crew { lots: [Lot { at: sinew.at(i * 9, 64, 0), group: (i + 1).to_u64() } for i in 0..4i32] }
+    let c = worker(7, 0.0)
+    for k in 0..3u64 {
+        c.lot = .Some(k)
+        release_lot(mut crew, mut c, "gave up, 9 64 0 no way to within 5 of 9 64 0", 1000)
+        assert c.trapped == (k == 2)
+    }
+    assert crew.lots[0].tried == [7] && crew.lots[1].tried == [7] && crew.lots[2].tried.is_empty()
+    c.trapped = false
+    c.lot = .Some(3)
+    release_lot(mut crew, mut c, "gave up, 27 64 0 no way to within 5 of 27 64 0", 1000)
+    assert !c.trapped && c.lost == 1
+}
+
 test "a trapped miner digs himself out before he gets new work, and the order still ends" {
     provide { std.sys.Clock.Live, std.sys.SystemStdio } {
         let o = Options { job: Job { name: "mine", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 15, 15))) } }
