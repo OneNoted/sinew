@@ -2,6 +2,7 @@ namespace swarm
 
 priv const period: u64 = 50000000
 priv const MANY: u64 = 150
+priv const READS: u64 = 65536
 priv const JOINS: u64 = 25000000
 
 priv struct Options {
@@ -169,7 +170,6 @@ priv struct Client {
     bot: Bot
     brain: sinew.Bot = sinew.Bot.new()
     rx: std.bytes.Bytes = std.bytes.Bytes.new()
-    ready: bool = false
     last: u64
     visit: Option<u64> = .None
     waiting: bool = false
@@ -207,20 +207,20 @@ priv fn eof(rx: std.bytes.Bytes) -> Bad {
 
 priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: World, mut stats: Stats, walk: bool, o: Options, mut boxes: Vec<Chest>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { Bad } {
     let now = std.sys.Clock.now()
-    if c.ready {
-        c.ready = false
-        let n = std.sys.Net.recv_upto(fd, mut c.rx, 65536) catch {
-            std.sys.IoError { kind, .. } => if kind is .WouldBlock { return } else { fail Bad { why: "receive failed" } }
-        }
-        if n == 0 { fail eof(c.rx) }
-        c.last = now
-        stats.bytes += n
-        receive(mut d, mut w, mut c.bot, mut c.rx, now)?
-        if c.visit is .Some(k) { observe(mut boxes[k], c.bot.menu, w.facts) }
-        if stats.start != 0 && c.bot.hand.start != 0 && !c.bot.finished { stats.time.wire += std.sys.Clock.now() - now }
-    }
     if now - c.last > 45000000000 { fail Bad { why: "server timed out" } }
     if now >= c.bot.due {
+        loop {
+            let n = std.sys.Net.recv_upto(fd, mut c.rx, READS) catch {
+                std.sys.IoError { kind, .. } => if kind is .WouldBlock { break } else { fail Bad { why: "receive failed" } }
+            }
+            if n == 0 { fail eof(c.rx) }
+            c.last = now
+            stats.bytes += n
+            receive(mut d, mut w, mut c.bot, mut c.rx, now)?
+            if n < READS { break }
+        }
+        if c.visit is .Some(k) { observe(mut boxes[k], c.bot.menu, w.facts) }
+        if stats.start != 0 && c.bot.hand.start != 0 && !c.bot.finished { stats.time.wire += std.sys.Clock.now() - now }
         let from = std.sys.Clock.now()
         let late = from - c.bot.due
         c.bot.due += (late / c.bot.interval + 1) * c.bot.interval
@@ -246,11 +246,10 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
     } else { flush(fd, mut c.bot.out, mut stats)? }
 }
 
-priv fn connect(mut poll: std.sys.Poller, id: u64, port: u16) -> std.os.Fd needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+priv fn connect(port: u16) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
     let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: 1, nsec: 0 }))?
     errdefer std.sys.Net.close_quiet(move fd)
     std.sys.Net.set_nonblocking(fd, true)?
-    std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: id }, std.sys.Interest.of(.Readable))?
     move fd
 }
 
@@ -261,15 +260,12 @@ priv fn close_fd(move fd: Option<std.os.Fd>) needs { std.sys.Net } {
     }
 }
 
-priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, Bad } {
+priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, Bad } {
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer { let _ = try std.sys.Signals.close(move signals) }
-    let poll = std.sys.Poll.open()?
-    defer { let _ = try std.sys.Poll.close(mut poll) }
     let sockets = Vec.new_linear<Option<std.os.Fd>>()
     defer sockets.drain_with({ move fd => close_fd(move fd) })
     let clients = Vec.new<Client>()
-    let events = Vec.new<std.sys.PollEvent>()
     let world = World {}
     if !o.job.name.is_empty() {
         world.facts = load_facts(o.facts)?
@@ -306,9 +302,9 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
             let id = clients.len()
             let angle = 6.283185307179586 * id.to_f64() / o.count.to_f64()
             let name = if o.single { "${o.name}" } else { "${o.name}${id + 1}" }
-            let bot = Bot { member: o.crew, calm: o.count > MANY, active: !o.job.name.is_empty(), name: name.clone(), view: View { id }, dx: angle.cos() * 0.2, dz: angle.sin() * 0.2, due: start + (now - start) / period * period + id * period / o.count }
+            let bot = Bot { member: o.crew, scene: Scene { alone: o.job.name == "clear" }, calm: o.count > MANY, active: !o.job.name.is_empty(), name: name.clone(), view: View { id }, dx: angle.cos() * 0.2, dz: angle.sin() * 0.2, due: start + (now - start) / period * period + id * period / o.count }
             hello(mut bot.out, name, o.host, o.port)?
-            match move try connect(mut poll, id, o.port) {
+            match move try connect(o.port) {
                 .Ok(fd) => {
                     sockets.push_linear(.Some(move fd))
                     alive += 1
@@ -330,12 +326,12 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
                     clients[i].last = now
                     clients[i].retries += 1
                     join = now + 100000000
-                    match move try connect(mut poll, i, o.port) {
+                    match move try connect(o.port) {
                         .Ok(fd) => {
                             let name = clients[i].bot.name.clone()
                             let retries = clients[i].retries
                             close_fd(std.mem.replace(mut sockets[i], .Some(move fd)))
-                            let bot = Bot { name: name.clone(), member: true, calm: o.count > MANY, active: true, view: View { id: i }, due: now }
+                            let bot = Bot { name: name.clone(), member: true, scene: Scene { alone: o.job.name == "clear" }, calm: o.count > MANY, active: true, view: View { id: i }, due: now }
                             hello(mut bot.out, name, o.host, o.port)?
                             clients[i] = Client { bot: move bot, last: now, retries }
                             alive += 1
@@ -345,16 +341,11 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
                 }
                 continue
             }
-            if clients[i].ready || clients[i].bot.due <= now || !clients[i].bot.out.data.is_empty() {
+            if clients[i].bot.due <= now || !clients[i].bot.out.data.is_empty() {
                 let reason = ""
                 if sockets.view_linear()[i] is .Some(fd) {
                     service_client(fd, mut clients[i], mut d, mut world, mut stats, o.walk && stats.start > 0, o, mut crew.boxes) catch {
                         Bad { why } => { reason = if why.is_empty() { "disconnected" } else { why.clone() } }
-                    }
-                    if !reason.is_empty() {
-                        std.sys.Poll.deregister_fd(mut poll, fd.borrow()) catch {
-                            std.sys.IoError { .. } => std.sys.Stdio.eprintln("Could not deregister socket $i.")
-                        }
                     }
                 }
                 if !reason.is_empty() {
@@ -412,9 +403,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
             if o.probe && revision != world.singles + world.many { sample(world); revision = world.singles + world.many }
             if now.saturating_sub(stats.start) >= 60000000000 { report(mut stats, now) }
         }
-        events.clear()
-        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next.saturating_sub(std.sys.Clock.now())))?
-        for e in events { clients[e.token.raw].ready = true }
+        std.sys.Clock.sleep(std.time.nanos(next.saturating_sub(std.sys.Clock.now())))
     }
     report(mut stats, std.sys.Clock.now())
     if o.crew {
@@ -427,7 +416,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
     if !o.job.name.is_empty() && completed != o.count { fail Bad { why: "$completed of ${o.count} jobs finished" } }
 }
 
-pub fn main() -> u8 needs { std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+pub fn main() -> u8 needs { std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net } {
     let .Some(o) = options(std.os.args()) else {
         std.sys.Stdio.eprintln("Usage: swarm fell|mine [ore]|clear --area \"x y z x y z\" [--store \"x y z\"]... [--bots 1..1024] [--server localhost:25565]")
         std.sys.Stdio.eprintln("       swarm --server localhost:25565 [--bots 1..1024] [--name Worker] [--walk] [--probe] [--script fell|mine|collect|craft|lumber|goto|spread] [--area \"x y z x y z\"] [--to \"x y z\"] [--item name] [--count n] [--store \"x y z\"] [--home] [--facts file] [--wait]")
@@ -438,7 +427,7 @@ pub fn main() -> u8 needs { std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.St
         return 0
     }
     run(o) catch {
-        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Cannot connect to the local server or poll its sockets."); return 1 }
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Cannot connect to the local server."); return 1 }
         Bad { why } => { std.sys.Stdio.eprintln(why); return 1 }
     }
     0

@@ -239,7 +239,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
             b.pending = .None
             b.batch = 0
             if id == 85 { dimension(mut b, mut r, false)?; b.v = healthy(); b.respawn = false; b.hand = Hand {}; b.scene.entities.clear(); b.menu.hide() }
-            else { b.v = healthy(); b.hand = Hand {}; b.scene = Scene {}; b.menu = Menu {}; b.book = Book {}; empty(mut b.out, 16)?; configure(mut b)? }
+            else { b.v = healthy(); b.hand = Hand {}; b.scene = Scene { alone: b.scene.alone }; b.menu = Menu {}; b.book = Book {}; empty(mut b.out, 16)?; configure(mut b)? }
         }
         _ => ()
     }
@@ -261,6 +261,15 @@ priv fn stalled(b: Bot, now: u64) -> bool { b.phase is .Play && b.heard != 0 && 
 priv struct Decoder {
     scratch: std.compress.deflate.InflateScratch = std.compress.deflate.InflateScratch.new()
     buffer: Vec<u8> = []
+}
+
+priv fn idle(data: [u8]) -> bool {
+    if data.len() < 2 { return false }
+    match data[0] {
+        1 | 9 | 12 | 18 | 19 | 20 | 21 | 33 | 34 | 36 | 39 | 46 | 47 | 51 | 55 | 56 | 58 | 61 | 63 | 67 | 71 | 72 | 74 | 75 | 76 | 77 | 79 | 85 | 87 | 99 | 102 | 104 | 105 | 107 | 108 | 111 | 116 | 121 | 125 => false
+        129 | 131 | 138 => data[1] != 1
+        _ => true
+    }
 }
 
 priv fn decode(mut d: Decoder, mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
@@ -298,6 +307,7 @@ priv fn receive(mut d: Decoder, mut w: World, mut b: Bot, mut rx: std.bytes.Byte
     let r = std.bytes.Reader.new(rx.view_of())
     let used: u64 = 0
     while frame(mut r)? is .Some(data) {
+        if b.phase is .Play && b.out.threshold == std.u64.MAX && idle(data) { used = r.pos(); continue }
         decode(mut d, mut w, mut b, data, now)?
         used = r.pos()
     }

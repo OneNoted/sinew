@@ -23,6 +23,7 @@ priv struct Scene {
     chat: Vec<Message> = []
     seq: u64 = 0
     go: bool = false
+    alone: bool = false
 }
 
 priv fn component(mut r: std.bytes.Reader) -> str fails { Bad } {
@@ -176,6 +177,7 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
         let uid = uuid(mut r)?
         let kind = number(mut r)?
         let size = f.creatures.get(kind) ?? return
+        if scene.alone && creature_flags(size.key) & marrow.ENTITY_FLAG_HOSTILE == 0 { return }
         let pos = point(mut r)?
         let vel = motion(mut r)?
         let pitch = angle(mut r)?

@@ -106,6 +106,7 @@ priv fn dig(mut b: Bot, f: Facts, hit: Option<Hit>, attack: bool) fails { Bad } 
             b.cut = .Some(h.at)
             b.hand.dig = .None
         }
+        return
     }
     empty(mut b.out, 46)?
 }
