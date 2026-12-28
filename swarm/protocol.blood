@@ -244,7 +244,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
     }
 }
 
-priv const PATIENCE: u64 = 35
+priv const PATIENCE: u64 = 28
 
 priv fn keep_pace(mut b: Bot, ticks: u64, now: u64) {
     if b.heard != 0 && ticks > b.clock {

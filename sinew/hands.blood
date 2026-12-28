@@ -433,7 +433,8 @@ fn strike(mut bot: Bot, mining: bool = false) -> Option<(Kind, str)> needs { Bod
     bot.kit.hands.busy += 1
     bot.tick.press(marrow.ACTION_ATTACK)
     let slow: u32 = if bot.tick.now.on_ground && !bot.tick.now.in_water { 1 } else { 5 }
-    if bot.kit.hands.busy > tool.1.to_u32() * slow * 2 + 30 { return .Some(if afloat(bot) { (.Blocked, "I get nothing done at ${work.text()} while I swim") } else { (.Refused, "digging does nothing, click into the game window") }) }
+    let patience: u32 = if bot.rules.snaps { 120 } else { 30 }
+    if bot.kit.hands.busy > tool.1.to_u32() * slow * 2 + patience { return .Some(if afloat(bot) { (.Blocked, "I get nothing done at ${work.text()} while I swim") } else { (.Refused, "digging does nothing, click into the game window") }) }
     .None
 }
 

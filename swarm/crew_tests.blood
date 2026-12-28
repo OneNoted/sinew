@@ -103,7 +103,7 @@ test "a player never runs ahead of a server that cannot keep up" {
     let second: u64 = 1000000000
     for (ticks, at, interval) in [(20u8, 10 * second, period), (40, 11 * second, period), (60, 71 * second, 2 * period), (80, 76 * second, 4 * period), (100, 81 * second, 250000000), (120, 82 * second + 40000000, period)] {
         packet(mut w, mut b, [116, 0, 0, 0, 0, 0, 0, 0, ticks, 0], at)?
-        assert b.interval == interval && !stalled(b, at + 35 * interval) && stalled(b, at + 36 * interval)
+        assert b.interval == interval && !stalled(b, at + 28 * interval) && stalled(b, at + 29 * interval)
     }
 }
 
