@@ -444,7 +444,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
         }
         return .More { why: "stepping to ${goal.text()}" }
     }
-    let (keys, fine) = if now.in_water { (swims(mut bot, next, last), false) } else { runs(mut bot, next, last) }
+    let (keys, fine) = if now.in_water { (swims(mut bot, next, last), false) } else { runs(mut bot, last) }
     if fine { bot.kit.legs.sure = bot.run.ticks }
     let yaw = now.yaw.to_f64() + bot.kit.legs.steer(now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64(), swift(bot), now.feet, near, now.in_water, bot.kit.body.bumped)
     bot.tick.hold |= if now.in_water { keys } else { headed(keys, mut bot.kit.gaze.aside, yaw, now.feet, spot) }
@@ -461,11 +461,10 @@ priv fn tries_again(mut bot: Bot, here: Pos, next: u64, goal: Goal) -> Step<bool
     bot.kit.legs.still = 0
     blames(mut bot, spot)
     bot.note("no progress at ${here.text()}, next is ${spot.text()}")
-    let until = bot.run.ticks + 60
     if bot.kit.legs.tries >= TRIES { return .Failed { kind: .Stuck, why: "stuck at ${here.text()} on the way to ${goal.text()}" } }
     bot.kit.legs.route.clear()
-    bot.kit.legs.careful = until
-    return .More { why: "tries another way" }
+    bot.kit.legs.careful = bot.run.ticks + 60
+    .More { why: "tries another way" }
 }
 
 priv fn is_beside(bot: Bot, last: u64) -> bool {
@@ -510,7 +509,7 @@ fn Legs.farthest(l: Legs, g: Ground, from: marrow.Vec3d, next: u64, last: u64, w
     (aim, sure)
 }
 
-priv fn runs(mut bot: Bot, next: u64, last: u64) -> (u32, bool) needs { Body } {
+priv fn runs(mut bot: Bot, last: u64) -> (u32, bool) needs { Body } {
     let now = bot.tick.now
     let run = if now.food > 6 { RUN } else { WALKS }
     let most = bot.rules.most_fall.to_f64() + 0.4

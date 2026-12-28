@@ -46,7 +46,7 @@ priv fn Bot.climb_shaft(mut bot: Bot, from: Pos) -> bool needs { Body } fails { 
             if strike(mut bot, true) is .Some(no) { return .Failed { kind: .Blocked, why: no.1.clone() } }
             return .More { why: "digging up" }
         }
-        let .Some(slot) = material(mut bot, "cobblestone", 1) else {
+        let .Some(slot) = material("cobblestone", 1) else {
             bot.tick.phase += 1
             return if bot.tick.phase > 20 { .Failed { kind: .Missing, why: "nothing to stand on in the bag" } } else { .More { why: "waiting for a block to stand on" } }
         }
@@ -76,7 +76,7 @@ priv fn Bot.gather_blocks(mut bot: Bot, from: Pos) needs { Body } fails { Stop }
     for (dx, dz) in SIDES[0..4] {
         let ready = bot.drive<bool>("blocks to stand on", 60) { bot =>
             if !bot.kit.ground.knows(from, 2) { return .More { why: "looking around" } }
-            .Done { value: material(mut bot, "cobblestone", 3).is_some() }
+            .Done { value: material("cobblestone", 3).is_some() }
         }?
         if ready { return }
         bot.open_rock(from.plus(dx, 0, dz), Mine {}) catch { Stop.Trouble { .. } => continue, _ => ? }

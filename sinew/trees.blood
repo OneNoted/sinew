@@ -277,7 +277,7 @@ priv fn no_stand(mut bot: Bot, foot: Pos, todo: [Pos], name: str) -> Step<u32> n
         return .More { why: "at the tree" }
     }
     if plan_tower(mut bot, todo) is .Some(plan) {
-        if material(mut bot, name, plan.1.to_u32()) is .None {
+        if material(name, plan.1.to_u32()) is .None {
             if !bot.kit.hands.tree.swept { bot.kit.hands.tree.sweeps = true; return .More { why: "picking up logs to stand on" } }
             give_up_rest(mut bot, "they are too high and I have too few blocks to stand on")
             return .More { why: "leaving the rest" }
@@ -324,7 +324,7 @@ priv fn column_to(mut bot: Bot, around: Vec<(Pos, u32)>, log: Pos) -> Option<(Po
 
 const FILLERS: [str; 8] = ["dirt", "cobblestone", "cobbled_deepslate", "netherrack", "andesite", "granite", "diorite", "tuff"]
 
-priv fn material(mut bot: Bot, name: str, need: u32) -> Option<u32> needs { Body } {
+priv fn material(name: str, need: u32) -> Option<u32> needs { Body } {
     if bag_count(hash_of(name)) >= need { return slot_with(hash_of(name)) }
     for filler in FILLERS { if bag_count(hash_of(filler)) >= need { return slot_with(hash_of(filler)) } }
     .None
@@ -343,7 +343,7 @@ priv fn to_the_tower(mut bot: Bot, base: Pos, here: Pos, name: str) -> Step<u32>
 }
 
 priv fn go_up(mut bot: Bot, name: str) -> Step<u32> needs { Body } {
-    let slot = material(mut bot, name, 1)
+    let slot = material(name, 1)
     if slot is .None && bot.kit.hands.fill is .None { bot.kit.hands.tree.tower = .None; return .More { why: "no more blocks to stand on" } }
     match step_up(mut bot, slot ?? 0, true) {
         .Done { .. } | .More { .. } => .More { why: "going up" },

@@ -35,8 +35,6 @@ pub struct Stage {
     pub grabbed: bool = true
     /// Ticks until any block breaks.
     pub dig_ticks: u32 = 20
-    /// Where the chest is.
-    pub chest: Pos = Pos { x: 0, y: -999, z: 0 }
     /// What was put into the chest.
     pub stored: u32 = 0
     /// Lines the script wrote in chat.
@@ -65,7 +63,6 @@ pub fn Stage.flat() -> Stage {
 /// Puts a block into the world.
 pub fn Stage.put(mut g: Stage, name: str, at: Pos) {
     let state = if name == "air" { 0u32 } else { g.state(name) }
-    if name == "chest" { g.chest = at }
     if short(name).ends_with("chest") || name == "barrel" { g.crates.push(Crate { at, slots: Vec.filled<marrow.StackHandle>(27, marrow.stack_handle_empty()) }) }
     provide { marrow.SimHost(g.sim) } { marrow.WorldWrite.set_block(0, at.x, at.y, at.z, state) }
 }

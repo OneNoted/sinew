@@ -127,7 +127,7 @@ priv fn drops_down(item: str) -> bool { item == "gravel" || item == "dragon_egg"
 
 priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
-    if bot.kit.hands.fill is .Some(f) { return under_me(mut bot, item, f) }
+    if bot.kit.hands.fill is .Some(f) { return under_me(mut bot, item) }
     let state = state_at(bot, to)
     let name = short(state_name(state))
     if becomes(item, name) {
@@ -143,7 +143,7 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
     if drops_down(item) && bot.kit.ground.room(to.down()) is .Open | .Water { return .Failed { kind: .Refused, why: "$item would fall down from ${to.text()}" } }
     let here = pos_of(bot.tick.now.feet)
     if bot.kit.hands.stand.is_some() && touches_me(bot, to) { return go_beside(mut bot, to) }
-    if to == here { return under_me(mut bot, item, to) }
+    if to == here { return under_me(mut bot, item) }
     if touches_me(bot, to) { return step_away(mut bot, to) }
     if in_hand(mut bot, slot) is .Some(why) { return .More { why } }
     let eye = eye_of(bot.tick.now.feet)
@@ -166,7 +166,7 @@ priv fn put_down(mut bot: Bot, item: str, to: Pos) -> Step<bool> needs { Body } 
     .More { why: "placing $item" }
 }
 
-priv fn under_me(mut bot: Bot, item: str, cell: Pos) -> Step<bool> needs { Body } {
+priv fn under_me(mut bot: Bot, item: str) -> Step<bool> needs { Body } {
     let slot = slot_with(hash_of(item))
     if slot is .None && bot.kit.hands.fill is .None { return .Failed { kind: .Missing, why: "no $item in the bag" } }
     step_up(mut bot, slot ?? 0, false)

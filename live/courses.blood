@@ -1,7 +1,7 @@
 namespace live
 
 @derive(Copy)
-priv struct Leg { keys: u32, yaw: f32 = 0.0, pitch: f32 = 0.0, z: f64 = 1.0e9, ticks: u32 = 400, beat: u32 = 0 }
+priv struct Leg { keys: u32, yaw: f32 = 0.0, pitch: f32 = 0.0, z: f64 = 1.0e9, ticks: u32 = 400 }
 
 const W: u32 = 1
 const A: u32 = 4
