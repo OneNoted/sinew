@@ -7,6 +7,14 @@ priv fn worker(i: u64, x: f64) -> Client {
     Client { bot: move b, last: 0 }
 }
 
+priv fn mines(ore: str) -> Job { .Mine { ore: ore.clone(), area: sinew.area(sinew.at(0, 0, 0), sinew.at(15, 15, 15)), store: .None, home: false } }
+
+priv fn fells() -> Job { .Fell { area: sinew.area(sinew.at(0, 0, 0), sinew.at(15, 90, 15)), store: .None, home: false } }
+
+priv fn piece(p: sinew.Pos, name: str) -> sinew.Piece fails { std.json.Bad } { std.json.decode<sinew.Piece>("{\"blocks\":[${std.json.encode(sinew.Block { at: p, name: name.clone() })}],\"thick\":false,\"checked\":[]}")? }
+
+priv fn cuts(p: sinew.Pos, way: Vec<sinew.Pos>) -> Job fails { std.json.Bad } { .Harvest { piece: piece(p, "oak_log")?, way: way.clone(), mining: false } }
+
 test "nearest scout and three distinct attempts with reasons" {
     let p = sinew.at(0, 64, 0)
     let crew = order(sinew.area(p, p))
@@ -14,7 +22,7 @@ test "nearest scout and three distinct attempts with reasons" {
     for i in [1u64, 2, 0] {
         assert choose(crew, bots, 0) == .Some((i, 0))
         bots[i].lot = .Some(0)
-        assign(mut crew.lots[0], mut bots[i], 100)
+        assign(mut crew.lots[0], mut bots[i], [], 100)
         assert choose(crew, bots, 0).is_none()
         release_lot(mut crew, mut bots[i], "failed", 0)
     }
@@ -41,9 +49,9 @@ test "chest space and tools belong to one visitor until release" {
     assert !fits(crew.boxes[0], "diamond") && fits(crew.boxes[0], "raw_iron")
     let a = worker(0, 0.0)
     let b = worker(1, 2.0)
-    let j = Job { name: "mine", item: "*iron_ore" }
+    let j = mines("*iron_ore")
     assert send_to_store(mut crew, mut a, Bag {}, j, false, 1)
-    assert a.job.take[0] == "iron_pickaxe"
+    assert a.job is .Chest { take, .. } && take == ["iron_pickaxe"]
     assert !send_to_store(mut crew, mut b, Bag {}, j, false, 1) && b.waiting
     release_visit(mut crew, mut a, "done")
     assert !crew.boxes[0].busy
@@ -130,11 +138,11 @@ test "a drop out of view stays on the list until a worker can check it" {
     remember_drops(mut crew, bots, sinew.area(p, p))
     assert crew.loose.len() == 1
     assert leftover(mut crew, mut bots, 1)
-    assert bots[1].job.to == .Some(p)
+    assert bots[1].job is .Pickup { to, .. } && to == p
     assert !leftover(mut crew, mut bots, 2)
-    bots[1].job = Job {}
-    assert leftover(mut crew, mut bots, 3) && bots[0].job.item == "oak_log"
-    bots[0].job = Job {}
+    bots[1].job = .Idle
+    assert leftover(mut crew, mut bots, 3) && bots[0].job is .Pickup { item, .. } && item == "oak_log"
+    bots[0].job = .Idle
     assert !leftover(mut crew, mut bots, 4)
 }
 
@@ -151,11 +159,11 @@ test "waiting players keep breathing and eating" {
 test "a miner without a pick does not spend the team's attempts" {
     let c = worker(0, 0.0)
     let crew = Crew {}
-    let j = Job { name: "mine", item: "*iron_ore" }
+    let j = mines("*iron_ore")
     assert !send_to_store(mut crew, mut c, Bag {}, j, false, 1)
     assert c.waiting
     assert send_to_store(mut crew, mut c, Bag { craft: "stone_pickaxe" }, j, false, 2)
-    assert c.job.item == "stone_pickaxe"
+    assert c.job is .Craft { item, .. } && item == "stone_pickaxe"
     assert !useful("wooden_pickaxe", j) && useful("stone_pickaxe", j)
 }
 
@@ -169,7 +177,7 @@ test "a blocked way back affects one miner while a full store stops the order" {
     passage(mut ways, mut c.way, p.down(7))
     assert c.way.len() == 2 && c.way[1] == p.down(6)
     let crew = Crew { boxes: [Chest { at: p, known: true, room: 1, failures: [0] }] }
-    let j = Job { name: "mine", item: "*iron_ore" }
+    let j = mines("*iron_ore")
     let bag = Bag { deliver: ["raw_iron"], tool: true }
     assert !send_to_store(mut crew, mut c, bag, j, true, 1)
     assert c.luck.stranded && crew.stop.is_empty()
@@ -233,7 +241,7 @@ test "a finished tunnel is cheaper than a new one" {
     assert descend(mut crew, bots, w, 0, target).is_empty()
     bots[0].bot.y = 64.0
     bots[0].lot = .Some(0)
-    bots[0].job.way = way.clone()
+    bots[0].job = cuts(target, way)?
     crew.lots.push(Lot { at: target })
     release_lot(mut crew, mut bots[0], "gave up, could not get to the mine: no way to within 1 of ${way[1].text()}", 0)
     let shorter = descend(mut crew, bots, w, 0, target)
@@ -273,23 +281,23 @@ test "a worker who finds no way three times in a row digs himself out and spoils
 
 test "a trapped miner digs himself out before he gets new work, and the order still ends" {
     provide { std.sys.Clock.Live, std.sys.SystemStdio } {
-        let o = Options { job: Job { name: "mine", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 15, 15))) } }
+        let o = Options { job: mines("*diamond_ore") }
         let w = World {}
         let crew = Crew { divided: true, started: 1, lots: [Lot { at: sinew.at(0, 0, 0) }] }
         let bots: Vec<Client> = [worker(0, 0.0)]
         bots[0].lot = .Some(0)
-        bots[0].job = Job { name: "harvest" }
+        bots[0].job = cuts(sinew.at(0, 0, 0), [])?
         release_lot(mut crew, mut bots[0], "gave up, could not get to the mine: I am shut in at 0 0 0", 0)
         assert bots[0].luck.trapped
         let now: u64 = 1000000000
         for i in 1..=4u64 {
             assert choose(crew, bots, now).is_none()
             assert !dispatch(mut crew, mut bots, w, o, now)?
-            assert bots[0].job.name == "climb" && bots[0].lot.is_none()
+            assert bots[0].job is .Climb && bots[0].lot.is_none()
             now += 121000000000
             bots[0].bot.tick += 2401
             assert !dispatch(mut crew, mut bots, w, o, now)?
-            assert bots[0].luck.climbs == i && bots[0].job.name.is_empty()
+            assert bots[0].luck.climbs == i && bots[0].job is .Idle
             now += 11000000000
         }
         assert bots[0].luck.stranded && choose(crew, bots, now).is_none()
@@ -342,9 +350,9 @@ test "a worker without ground under him falls, one on the ground rests" {
 
 test "a worker who loses the ground lands first and then gets his tree" {
     provide { std.sys.Clock.Live, std.sys.SystemStdio } {
-        let o = Options { job: Job { name: "fell", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 90, 15))) } }
+        let o = Options { job: fells() }
         let w = hills()?
-        let crew = Crew { divided: true, started: 1, lots: [Lot { at: sinew.at(4, 64, 4), group: 1 }] }
+        let crew = Crew { divided: true, started: 1, lots: [Lot { at: sinew.at(4, 64, 4), group: 1, piece: .Some(piece(sinew.at(4, 64, 4), "oak_log")?) }] }
         let bots: Vec<Client> = [worker(0, 24.5)]
         bots[0].bot.z = 24.5
         bots[0].bot.y = 75.0
@@ -354,28 +362,28 @@ test "a worker who loses the ground lands first and then gets his tree" {
         bots[0].bot.tick = 1
         now += 60000000
         assert !dispatch(mut crew, mut bots, w, o, now)?
-        assert bots[0].job.name == "guard" && bots[0].lot.is_none()
+        assert bots[0].job is .Guard && bots[0].lot.is_none()
         bots[0].bot.v.flags = 0
         for _ in 0..5u64 {
             assert !dispatch(mut crew, mut bots, w, o, now)?
-            assert bots[0].job.name == "guard" && bots[0].lot.is_none()
+            assert bots[0].job is .Guard && bots[0].lot.is_none()
             now += 60000000
         }
         bots[0].bot.v.flags = marrow.PLAYER_FLAG_ON_GROUND
         for _ in 0..2u64 { assert !dispatch(mut crew, mut bots, w, o, now)?; now += 60000000 }
-        assert bots[0].lot == .Some(0) && bots[0].job.name == "harvest"
+        assert bots[0].lot == .Some(0) && bots[0].job is .Harvest { .. }
     }
 }
 
 test "who gets no tree brings his wood home while others still cut" {
     provide { std.sys.Clock.Live, std.sys.SystemStdio } {
-        let o = Options { job: Job { name: "fell", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 90, 15))) } }
+        let o = Options { job: fells() }
         let w = World {}
         for name in ["oak_log", "iron_axe", "bread"] { w.facts.items.push(Item { name: name.clone(), key: 1, stack: 64, durability: 0, food: if name == "bread" { 5 } else { 0 } }) }
         let crew = Crew { divided: true, started: 1, boxes: [Chest { at: sinew.at(2, 64, 2) }], lots: [Lot { at: sinew.at(4, 64, 4), group: 1, tried: [0] }] }
         let bots: Vec<Client> = [worker(0, 0.0), worker(1, 0.0)]
         for c in mut bots { c.bot.v.flags = marrow.PLAYER_FLAG_ON_GROUND; c.bot.tick = 7; c.luck.approached = true }
-        bots[1].job = Job { name: "harvest" }
+        bots[1].job = cuts(sinew.at(4, 64, 4), [])?
         bots[1].lot = .Some(0)
         bots[1].bot.tick = 7
         crew.lots[0].owner = .Some(1)
@@ -383,13 +391,13 @@ test "who gets no tree brings his wood home while others still cut" {
         for _ in 0..50 { bots[0].bot.menu.bag.push(Stack {}) }
         for i in 0..3u64 { bots[0].bot.menu.bag[bag_slot(i)] = Stack { id: i, count: 1 } }
         assert !dispatch(mut crew, mut bots, w, o, 1000000000)?
-        assert bots[0].job.name == "chest" && bots[0].job.give == ["oak_log"]
+        assert bots[0].job is .Chest { give, .. } && give == ["oak_log"]
     }
 }
 
 test "a lone miner without a pick says what is missing" {
     provide { std.sys.Clock.Live, std.sys.SystemStdio } {
-        let o = Options { job: Job { name: "mine", item: "*iron_ore", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 15, 15))) } }
+        let o = Options { job: mines("*iron_ore") }
         let crew = Crew { divided: true, started: 1, lots: [Lot { at: sinew.at(4, 10, 4), piece: .None }] }
         let bots: Vec<Client> = [worker(0, 0.0)]
         bots[0].bot.v.flags = marrow.PLAYER_FLAG_ON_GROUND
@@ -439,15 +447,15 @@ test "nobody digs before the others are there or far below them" {
     let a = sinew.area(sinew.at(0, 0, 0), sinew.at(5, 80, 2))
     let crew = shares(a, 2)
     let bots: Vec<Client> = [worker(0, 1.0), worker(1, 4.0)]
-    for i in 0..2u64 { bots[i].lot = .Some(i); assign(mut crew.lots[i], mut bots[i], 1) }
+    for i in 0..2u64 { bots[i].lot = .Some(i); assign(mut crew.lots[i], mut bots[i], [], 1) }
     bots[0].bot.layer = 80
     level(mut crew, mut bots, 1)
-    assert bots.all({ c => c.job.floor > 80 })
+    assert bots.all({ c => c.bot.floor > 80 })
     bots[1].bot.layer = 80
     level(mut crew, mut bots, 1)
     bots[0].bot.layer = 60
     level(mut crew, mut bots, 1)
-    assert bots.all({ c => c.job.floor == 80 - AHEAD })
+    assert bots.all({ c => c.bot.floor == 80 - AHEAD })
 }
 
 test "a large crew waits for the server between two blocks, a small one does not" {
@@ -462,4 +470,12 @@ test "a large crew waits for the server between two blocks, a small one does not
         dig(mut b, f, .Some(Hit { at: sinew.at(5, 0, 0), face: 1, local: [0.0; 3], state: 1 }), true)?
         assert b.cut == .Some((sinew.at(5, 0, 0), 1))
     }
+}
+
+test "a job asks for what it needs and takes nothing it cannot use" {
+    let (box, spot) = (sinew.area(sinew.at(0, 0, 0), sinew.at(1, 1, 1)), sinew.at(5, 64, 5))
+    for script in ["fell", "mine", "clear", "goto", "spread", "craft", "collect", "chest"] { assert job_of(script, Wish {}).is_none() }
+    assert job_of("mine", Wish { area: .Some(box) }) is .Some(.Mine { ore, .. }) && ore == "*diamond_ore"
+    assert job_of("spread", Wish { to: .Some(spot) }) is .Some(.Spread { to }) && to == spot
+    assert job_of("craft", Wish { item: "torch", area: .Some(box) }).is_none() && job_of("lumber", Wish { to: .Some(spot) }).is_none()
 }

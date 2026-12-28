@@ -15,23 +15,50 @@ priv struct Options {
     stores: Vec<sinew.Pos> = []
     crew: bool = false
     probe: bool = false
-    job: Job = Job {}
+    script: str = ""
+    job: Job = .Idle
     facts: str = ".work/facts.bin"
     wait: bool = false
     check: bool = false
     single: bool = false
 }
 
+priv struct Wish {
+    area: Option<sinew.Area> = .None
+    to: Option<sinew.Pos> = .None
+    store: Option<sinew.Pos> = .None
+    item: str = ""
+    count: u32 = 1
+    home: bool = false
+}
+
+priv fn job_of(script: str, w: Wish) -> Option<Job> {
+    if w.area.is_some() && !(script is "fell" | "mine" | "clear") || w.to.is_some() && !(script is "goto" | "spread") { return .None }
+    if script is "craft" | "collect" && w.item.is_empty() { return .None }
+    .Some(match script {
+        "" => .Idle,
+        "lumber" => .Lumber,
+        "goto" => .Goto { to: w.to ?? return .None },
+        "spread" => .Spread { to: w.to ?? return .None },
+        "craft" => .Craft { item: w.item.clone(), count: w.count },
+        "collect" => .Collect { item: w.item.clone(), count: w.count, store: w.store },
+        "clear" => .Clear { area: w.area ?? return .None },
+        "fell" => .Fell { area: w.area ?? return .None, store: w.store, home: w.home },
+        "mine" => .Mine { ore: if w.item.is_empty() { "*diamond_ore" } else { w.item.clone() }, area: w.area ?? return .None, store: w.store, home: w.home },
+        _ => return .None,
+    })
+}
+
 priv fn options(args: Vec<str>) -> Option<Options> {
-    let o = Options {}
+    let (o, wish) = (Options {}, Wish {})
     let i: u64 = 0
     if !args.is_empty() && (args[0] is "fell" | "mine" | "clear") {
         o.crew = true
-        o.job.name = args[0].clone()
+        o.script = args[0].clone()
         i = 1
         if args[0] == "mine" {
             if args.len() < 2 || args[1].starts_with("--") || args[1].is_empty() { return .None }
-            o.job.item = args[1].clone()
+            wish.item = args[1].clone()
             i += 1
         }
     }
@@ -40,7 +67,7 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         i += 1
         if o.crew && !(arg is "--wait" | "--name" | "--server" | "--bots" | "--area" | "--store" | "--facts") { return .None }
         if arg == "--check-facts" { o.check = true; continue }
-        if arg == "--home" { o.job.home = true; continue }
+        if arg == "--home" { wish.home = true; continue }
         if arg == "--wait" { o.wait = true; continue }
         if arg == "--single" { o.single = true; continue }
         if arg == "--probe" { o.probe = true; continue }
@@ -53,19 +80,19 @@ priv fn options(args: Vec<str>) -> Option<Options> {
             if port == 0 || port > 65535 { return .None }
             o.port = port.to_u16()
         } else if arg == "--script" {
-            o.job.name = args[i].clone()
+            o.script = args[i].clone()
         } else if arg == "--area" {
             let p = coords(args[i], 6) ?? return .None
-            o.job.area = .Some(sinew.area(sinew.at(p[0], p[1], p[2]), sinew.at(p[3], p[4], p[5])))
+            wish.area = .Some(sinew.area(sinew.at(p[0], p[1], p[2]), sinew.at(p[3], p[4], p[5])))
         } else if arg == "--store" || arg == "--to" {
             let p = coords(args[i], 3) ?? return .None
             let pos = sinew.at(p[0], p[1], p[2])
-            if arg == "--store" { o.job.store = .Some(pos); if !o.stores.contains(pos) { o.stores.push(pos) } } else { o.job.to = .Some(pos) }
+            if arg == "--store" { wish.store = .Some(pos); if !o.stores.contains(pos) { o.stores.push(pos) } } else { wish.to = .Some(pos) }
         } else if arg == "--count" {
             let n = std.num.parse_u64(args[i]) ?? return .None
             if n == 0 || n > 4096 { return .None }
-            o.job.count = n.to_u32()
-        } else if arg == "--item" { o.job.item = args[i].clone()
+            wish.count = n.to_u32()
+        } else if arg == "--item" { wish.item = args[i].clone()
         } else if arg == "--facts" { o.facts = args[i].clone()
         } else if arg == "--name" {
             o.name = args[i].clone()
@@ -75,13 +102,12 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         i += 1
     }
     if o.count == 0 || o.count > 1024 || o.name.is_empty() || "${o.name}${o.count}".len() > 16 { return .None }
-    if o.crew && o.job.area is .Some(a) {
+    if o.crew && wish.area is .Some(a) {
         if a.low.y < -64 || a.high.y > 319 || a.high.x - a.low.x >= 1024 || a.high.z - a.low.z >= 1024 { return .None }
     }
     if o.single && o.count > 1 { return .None }
-    if o.job.area.is_some() && !(o.job.name is "fell" | "mine" | "clear") { return .None }
-    if o.job.name.is_empty() && o.wait { return .None }
-    if !valid(o.job) { return .None }
+    if o.script.is_empty() && o.wait { return .None }
+    o.job = job_of(o.script, wish) ?? return .None
     .Some(move o)
 }
 
@@ -134,9 +160,9 @@ priv fn tick(mut b: Bot, now: u64, w: World, mut brain: sinew.Bot, o: Options, m
     if b.loaded && b.active {
         if o.crew && b.v.flags & marrow.PLAYER_FLAG_DEAD != 0 {
             if !b.respawn { interact(mut b, w.facts, Controls { respawn: true }, .None)?; b.respawn = true }
-        } else if !job.name.is_empty() && (o.crew || b.hand.start > 0 || !o.wait || started(b.scene)) {
+        } else if !(job is .Idle) && (o.crew || b.hand.start > 0 || !o.wait || started(b.scene)) {
             if b.hand.start == 0 { b.hand.setup = b.corrections }
-            drive(w, mut b, mut brain, mut time, job)?
+            drive(w, mut b, mut brain, mut time, if o.crew { "order" } else { o.script }, job)?
             let state = brain.standing()
             if state.mode == "off" {
                 if !o.crew || o.wait { std.sys.Stdio.eprintln("result ${b.name} ${state.name}: ${state.doing} ticks ${b.tick - b.hand.start} at ${b.x} ${b.y} ${b.z} corrections ${b.corrections - b.hand.setup} ${b.report}") }
@@ -174,7 +200,7 @@ priv struct Client {
     over: bool = false
     way: Vec<sinew.Pos> = []
     lot: Option<u64> = .None
-    job: Job = Job {}
+    job: Job = .Idle
     saved: u64 = 0
     since: u64 = 0
     began: u64 = 0
@@ -251,7 +277,7 @@ priv fn close_fd(move fd: Option<std.os.Fd>) needs { std.sys.Net } {
 
 priv fn new_client(o: Options, id: u64) -> Client {
     let name = if o.single { o.name.clone() } else { "${o.name}${id + 1}" }
-    Client { bot: Bot { name, member: o.crew, calm: o.count > MANY, active: !o.job.name.is_empty(), scene: Scene { alone: o.job.name == "clear" }, view: View { id }, phase: .Closed } }
+    Client { bot: Bot { name, member: o.crew, calm: o.count > MANY, active: !(o.job is .Idle), scene: Scene { alone: o.job is .Clear { .. } }, view: View { id }, phase: .Closed } }
 }
 
 priv fn enter(mut c: Client, o: Options, now: u64) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Stdio } fails { Bad } {
@@ -306,12 +332,12 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
         sockets.push_linear(.None)
     }
     let world = World {}
-    if !o.job.name.is_empty() {
+    if !(o.job is .Idle) {
         world.facts = load_facts(o.facts)?
         if world.facts.states.len() > 65536 { fail Bad { why: "the shared map holds at most 65536 block states" } }
         world.states = world.facts.states.len()
     }
-    let crew = if o.crew && o.job.area is .Some(a) { if o.job.name == "clear" { shares(a, o.count) } else { order(a) } } else { Crew {} }
+    let crew = if !o.crew { Crew {} } else { match o.job { .Clear { area } => shares(area, o.count), .Fell { area, .. } | .Mine { area, .. } => order(area), _ => Crew {} } }
     for p in o.stores { crew.boxes.push(Chest { at: p }) }
     let (d, stats) = (Decoder {}, Stats {})
     let start = std.sys.Clock.now()
@@ -394,7 +420,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
         return
     }
     std.sys.Stdio.eprintln("All connections have closed. ${world.chunks.len()} chunks remain.")
-    if !o.job.name.is_empty() && completed != o.count { fail Bad { why: "$completed of ${o.count} jobs finished" } }
+    if !(o.job is .Idle) && completed != o.count { fail Bad { why: "$completed of ${o.count} jobs finished" } }
 }
 
 pub fn main() -> u8 needs { std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net } {

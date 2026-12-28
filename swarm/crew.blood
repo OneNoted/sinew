@@ -79,7 +79,7 @@ priv fn level(mut crew: Crew, mut clients: Vec<Client>, now: u64) {
     if !crew.opened || layers.is_empty() { return }
     layers.sort()
     let slowest = layers[ready - 1 - ready / STRAGGLERS]
-    for c in mut clients { c.job.floor = slowest - AHEAD }
+    for c in mut clients { c.bot.floor = slowest - AHEAD }
 }
 
 priv fn location(b: Bot) -> sinew.Pos {
@@ -146,6 +146,8 @@ priv fn eligible(c: Client) -> bool {
     c.bot.loaded && c.bot.phase is .Play && c.bot.pending.is_none() && c.bot.v.flags & marrow.PLAYER_FLAG_DEAD == 0
 }
 
+priv fn free(c: Client, now: u64) -> bool { eligible(c) && c.job is .Idle && !c.luck.stranded && !c.luck.trapped && c.luck.rests <= now }
+
 priv fn available(l: Lot, count: u64) -> bool {
     !l.done && l.owner.is_none() && l.tried.len() < std.num.min(3, count)
 }
@@ -172,7 +174,7 @@ priv fn choose(crew: Crew, clients: Vec<Client>, now: u64) -> Option<(u64, u64)>
         crowd.insert(cell, (crowd.get(cell) ?? 0.0) + 30.0)
     }
     for i in 0..clients.len() {
-        if !eligible(clients[i]) || clients[i].lot.is_some() || !clients[i].job.name.is_empty() || clients[i].waiting || clients[i].luck.rests > now || clients[i].luck.stranded || clients[i].luck.trapped { continue }
+        if !free(clients[i], now) || clients[i].lot.is_some() || clients[i].waiting { continue }
         let here = location(clients[i].bot)
         for k in 0..crew.lots.len() {
             let l = crew.lots[k]
@@ -180,17 +182,15 @@ priv fn choose(crew: Crew, clients: Vec<Client>, now: u64) -> Option<(u64, u64)>
             let price = cost(here, l.at, l.column.is_some()) + (if l.column.is_some() { 24.0 } else { 0.0 }) + (if l.group == 0 && l.piece.is_some() { crowd.get(elbow_room(l.at)) ?? 0.0 } else { 0.0 })
             if price < least { least = price; best = .Some((i, k)) }
         }
-        if (crew.divided || !crew.listed.is_empty()) && best.is_some() { break }
+        if cutting(crew) && best.is_some() { break }
     }
     best
 }
 
-priv fn assign(mut l: Lot, mut c: Client, now: u64) {
-    let job = Job {}
-    if l.column.is_some() { job.name = "scout"; job.to = .Some(l.at) }
-    else if l.share is .Some(a) { job.name = "clear"; job.area = .Some(a); job.floor = 320; c.bot.layer = 320 }
-    else { job.name = "harvest"; job.piece = l.piece.clone(); job.mining = l.group == 0 }
-    c.job = move job
+priv fn assign(mut l: Lot, mut c: Client, way: Vec<sinew.Pos>, now: u64) {
+    if l.column.is_some() { c.job = .Scout { to: l.at } }
+    else if l.share is .Some(a) { c.job = .Clear { area: a }; c.bot.floor = 320; c.bot.layer = 320 }
+    else if l.piece is .Some(piece) { c.job = .Harvest { piece: piece.clone(), way: way.clone(), mining: l.group == 0 } }
     c.bot.hand.start = 0
     c.bot.finished = false
     begin(mut c, now)
@@ -201,7 +201,7 @@ priv fn release_lot(mut crew: Crew, mut c: Client, reason: str, now: u64) {
     let .Some(k) = c.lot else { return }
     let id = c.bot.view.id
     c.luck.trapped = c.luck.trapped || walled_in(reason)
-    if reason.contains("could not get to the mine") { for step in c.job.way { if reason.contains(step.text()) { let _ = crew.shut.insert(step) } } }
+    if reason.contains("could not get to the mine") && c.job is .Harvest { way, .. } { for step in way { if reason.contains(step.text()) { let _ = crew.shut.insert(step) } } }
     crew.lots[k].owner = .None
     if !crew.lots[k].done {
         if reason == "done" && crew.lots[k].column.is_none() { crew.lots[k].done = true; c.luck.lost = 0 }
@@ -220,7 +220,7 @@ priv fn release_lot(mut crew: Crew, mut c: Client, reason: str, now: u64) {
         }
     }
     c.lot = .None
-    c.job = Job {}
+    c.job = .Idle
     c.bot.finished = false
     c.bot.hand.start = 0
 }
@@ -259,6 +259,13 @@ priv fn exposed(b: Bot) -> bool {
     false
 }
 
+priv fn cutting(crew: Crew) -> bool { crew.divided || !crew.listed.is_empty() }
+
+priv fn closing(crew: Crew, clients: Vec<Client>) -> bool {
+    let hands = usable(clients)
+    crew.divided && !crew.lots.any({ l => available(l, hands) })
+}
+
 priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options, now: u64) -> bool needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
     if now < crew.next { return false }
     crew.next = now + 5000000
@@ -267,124 +274,133 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         crew.started = now
     }
     if crew.census.count() > 65536 { crew.stop = "Too many matches. Choose a smaller area."; return true }
-    if !crew.divided && survey(mut crew, w, clients[0].bot, o.job.item) { return false }
-    if !crew.divided && o.job.name == "fell" && now >= crew.parted {
+    if !crew.divided && survey(mut crew, w, clients[0].bot, if o.job is .Mine { ore, .. } { ore } else { "" }) { return false }
+    look_over(mut crew, mut clients, o.job, now)
+    let pending = check_on(mut crew, mut clients, w, now)?
+    if now < crew.dispatch { return false }
+    if hand_out(mut crew, mut clients, w, o.job, now) {
+        crew.dispatch = now + std.num.min(25000000, 2500000000 / clients.len())
+        return false
+    }
+    if !crew.stop.is_empty() { return true }
+    wind_up(mut crew, mut clients, o.job, pending, now)?
+}
+
+priv fn look_over(mut crew: Crew, mut clients: Vec<Client>, j: Job, now: u64) {
+    if crew.clears { level(mut crew, mut clients, now); return }
+    if !crew.divided && j is .Fell { .. } && now >= crew.parted {
         let dark = unseen(crew, usable(clients))
         if dark.is_empty() || crew.census.count() != crew.counted { divide(mut crew, true, dark) }
         crew.parted = now + 2000000000
     }
-    if crew.clears { level(mut crew, mut clients, now) }
-    if !crew.clears && (crew.divided || !crew.listed.is_empty()) && now >= crew.looked && o.job.area is .Some(a) {
-        remember_drops(mut crew, clients, a)
+    if cutting(crew) && now >= crew.looked && j is .Fell { area, .. } | .Mine { area, .. } {
+        remember_drops(mut crew, clients, area)
         crew.looked = now + 500000000
     }
+}
+
+priv fn check_on(mut crew: Crew, mut clients: Vec<Client>, w: World, now: u64) -> bool needs { std.sys.Clock } fails { Bad } {
     let pending = false
     for c in mut clients {
-        if c.bot.phase is .Closed && c.tries < TRIES { pending = true }
-        if !(c.bot.phase is .Closed) && !eligible(c) { pending = true }
-        let .Some(k) = c.lot else {
-            if c.job.name.is_empty() {
-                if eligible(c) && adrift(w, c.bot) { c.job = Job { name: "guard" }; c.landing = true; begin(mut c, now); pending = true }
-                continue
-            }
-            let falls = c.job.name == "guard" && adrift(w, c.bot)
-            if c.bot.finished {
-                let end = c.brain.standing()
-                if c.job.name == "climb" { climbed(mut c, end.doing, now) } else if walled_in(end.doing) { c.luck.trapped = true; c.luck.approached = false }
-                release_visit(mut crew, mut c, end.doing)
-            } else if overdue(c, if c.job.name == "pickup" { 900 } else { 2400 }) {
-                if c.job.name == "climb" { climbed(mut c, "time limit", now) }
-                release_visit(mut crew, mut c, "time limit")
-                stop_work(mut c)?
-            } else if c.job.name != "guard" || falls || c.landing && now - c.since <= 4 * c.bot.interval { pending = true }
-            else if c.landing {
-                release_visit(mut crew, mut c, "done")
-                stop_work(mut c)?
-            }
-            continue
-        }
-        if crew.lots[k].piece is .Some(piece) && piece.checkpoint(c.brain) is .Some(saved) {
-            crew.lots[k].piece = .Some(saved.clone())
-        }
-        if c.bot.finished {
-            let end = c.brain.standing()
-            release_lot(mut crew, mut c, end.doing, now)
-        } else if crew.lots[k].done || !crew.clears && overdue(c, 3600) {
-            release_lot(mut crew, mut c, "time limit", now)
-            stop_work(mut c)?
-        } else { pending = true }
+        let absent = if c.bot.phase is .Closed { c.tries < TRIES } else { !eligible(c) }
+        let busy = if c.lot is .Some(k) { is_on_lot(mut crew, mut c, k, now)? } else { is_on_errand(mut crew, mut c, w, now)? }
+        pending = pending || absent || busy
     }
-    if now < crew.dispatch { return false }
-    let gap = std.num.min(25000000, 2500000000 / clients.len())
-    let hands = usable(clients)
-    let closing = crew.divided && !crew.lots.any({ l => available(l, hands) })
-    if closing && !clients.any({ c => c.lot.is_some() }) && o.job.area is .Some(a) {
-        remember_drops(mut crew, clients, a)
-    }
-    if closing && !clients.any({ c => c.lot.is_some() }) && leftover(mut crew, mut clients, now) {
-        crew.dispatch = now + gap
+    pending
+}
+
+priv fn is_on_lot(mut crew: Crew, mut c: Client, k: u64, now: u64) -> bool needs { std.sys.Clock } fails { Bad } {
+    if crew.lots[k].piece is .Some(piece) && piece.checkpoint(c.brain) is .Some(saved) { crew.lots[k].piece = .Some(saved.clone()) }
+    if c.bot.finished {
+        let end = c.brain.standing()
+        release_lot(mut crew, mut c, end.doing, now)
         return false
+    }
+    if !crew.lots[k].done && (crew.clears || !overdue(c, 3600)) { return true }
+    release_lot(mut crew, mut c, "time limit", now)
+    stop_work(mut c)?
+    false
+}
+
+priv fn is_on_errand(mut crew: Crew, mut c: Client, w: World, now: u64) -> bool needs { std.sys.Clock } fails { Bad } {
+    if c.job is .Idle {
+        let falls = eligible(c) && adrift(w, c.bot)
+        if falls { stand_guard(mut c, true, now) }
+        return falls
+    }
+    if c.bot.finished {
+        let end = c.brain.standing()
+        if c.job is .Climb { climbed(mut c, end.doing, now) } else if walled_in(end.doing) { c.luck.trapped = true; c.luck.approached = false }
+        release_visit(mut crew, mut c, end.doing)
+        return false
+    }
+    if overdue(c, if c.job is .Pickup { .. } { 900 } else { 2400 }) {
+        if c.job is .Climb { climbed(mut c, "time limit", now) }
+        release_visit(mut crew, mut c, "time limit")
+        stop_work(mut c)?
+        return false
+    }
+    if !(c.job is .Guard) || adrift(w, c.bot) || c.landing && now - c.since <= 4 * c.bot.interval { return true }
+    if c.landing {
+        release_visit(mut crew, mut c, "done")
+        stop_work(mut c)?
+    }
+    false
+}
+
+priv fn stand_guard(mut c: Client, landing: bool, now: u64) {
+    c.job = .Guard
+    c.landing = landing
+    begin(mut c, now)
+}
+
+priv fn hand_out(mut crew: Crew, mut clients: Vec<Client>, w: World, j: Job, now: u64) -> bool {
+    let last = closing(crew, clients)
+    if last && !clients.any({ c => c.lot.is_some() }) {
+        if j is .Fell { area, .. } | .Mine { area, .. } { remember_drops(mut crew, clients, area) }
+        if leftover(mut crew, mut clients, now) { return true }
     }
     for c in mut clients {
-        if !c.luck.trapped || c.luck.stranded || !eligible(c) || !c.job.name.is_empty() || c.luck.rests > now { continue }
+        if !c.luck.trapped || c.luck.stranded || !eligible(c) || !(c.job is .Idle) || c.luck.rests > now { continue }
         c.luck.trapped = false
-        c.job = Job { name: "climb" }
+        c.job = .Climb
         begin(mut c, now)
-        crew.dispatch = now + gap
-        return false
+        return true
     }
-    if !crew.clears && (crew.divided || !crew.listed.is_empty()) && errands(mut crew, mut clients, w.facts, o.job, now, closing) {
-        crew.dispatch = now + gap
-        return false
-    }
-    if !crew.stop.is_empty() { return true }
-    if !crew.crowded && choose(crew, clients, now) is .Some(pair) {
-        let (i, k) = pair
+    if !crew.clears && cutting(crew) && errands(mut crew, mut clients, w.facts, j, now, last) { return true }
+    if !crew.stop.is_empty() { return false }
+    if !crew.crowded && choose(crew, clients, now) is .Some((i, k)) {
+        let (target, mining) = (crew.lots[k].at, crew.lots[k].piece.is_some() && crew.lots[k].group == 0)
+        let way: Vec<sinew.Pos> = if mining { descend(mut crew, clients, w, i, target) } else { [] }
         clients[i].lot = .Some(k)
-        assign(mut crew.lots[k], mut clients[i], now)
-        if clients[i].job.mining {
-            let target = crew.lots[k].at
-            clients[i].job.way = descend(mut crew, clients, w, i, target)
-        }
-        crew.dispatch = now + gap
-        return false
+        assign(mut crew.lots[k], mut clients[i], way, now)
+        return true
     }
-    if crew.divided && !crew.clears && !closing && errands(mut crew, mut clients, w.facts, o.job, now, true) {
-        crew.dispatch = now + gap
-        return false
-    }
-    if pending {
-        for c in mut clients {
-            if eligible(c) && c.job.name.is_empty() && exposed(c.bot) {
-                c.job = Job { name: "guard" }
-                c.landing = false
-                begin(mut c, now)
-            }
-        }
+    crew.divided && !crew.clears && !last && errands(mut crew, mut clients, w.facts, j, now, true)
+}
+
+priv fn wind_up(mut crew: Crew, mut clients: Vec<Client>, j: Job, pending: bool, now: u64) -> bool needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
+    if pending { for c in mut clients { if eligible(c) && c.job is .Idle && exposed(c.bot) { stand_guard(mut c, false, now) } } }
+    if pending || clients.any({ c => eligible(c) && (c.luck.trapped || c.luck.rests > now) }) {
         crew.dispatch = now + 50000000
         return false
     }
-    if clients.any({ c => eligible(c) && (c.luck.trapped || c.luck.rests > now) }) {
-        crew.dispatch = now + 50000000
-        return false
+    let guards = false
+    for c in mut clients {
+        if !(c.job is .Guard) { continue }
+        guards = true
+        release_visit(mut crew, mut c, "done")
+        stop_work(mut c)?
     }
-    if clients.any({ c => c.job.name == "guard" }) {
-        for c in mut clients {
-            if c.job.name == "guard" {
-                release_visit(mut crew, mut c, "done")
-                stop_work(mut c)?
-            }
-        }
-        return false
-    }
-    if !crew.divided { divide(mut crew, o.job.name == "fell", Set.new()); return false }
+    if guards { return false }
+    if !crew.divided { divide(mut crew, j is .Fell { .. }, Set.new()); return false }
     for c in clients {
         if !c.luck.stranded { continue }
         let p = location(c.bot)
         std.sys.Stdio.eprintln("${c.bot.name} could not reach storage from ${p.x} ${p.y} ${p.z}")
         crew.stop = "Some workers could not deliver their inventory."
     }
-    if crew.stop.is_empty() && !closing && o.job.name == "mine" && clients.any({ c => c.waiting }) {
+    if crew.stop.is_empty() && !closing(crew, clients) && j is .Mine { .. } && clients.any({ c => c.waiting }) {
         crew.stop = "No available miner has a suitable pickaxe. Supply tools or crafting materials."
     }
     true
@@ -455,18 +471,17 @@ priv fn progress(crew: Crew, clients: Vec<Client>, w: World, now: u64) needs { s
         return
     }
     let (done, left, skipped, busy, gone, dark) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
-    let cutting = crew.divided || !crew.listed.is_empty()
     let hands = usable(clients)
     for l in crew.lots {
         let open = l.owner.is_some() || available(l, hands)
-        if cutting && l.column.is_some() { if open { dark += 1 }; continue }
+        if cutting(crew) && l.column.is_some() { if open { dark += 1 }; continue }
         if l.done { done += 1 } else if open { left += 1 } else { skipped += 1 }
     }
     for c in clients {
         if c.bot.phase is .Closed { gone += 1 }
-        else if !c.job.name.is_empty() && c.job.name != "guard" { busy += 1 }
+        else if !(c.job is .Idle | .Guard) { busy += 1 }
     }
-    let what = if cutting { "pieces" } else { "chunks" }
+    let what = if cutting(crew) { "pieces" } else { "chunks" }
     let eta = if done == 0 || !crew.divided { "unknown" } else if left == 0 { "depositing" } else { "${((now - crew.started) / 1000000000 * left + done - 1) / done}s" }
     std.sys.Stdio.eprintln("$what $done done $left left $skipped skipped | $busy working ${clients.len() - busy - gone} waiting $gone gone${if dark > 0 { " | $dark chunks unseen" } else { "" }} | chests ${contents(crew)} | ETA $eta")
 }

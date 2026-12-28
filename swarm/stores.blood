@@ -49,10 +49,10 @@ priv fn tier(name: str) -> u64 {
 }
 
 priv fn useful(name: str, j: Job) -> bool {
-    if j.name == "fell" { return name.ends_with("_axe") }
+    let .Mine { ore, .. } = j else { return name.ends_with("_axe") }
     if !name.ends_with("_pickaxe") { return false }
     let level = if name.starts_with("diamond") || name.starts_with("netherite") { 4u64 } else if name.starts_with("iron") { 3 } else if name.starts_with("stone") || name.starts_with("copper") { 2 } else { 1 }
-    level >= tier(j.item)
+    level >= tier(ore)
 }
 
 priv fn stock(m: Menu, f: Facts, j: Job) -> Bag {
@@ -79,9 +79,9 @@ priv fn stock(m: Menu, f: Facts, j: Job) -> Bag {
     }
     if !bag.tool {
         planks += 4 * bag.wood
-        if j.name == "fell" && planks >= 9 { bag.craft = "wooden_axe" }
-        if j.name == "mine" && (sticks >= 2 || planks >= 2) {
-            let needed = tier(j.item)
+        if j is .Fell { .. } && planks >= 9 { bag.craft = "wooden_axe" }
+        if j is .Mine { ore, .. } && (sticks >= 2 || planks >= 2) {
+            let needed = tier(ore)
             if needed <= 1 && planks >= 5 { bag.craft = "wooden_pickaxe" }
             else if needed <= 2 && stone >= 3 { bag.craft = "stone_pickaxe" }
             else if needed <= 3 && iron >= 3 { bag.craft = "iron_pickaxe" }
@@ -95,7 +95,7 @@ priv fn supplies(box: Chest, bag: Bag, j: Job) -> Vec<str> {
     let out: Vec<str> = []
     if !bag.tool {
         for material in ["netherite", "diamond", "iron", "copper", "stone", "wooden", "golden"] {
-            let item = if j.name == "fell" { "${material}_axe" } else { "${material}_pickaxe" }
+            let item = if j is .Fell { .. } { "${material}_axe" } else { "${material}_pickaxe" }
             if useful(item, j) && box.items.contains(item) { out.push(move item); break }
         }
     }
@@ -108,25 +108,25 @@ priv fn supplies(box: Chest, bag: Bag, j: Job) -> Vec<str> {
 }
 
 priv fn release_visit(mut crew: Crew, mut c: Client, reason: str, blame: bool = true) {
-    if c.job.name == "approach" { c.luck.approached = !c.luck.trapped }
+    if c.job is .Approach { .. } { c.luck.approached = !c.luck.trapped }
     if c.visit is .Some(i) {
         crew.boxes[i].busy = false
         if reason != "done" && blame {
             crew.boxes[i].failures.push(c.bot.view.id)
-        } else if reason == "done" && !c.job.give.is_empty() {
+        } else if reason == "done" && c.job is .Chest { give, .. } && !give.is_empty() {
             c.over = true
             c.luck.approached = false
         }
     }
     c.visit = .None
-    c.job = Job {}
+    c.job = .Idle
     c.bot.finished = false
     c.bot.hand.start = 0
 }
 
 priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: bool, now: u64) -> bool {
     let (price, choice) = (1.0e20f64, 0u64)
-    let job = Job {}
+    let job: Option<Job> = .None
     let waiting = false
     for i in 0..crew.boxes.len() {
         let box = crew.boxes[i]
@@ -140,21 +140,21 @@ priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: 
         if distance >= price { continue }
         price = distance
         choice = i
-        job = Job { name: "chest", store: .Some(box.at), give, take }
+        job = .Some(.Chest { at: box.at, take, give })
     }
     if !deliver && !bag.craft.is_empty() && !c.crafted && price > 20.0 {
         c.crafted = true
-        c.job = Job { name: "craft", item: bag.craft.clone() }
-    } else if job.name != "" {
+        c.job = .Craft { item: bag.craft.clone(), count: 1 }
+    } else if job is .Some(next) {
         c.visit = .Some(choice)
         crew.boxes[choice].busy = true
-        c.job = move job
+        c.job = next.clone()
     } else {
         if deliver && !waiting {
             if crew.boxes.any({ box => bag.deliver.any({ name => fits(box, name) }) }) { c.luck.stranded = true }
             else { crew.stop = "No reachable chest has room for ${bag.deliver[0]}." }
         }
-        c.waiting = c.luck.stranded || waiting && deliver || !bag.tool && j.name == "mine"
+        c.waiting = c.luck.stranded || waiting && deliver || !bag.tool && j is .Mine { .. }
         return false
     }
     begin(mut c, now)
@@ -163,7 +163,7 @@ priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: 
 
 priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now: u64, closing: bool) -> bool {
     for c in mut clients {
-        if !eligible(c) || c.luck.stranded || c.luck.trapped || !c.job.name.is_empty() { continue }
+        if !eligible(c) || c.luck.stranded || c.luck.trapped || !(c.job is .Idle) { continue }
         let bag = stock(c.bot.menu, f, j)
         if closing && bag.deliver.is_empty() { continue }
         c.waiting = false
@@ -173,7 +173,7 @@ priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now:
         if deliver && !c.luck.approached {
             let p = crew.boxes[c.bot.view.id % crew.boxes.len()].at
             if location(c.bot).distance(p) > 10.0 {
-                c.job = Job { name: "approach", to: .Some(p), way: c.way.clone() }
+                c.job = .Approach { to: p, way: c.way.clone() }
                 begin(mut c, now)
                 return true
             }
@@ -183,9 +183,9 @@ priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now:
     false
 }
 
-priv fn visit(mut bot: sinew.Bot, j: Job, p: sinew.Pos) needs { sinew.Body } fails { sinew.Stop } {
+priv fn visit(mut bot: sinew.Bot, p: sinew.Pos, take: Vec<str>, give: Vec<str>) needs { sinew.Body } fails { sinew.Stop } {
     if bot.here()?.distance(p) > 16.0 { bot.goto(sinew.near(p, 4))? }
-    if j.give.is_empty() && j.take.is_empty() { bot.open(p)?; bot.close_screen()? }
-    for name in j.take { bot.take(name, 1, at: .Some(p))? }
-    for name in j.give { bot.store(name, at: .Some(p))? }
+    if give.is_empty() && take.is_empty() { bot.open(p)?; bot.close_screen()? }
+    for name in take { bot.take(name, 1, at: .Some(p))? }
+    for name in give { bot.store(name, at: .Some(p))? }
 }

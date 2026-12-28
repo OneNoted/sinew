@@ -1,19 +1,22 @@
 namespace swarm
 
-priv struct Job {
-    name: str = ""
-    mining: bool = false
-    way: Vec<sinew.Pos> = []
-    take: Vec<str> = []
-    give: Vec<str> = []
-    piece: Option<sinew.Piece> = .None
-    home: bool = false
-    area: Option<sinew.Area> = .None
-    to: Option<sinew.Pos> = .None
-    store: Option<sinew.Pos> = .None
-    item: str = ""
-    count: u32 = 1
-    floor: i32 = -64
+priv enum Job {
+    Idle
+    Guard
+    Climb
+    Lumber
+    Scout { to: sinew.Pos }
+    Goto { to: sinew.Pos }
+    Spread { to: sinew.Pos }
+    Approach { to: sinew.Pos, way: Vec<sinew.Pos> }
+    Pickup { to: sinew.Pos, item: str }
+    Chest { at: sinew.Pos, take: Vec<str>, give: Vec<str> }
+    Harvest { piece: sinew.Piece, way: Vec<sinew.Pos>, mining: bool }
+    Craft { item: str, count: u32 }
+    Collect { item: str, count: u32, store: Option<sinew.Pos> }
+    Clear { area: sinew.Area }
+    Fell { area: sinew.Area, store: Option<sinew.Pos>, home: bool }
+    Mine { ore: str, area: sinew.Area, store: Option<sinew.Pos>, home: bool }
 }
 
 priv fn coords(raw: str, n: u64) -> Option<Vec<i32>> {
@@ -28,81 +31,82 @@ priv fn coords(raw: str, n: u64) -> Option<Vec<i32>> {
     .Some(move v)
 }
 
-priv fn valid(j: Job) -> bool {
-    match j.name {
-        "" | "lumber" => true
-        "goto" | "spread" => j.to.is_some()
-        "fell" | "mine" | "clear" => j.area.is_some()
-        "craft" | "collect" => !j.item.is_empty()
-        _ => false
+priv fn started(scene: Scene) -> bool { scene.go }
+
+priv fn work(mut bot: sinew.Bot, j: Job, index: u64, floor: i32, mut layer: i32) needs { sinew.Body } fails { sinew.Stop } {
+    match j {
+        .Idle => (),
+        .Guard => bot.wait(40)?,
+        .Climb => bot.dig_out()?,
+        .Lumber => {
+            bot.collect("oak_log", 17)?
+            bot.craft("crafting_table")?
+            bot.store("oak_log")?
+        },
+        .Scout { to } => bot.goto(sinew.Goal.Column { x: to.x, z: to.z })?,
+        .Goto { to } => bot.goto(to)?,
+        .Spread { to } => bot.goto(sinew.Goal.Column { x: to.x + (index % 10).to_i32(), z: to.z + (index / 10).to_i32() })?,
+        .Approach { to, way } => approach(mut bot, to, way)?,
+        .Pickup { to, item } => fetch(mut bot, to, item)?,
+        .Chest { at, take, give } => visit(mut bot, at, take, give)?,
+        .Harvest { piece, way, .. } => harvest_piece(mut bot, piece, way)?,
+        .Craft { item, count } => bot.craft(item, count)?,
+        .Collect { item, count, store } => {
+            bot.collect(item, count)?
+            if store.is_some() { bot.store(item, at: store)? }
+        },
+        .Clear { area } => clear(mut bot, area, floor, mut layer)?,
+        .Fell { area, store, home } => {
+            let from = bot.here()?
+            reports(mut bot, bot.fell(area, store: store)?, from, home)?
+        },
+        .Mine { ore, area, store, home } => {
+            let from = bot.here()?
+            reports(mut bot, bot.mine(ore, area, store: store)?, from, home)?
+        },
     }
 }
 
-priv fn started(scene: Scene) -> bool { scene.go }
+priv fn approach(mut bot: sinew.Bot, to: sinew.Pos, way: Vec<sinew.Pos>) needs { sinew.Body } fails { sinew.Stop } {
+    for i in 0..way.len() {
+        let step = way[way.len() - 1 - i]
+        let here = bot.here()?
+        if here.y + 6 >= to.y { break }
+        if here.distance(step) < 2.0 { continue }
+        bot.goto(sinew.near(step, 1)) catch { sinew.Stop.Trouble { kind: .NoPath, .. } => continue, _ => ? }
+    }
+    bot.goto(sinew.near(to, 7))?
+}
 
-priv fn work(mut bot: sinew.Bot, j: Job, index: u64, mut layer: i32) needs { sinew.Body } fails { sinew.Stop } {
-    if j.name == "guard" { bot.wait(40)?; return }
-    if j.name == "climb" { bot.dig_out()?; return }
-    if j.name == "chest" && j.store is .Some(p) { visit(mut bot, j, p)?; return }
-    if j.name == "clear" && j.area is .Some(a) { clear(mut bot, a, j.floor, mut layer)?; return }
-    if j.piece is .Some(piece) {
-        for step in j.way {
-            if bot.here()?.distance(step) < 2.0 { continue }
-            bot.goto(sinew.near(step, 1)) catch {
-                sinew.Stop.Trouble { why, .. } => fail .Trouble { kind: .NoPath, why: "could not get to the mine: $why" },
-                _ => ?,
+priv fn fetch(mut bot: sinew.Bot, to: sinew.Pos, item: str) needs { sinew.Body } fails { sinew.Stop } {
+    let here = bot.here()?
+    if here.distance(to) > 1.0 {
+        bot.goto(to) catch {
+            sinew.Stop.Trouble { kind: .NoPath, .. } => {
+                if to.y > here.y + 4 && item.ends_with("_log") { bot.goto(sinew.Goal.Column { x: to.x, z: to.z })? }
+                else if here.distance(to) > 5.0 { bot.goto(sinew.near(to, 4))? }
             }
+            _ => ?,
         }
-        let report = bot.harvest_piece(piece)?
-        if report.left > 0 { fail .Trouble { kind: .NoPath, why: std.text.join(report.why, ", ") } }
-        return
     }
-    if j.to is .Some(p) {
-        if j.name == "pickup" {
-            let here = bot.here()?
-            if here.distance(p) > 1.0 {
-                bot.goto(p) catch {
-                    sinew.Stop.Trouble { kind: .NoPath, .. } => {
-                        if p.y > here.y + 4 && j.item.ends_with("_log") { bot.goto(sinew.Goal.Column { x: p.x, z: p.z })? }
-                        else if here.distance(p) > 5.0 { bot.goto(sinew.near(p, 4))? }
-                    }
-                    _ => ?,
-                }
-            }
-            bot.pick_up(p, j.item)?
-            return
+    bot.pick_up(to, item)?
+}
+
+priv fn harvest_piece(mut bot: sinew.Bot, piece: sinew.Piece, way: Vec<sinew.Pos>) needs { sinew.Body } fails { sinew.Stop } {
+    for step in way {
+        if bot.here()?.distance(step) < 2.0 { continue }
+        bot.goto(sinew.near(step, 1)) catch {
+            sinew.Stop.Trouble { why, .. } => fail .Trouble { kind: .NoPath, why: "could not get to the mine: $why" },
+            _ => ?,
         }
-        if j.name == "approach" {
-            for i in 0..j.way.len() {
-                let step = j.way[j.way.len() - 1 - i]
-                let here = bot.here()?
-                if here.y + 6 >= p.y { break }
-                if here.distance(step) < 2.0 { continue }
-                bot.goto(sinew.near(step, 1)) catch { sinew.Stop.Trouble { kind: .NoPath, .. } => continue, _ => ? }
-            }
-            bot.goto(sinew.near(p, 7))?
-            return
-        }
-        if j.name == "scout" { bot.goto(sinew.Goal.Column { x: p.x, z: p.z })?; return }
-        if j.name == "spread" { bot.goto(sinew.Goal.Column { x: p.x + (index % 10).to_i32(), z: p.z + (index / 10).to_i32() })? }
-        else { bot.goto(p)? }
     }
-    if j.name == "craft" { bot.craft(j.item, j.count)? }
-    if j.name == "collect" || j.name == "lumber" {
-        let item = if j.name == "lumber" { "oak_log" } else { j.item.clone() }
-        bot.collect(item, if j.name == "lumber" { 17 } else { j.count })?
-        if j.name == "lumber" { bot.craft("crafting_table")? }
-        if j.store.is_some() || j.name == "lumber" { bot.store(item, at: j.store)? }
-    }
-    if j.area is .Some(area) {
-        let home = bot.here()?
-        let mine = j.name == "mine"
-        let store = j.store
-        let ore = if j.item.is_empty() { "*diamond_ore" } else { j.item.clone() }
-        let report = if mine { bot.mine(ore, area, store: store)? } else { bot.fell(area, store: store)? }
-        bot.log("area report ${report.done} done ${report.left} left ${report.unseen} unseen ${std.text.show(report.why)}")?
-        if j.home { bot.goto(home)? }
-    }
+    let report = bot.harvest_piece(piece)?
+    if report.left > 0 { fail .Trouble { kind: .NoPath, why: std.text.join(report.why, ", ") } }
+}
+
+priv fn reports(mut bot: sinew.Bot, r: sinew.Report, from: sinew.Pos, back: bool) needs { sinew.Body } fails { sinew.Stop } {
+    bot.log("area report ${r.done} done ${r.left} left ${r.unseen} unseen ${std.text.show(r.why)}")?
+    if back { bot.goto(from)? }
 }
 
 priv fn clear(mut bot: sinew.Bot, a: sinew.Area, floor: i32, mut layer: i32) needs { sinew.Body } fails { sinew.Stop } {
@@ -129,7 +133,7 @@ priv struct Timing {
 }
 
 @inline
-priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job: Job) needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
+priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, name: str, job: Job) needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
     let from = std.sys.Clock.now()
     let hit = crosshair(w, b)
     b.v.target_kind = marrow.TARGET_NONE
@@ -149,8 +153,8 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
     let before = std.sys.Clock.now()
     provide { Wire.Client(w, b, input), sinew.Body.Remote } {
         let index = b.view.id
-        let layer = b.layer
-        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: b.member, snaps: b.member, races: !b.calm }) { bot => try work(mut bot, job, index, mut layer) }
+        let (floor, layer) = (b.floor, b.layer)
+        brain.advance(name, rules: sinew.Rules { alone: true, defends: b.member, snaps: b.member, races: !b.calm }) { bot => try work(mut bot, job, index, floor, mut layer) }
         b.layer = layer
     }
     let after = std.sys.Clock.now()
@@ -162,7 +166,7 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
         send(mut b.out)?
         empty(mut b.out, 46)?
     }
-    if hit is .Some(h) && pressed(c.keys | c.clicks, marrow.ACTION_ATTACK) && (job.name != "climb" && w.ways.floors.contains(h.at) && !named(w, h.at, "_ore") || (job.mining || job.name == "climb") && crowded(w, h.at, b.view.id)) {
+    if hit is .Some(h) && pressed(c.keys | c.clicks, marrow.ACTION_ATTACK) && (!(job is .Climb) && w.ways.floors.contains(h.at) && !named(w, h.at, "_ore") || (job is .Climb | .Harvest { mining: true, .. }) && crowded(w, h.at, b.view.id)) {
         c.keys &= ~(1u32 << marrow.ACTION_ATTACK)
         c.clicks &= ~(1u32 << marrow.ACTION_ATTACK)
     }
