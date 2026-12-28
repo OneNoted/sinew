@@ -252,7 +252,7 @@ priv fn keep_pace(mut b: Bot, ticks: u64, now: u64) {
     b.heard = now
 }
 
-priv fn stalled(b: Bot, now: u64) -> bool { b.heard != 0 && now.saturating_sub(b.heard) > 80 * b.interval }
+priv fn stalled(b: Bot, now: u64) -> bool { b.phase is .Play && b.heard != 0 && now.saturating_sub(b.heard) > 80 * b.interval }
 
 priv struct Decoder {
     scratch: std.compress.deflate.InflateScratch = std.compress.deflate.InflateScratch.new()

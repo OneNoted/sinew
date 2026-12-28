@@ -319,6 +319,26 @@ test "a worker without ground under him falls, one on the ground rests" {
     assert adrift(w, c.bot)
 }
 
+test "a worker in the air lands first and then gets his tree" {
+    provide { std.sys.Clock.Live, std.sys.SystemStdio } {
+        let o = Options { job: Job { name: "fell", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 90, 15))) } }
+        let w = World {}
+        let crew = Crew { divided: true, started: 1, lots: [Lot { at: sinew.at(4, 64, 4), group: 1 }] }
+        let bots: Vec<Client> = [worker(0, 0.0)]
+        bots[0].bot.v.flags = 0
+        bots[0].bot.tick = 1
+        let now: u64 = 1000000000
+        for _ in 0..5u64 {
+            assert !dispatch(mut crew, mut bots, w, o, now)?
+            assert bots[0].job.name == "guard" && bots[0].lot.is_none()
+            now += 60000000
+        }
+        bots[0].bot.v.flags = marrow.PLAYER_FLAG_ON_GROUND
+        for _ in 0..2u64 { assert !dispatch(mut crew, mut bots, w, o, now)?; now += 60000000 }
+        assert bots[0].lot == .Some(0) && bots[0].job.name == "harvest"
+    }
+}
+
 test "a death at the chest does not keep a worker from it" {
     let crew = Crew { boxes: [Chest { at: sinew.at(0, 60, 0) }] }
     let c = worker(0, 0.0)

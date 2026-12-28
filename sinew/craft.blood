@@ -1,6 +1,7 @@
 namespace sinew
 
 const TABLE: str = "crafting_table"
+const LESSON: u32 = 60
 
 /// The recipe book of the player, sorted by what comes out. It is read again only when it changed.
 struct Book {
@@ -247,7 +248,8 @@ pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
         loop {
             let jobs = bot.drive<Vec<Batch>>("what goes into $item", 1) { bot => order(mut bot.kit.book, item, count, !looked || table.is_some()) }?
             if jobs.is_empty() { break }
-            if jobs[jobs.len() - 1].result != hash_of(item) && jobs.len() < 32 {
+            let lesson = jobs[jobs.len() - 1].result != hash_of(item) && jobs.len() < 32
+            if lesson {
                 learning += 1
                 if learning > 2 { fail .Trouble { kind: .Missing, why: "there is no recipe for $item in the book" } }
             }
@@ -275,6 +277,13 @@ pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
                 }
             }
             bot.close_screen()?
+            if lesson {
+                let next = if jobs[jobs.len() - 1].result == hash_of("stick") { hash_of(item) } else { hash_of("stick") }
+                let _ = bot.drive<bool>("the next recipe", LESSON) { bot =>
+                    bot.kit.book.read()
+                    if bot.kit.book.by_item.contains(next) || bot.tick.ticks + 1 >= LESSON { .Done { value: true } } else { .More { why: "waiting for the next recipe" } }
+                }?
+            }
         }
         if own && table is .Some(p) { bot.take_station(TABLE, p)? }
         true

@@ -176,6 +176,7 @@ priv struct Client {
     stranded: bool = false
     lost: u64 = 0
     trapped: bool = false
+    landing: bool = false
     climbs: u64 = 0
     over: bool = false
     rests: u64 = 0
@@ -216,14 +217,13 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
         if stats.start != 0 && c.bot.hand.start != 0 && !c.bot.finished { stats.time.wire += std.sys.Clock.now() - now }
     }
     if now - c.last > 45000000000 { fail Bad { why: "server timed out" } }
-    if stalled(c.bot, now) { c.bot.due = std.num.max(c.bot.due, now + c.bot.interval) }
     if now >= c.bot.due {
         let from = std.sys.Clock.now()
         let late = from - c.bot.due
         c.bot.due += (late / c.bot.interval + 1) * c.bot.interval
         let working = !c.bot.finished
         if c.bot.finished && !o.crew && !o.wait && c.bot.out.data.is_empty() { fail Bad { why: "script ended" } }
-        if c.bot.finished { empty(mut c.bot.out, 13)? } else {
+        if c.bot.finished || stalled(c.bot, now) { empty(mut c.bot.out, 13)? } else {
             c.brain.exchange(mut w.terrain)
             defer c.brain.exchange(mut w.terrain)
             tick(mut c.bot, now, walk, w, mut c.brain, o, mut stats.time, if o.crew { c.job } else { o.job })?

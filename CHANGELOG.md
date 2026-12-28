@@ -9,6 +9,7 @@
 - `dig_out` goes straight up on his own blocks when he is shut in.
 - He no longer stops at a block because grass stands in front of it, and no longer pushes against a corner beside his feet.
 - He sees exactly what covers a block, also when only a corner of another one is in the way.
+- `craft` waits a moment for the next recipe when a busy server opens it late.
 - No version of Blood is written down any more. The tools take the one that your Marrow was made with.
 - Built and tried with Marrow 0.3.19.
 
