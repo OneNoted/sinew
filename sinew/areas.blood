@@ -263,7 +263,7 @@ fn choose_piece(g: Ground, from: Pos, todo: [Piece], rock: f64) -> u64 {
     near[best].1
 }
 
-priv fn Report.add(mut r: Report, other: Report) {
+fn Report.add(mut r: Report, other: Report) {
     r.done += other.done
     r.left += other.left
     r.unseen += other.unseen

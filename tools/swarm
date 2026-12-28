@@ -5,8 +5,8 @@ import sys
 sys.dont_write_bytecode = True
 import common
 
-if len(sys.argv) < 2 or sys.argv[1] not in ("fell", "mine"):
-    sys.exit('Usage: tools/swarm fell|mine [ore] --area "x y z x y z" [--store "x y z"]... --bots 1..500 --server localhost:25565')
+if len(sys.argv) < 2 or sys.argv[1] not in ("fell", "mine", "clear"):
+    sys.exit('Usage: tools/swarm fell|mine [ore]|clear --area "x y z x y z" [--store "x y z"]... --bots 1..1024 --server localhost:25565')
 if "--facts" not in sys.argv and not (common.ROOT / ".work/facts.bin").exists():
     common.run([common.ROOT / "tools/facts"], check=True)
 binary = common.WORK / "swarm"

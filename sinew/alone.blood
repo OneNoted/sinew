@@ -32,7 +32,7 @@ fn Bot.revive(mut bot: Bot, dim: i32, place: Pos) needs { Body } {
             grave: if again { .None } else { .Some((dim, place)) }
         }
         let (now, current, rules) = (bot.tick.now, bot.kit.dim, bot.rules)
-        bot.clear(move run)
+        bot.starts_over(move run)
         bot.rules = rules
         bot.tick.now = now
         bot.kit.dim = current

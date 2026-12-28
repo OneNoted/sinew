@@ -227,7 +227,7 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
     bot.rules = o.rules
     if bot.run.mode == .Asking {
         bot.run.patience = std.u32.saturating_sub(bot.run.patience, 1)
-        if bot.run.patience == 0 { bot.clear(Run {}) }
+        if bot.run.patience == 0 { bot.starts_over(Run {}) }
         return false
     }
     let (dim, place) = (bot.kit.dim, here_of(bot))
@@ -286,19 +286,19 @@ priv fn Bot.begin(mut bot: Bot, name: str, o: Play) needs { Body } {
     if where != "" && !bot.agreed.contains(where) {
         if bot.run.mode != .Asking || bot.run.name != name || bot.run.note != where {
             Body.log(.Info, "$name asks first, $where is not your own server")
-            bot.clear(Run { name: name.clone(), key: o.key, mode: .Asking, note: where, patience: 300 })
+            bot.starts_over(Run { name: name.clone(), key: o.key, mode: .Asking, note: where, patience: 300 })
             return
         }
         bot.agreed.push(where)
     }
     if bot.run.mode is .Running | .Paused { bot.stop("stopped, $name takes over") }
-    bot.clear(Run { name: name.clone(), key: o.key, mode: .Running, heard: newest_line() })
+    bot.starts_over(Run { name: name.clone(), key: o.key, mode: .Running, heard: newest_line() })
     bot.rules = o.rules
     Body.log(.Info, "$name started")
 }
 
 /// Forgets the job. What stays are the big arrays, the servers the player agreed to and the blocks `clean_up` has to take back.
-fn Bot.clear(mut bot: Bot, move run: Run) {
+fn Bot.starts_over(mut bot: Bot, move run: Run) {
     let Bot { agreed, keys, kit, .. } = std.mem.replace(mut bot, Bot {})
     let Kit { ground, plan, book, hands, sure, .. } = move kit
     let Hands { kinds, placed, .. } = move hands
@@ -357,7 +357,7 @@ fn Bot.stop_for(mut bot: Bot, why: str, failed: bool) needs { Body } {
     bot.speak()
     if bot.run.cost.ticks > 20 { Body.log(.Info, "${bot.run.name} took ${bot.run.ticks} ticks, ${bot.run.cost.text()}") }
     Body.log(.Info, "${bot.run.name}: $why")
-    bot.clear(Run { name: bot.run.name.clone(), note: why.clone(), failed })
+    bot.starts_over(Run { name: bot.run.name.clone(), note: why.clone(), failed })
 }
 
 /// Lets go of every key. The step that was running starts again when it gets the body back.

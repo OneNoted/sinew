@@ -13,6 +13,7 @@ priv struct Job {
     store: Option<sinew.Pos> = .None
     item: str = ""
     count: u32 = 1
+    floor: i32 = -64
 }
 
 priv fn coords(raw: str, n: u64) -> Option<Vec<i32>> {
@@ -31,7 +32,7 @@ priv fn valid(j: Job) -> bool {
     match j.name {
         "" | "lumber" => true
         "goto" | "spread" => j.to.is_some()
-        "fell" | "mine" => j.area.is_some()
+        "fell" | "mine" | "clear" => j.area.is_some()
         "craft" | "collect" => !j.item.is_empty()
         _ => false
     }
@@ -39,10 +40,11 @@ priv fn valid(j: Job) -> bool {
 
 priv fn started(scene: Scene) -> bool { scene.go }
 
-priv fn work(mut bot: sinew.Bot, j: Job, index: u64) needs { sinew.Body } fails { sinew.Stop } {
+priv fn work(mut bot: sinew.Bot, j: Job, index: u64, mut layer: i32) needs { sinew.Body } fails { sinew.Stop } {
     if j.name == "guard" { bot.wait(40)?; return }
     if j.name == "climb" { bot.dig_out()?; return }
     if j.name == "chest" && j.store is .Some(p) { visit(mut bot, j, p)?; return }
+    if j.name == "clear" && j.area is .Some(a) { clear(mut bot, a, j.floor, mut layer)?; return }
     if j.piece is .Some(piece) {
         for step in j.way {
             if bot.here()?.distance(step) < 2.0 { continue }
@@ -103,6 +105,22 @@ priv fn work(mut bot: sinew.Bot, j: Job, index: u64) needs { sinew.Body } fails 
     }
 }
 
+priv fn clear(mut bot: sinew.Bot, a: sinew.Area, floor: i32, mut layer: i32) needs { sinew.Body } fails { sinew.Stop } {
+    let (left, why): (u32, Vec<str>) = (0, [])
+    bot.goto(sinew.Goal.Column { x: std.num.min(a.low.x + 1, a.high.x), z: std.num.min(a.low.z + 1, a.high.z) })?
+    for n in 0..=(a.high.y - a.low.y) {
+        let y = a.high.y - n
+        layer = y
+        let r = bot.part<sinew.Report>("layer") { bot =>
+            bot.until("wait for the others", 72000) { _ => floor <= y }?
+            bot.clear(sinew.area(sinew.Pos { y, ..a.low }, sinew.Pos { y, ..a.high }))?
+        }?
+        left += r.left
+        for w in r.why { if why.len() < 3 { why.push(w.clone()) } }
+    }
+    if left > 0 { fail .Trouble { kind: .Blocked, why: "left $left, ${std.text.join(why, ", ")}" } }
+}
+
 priv struct Timing {
     library: u64 = 0
     body: u64 = 0
@@ -133,7 +151,9 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
     b.view.renewed.clear()
     provide { Wire.Client(w, b, input), sinew.Body.Remote } {
         let index = b.view.id
-        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: b.member, snaps: b.member, races: !b.calm }) { bot => try work(mut bot, job, index) }
+        let layer = b.layer
+        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: b.member, snaps: b.member, races: !b.calm }) { bot => try work(mut bot, job, index, mut layer) }
+        b.layer = layer
     }
     let after = std.sys.Clock.now()
     let c = input.with_mutex { keys => std.mem.replace(mut keys, Controls {}) }

@@ -1,0 +1,83 @@
+namespace sinew
+
+/// What a body gets at without a step: the ring around it first, its own floor last.
+const PATCH: [(i32, i32); 9] = [(-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (0, 0)]
+
+pub fn Bot.clear(mut bot: Bot, where: Area) -> Report needs { Body } fails { Stop } {
+    bot.part<Report>("clear ${where.low.text()} ${where.high.text()}") { bot =>
+        let total = Report {}
+        for n in 0..=(where.high.y - where.low.y) {
+            total.add(bot.part<Report>("layer") { bot => bot.clear_layer(where, where.high.y - n, n % 2 == 1)? }?)
+        }
+        total
+    }?
+}
+
+@derive(std.Json)
+struct Patch { stuck: Option<Pos> = .None, why: str = "" }
+
+priv fn Bot.clear_layer(mut bot: Bot, a: Area, y: i32, back: bool) -> Report needs { Body } fails { Stop } {
+    let total = Report {}
+    let (wide, deep) = ((a.high.x - a.low.x) / 3 + 1, (a.high.z - a.low.z) / 3 + 1)
+    for i in 0..wide * deep {
+        let n = if back { wide * deep - 1 - i } else { i }
+        let row = n / wide
+        let x = if row % 2 == 0 { n % wide } else { wide - 1 - n % wide }
+        let middle = at(std.num.min(a.low.x + x * 3 + 1, a.high.x), y, std.num.min(a.low.z + row * 3 + 1, a.high.z))
+        let stuck: Vec<Pos> = []
+        loop {
+            let patch = bot.work<Patch>("clear around ${middle.text()}", 2400) { bot => clear_patch(mut bot, a, middle, stuck) }?
+            let .Some(c) = patch.stuck else { break }
+            stuck.push(c)
+            total.add(Report { left: 1, why: [patch.why.clone()] })
+        }
+        total.done += 1
+    }
+    total
+}
+
+/// The next block of a patch. His own floor comes last, and only when he lands well.
+priv fn clear_patch(mut bot: Bot, a: Area, middle: Pos, stuck: Vec<Pos>) -> Step<Patch> needs { Body } {
+    if bot.fresh { bot.kit.hands.start() }
+    let floor = stands(bot).down()
+    let next: Option<Pos> = .None
+    for (x, z) in PATCH {
+        let c = middle.plus(x, 0, z)
+        if !a.contains(c) || stuck.contains(c) { continue }
+        let state = state_at(bot, c)
+        if is_empty(mut bot, state) || facts_of(state).hardness < 0.0 { continue }
+        next = .Some(c)
+        if c != floor { break }
+    }
+    let .Some(c) = next else { return .Done { value: Patch {} } }
+    if c == floor && bot.landing_below(floor) is .Some(why) { return .Done { value: Patch { stuck: next, why } } }
+    match bot.hew(c) {
+        .Failed { why, .. } => .Done { value: Patch { stuck: next, why } },
+        .Done { .. } => .More { why: "stepping closer" },
+        .More { why } => .More { why },
+    }
+}
+
+/// Why he must not dig away his own floor, or nothing when he may.
+priv fn Bot.landing_below(mut bot: Bot, floor: Pos) -> Option<str> needs { Body } {
+    for (x, z) in PATCH { if bot.kit.ground.room(floor.plus(x, 0, z)) is .Harm { return .Some("lava or danger beside ${floor.text()}") } }
+    let most = std.num.max(bot.rules.most_fall.to_i32(), plunges(bot))
+    for d in 1..=most {
+        match bot.kit.ground.room(floor.down(d)) {
+            .Open => (),
+            .Harm => return .Some("lava or danger below ${floor.text()}"),
+            .Unknown => return .Some("nobody knows what is below ${floor.text()}"),
+            _ => return .None,
+        }
+    }
+    .Some("a drop of more than $most blocks below ${floor.text()}")
+}
+
+priv fn Bot.hew(mut bot: Bot, c: Pos) -> Step<bool> needs { Body } {
+    let feet = bot.tick.now.feet
+    let above = bot.tick.now.on_ground && std.f64.abs(feet.x - c.x.to_f64() - 0.5) < 1.6 && std.f64.abs(feet.z - c.z.to_f64() - 0.5) < 1.6 && feet.y == c.y.to_f64() + 1.0
+    if above { bot.kit.hands.aim = .Some(Aim { to: c, point: marrow.Vec3d { y: c.y.to_f64() + 1.0, ..c.middle() }, soft: 0, first: c }) }
+    else if come_close(mut bot, c, true) is .Some(step) { return step }
+    if strike(mut bot, true) is .Some(no) { return .Failed { kind: no.0, why: no.1.clone() } }
+    .More { why: "digging ${block_name(bot, c)}" }
+}

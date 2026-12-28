@@ -1,0 +1,62 @@
+namespace sinew
+
+priv fn digger(mut g: Stage) {
+    g.give(0, "iron_pickaxe", 1)
+    g.dig_ticks = 3
+}
+
+priv fn clears(mut bot: Bot, box: Area, left: u32) needs { Body } fails { Stop } {
+    let r = bot.clear(box)?
+    if r.left != left || left > 0 && r.why.is_empty() { fail trouble("left ${r.left} ${std.text.show(r.why)}") }
+}
+
+priv fn left_in(g: Stage, a: Area) -> Vec<str> {
+    let out: Vec<str> = []
+    for y in a.low.y..=a.high.y { for z in a.low.z..=a.high.z { for x in a.low.x..=a.high.x {
+        let name = g.block(at(x, y, z))
+        if name != "air" { out.push("$name $x $y $z") }
+    } } }
+    move out
+}
+
+test "a box comes out from the top down and he stands on its floor" {
+    let g = Stage.flat()
+    defer g.close()
+    g.build("stone", at(-6, 50, -6), at(12, 62, 12))
+    digger(mut g)
+    let box = area(at(2, 58, 2), at(8, 66, 6))
+    g.build("stone", at(3, 64, 3), at(5, 65, 4))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 6000) { bot => try clears(mut bot, box, 0) } == "test: done"
+        assert left_in(g, box).is_empty()
+        assert g.block(at(5, 57, 4)) == "stone" && g.body.pos.y == 58.0
+    }
+}
+
+test "he does not dig his floor away over lava or over a deep hole" {
+    for (what, high) in [("lava", 1i32), ("air", 9)] {
+        let g = Stage.flat()
+        defer g.close()
+        g.build("stone", at(-6, 40, -6), at(12, 62, 12))
+        g.build(what, at(1, 60 - high, 1), at(5, 59, 5))
+        digger(mut g)
+        let box = area(at(2, 56, 2), at(4, 63, 4))
+        provide { marrow.SimHost(g.sim), Body.Live } {
+            let _ = plays(mut g, 3000) { bot => try clears(mut bot, box, 0) }
+            assert g.body.pos.y >= 61.0 && g.block(pos_of(g.body.pos).down()) == "stone"
+        }
+    }
+}
+
+test "bedrock stays and the rest of the layer goes" {
+    let g = Stage.flat()
+    defer g.close()
+    g.build("stone", at(-6, 50, -6), at(12, 62, 12))
+    g.put("bedrock", at(3, 62, 3))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        digger(mut g)
+        let box = area(at(2, 62, 2), at(4, 63, 4))
+        assert plays(mut g, 1500) { bot => try clears(mut bot, box, 0) } == "test: done"
+        assert left_in(g, box) == ["bedrock 3 62 3"]
+    }
+}
