@@ -459,3 +459,33 @@ test "land that two others watch is not unpacked for a third" {
     assert part is .Err(_)
     assert block(w, 2, 30, 1) == .Some(0)
 }
+
+test "a section comes out in one go as it does block by block" {
+    let sections: Vec<Section> = [Section { palette: [7] }]
+    for bits in [1u64, 4, 5, 8, 15, 16] {
+        let words: Vec<u64> = []
+        for i in 0..(4095 / (64 / bits) + 1) { words.push(std.u64.wrapping_mul(i + 1, 0x9e3779b97f4a7c15)) }
+        let palette: Vec<u16> = []
+        if bits < 9 { for i in 0..(1u64 << bits) { palette.push((i * 37 % 1000).to_u16()) } }
+        sections.push(Section { bits, palette, words })
+    }
+    for s in sections {
+        let out: [u32; 4096] = [9; 4096]
+        unpack(s, mut out)
+        for i in 0..4096u64 { assert out[i] == state_at(s, i).to_u32() }
+    }
+}
+
+test "a leaf that only counts its way to the trunk is no news" {
+    let w = World {}
+    for name in ["air", "stone", "oak_leaves[distance=1]", "oak_leaves[distance=2]"] {
+        w.facts.states.push(State { name: "minecraft:$name", block: if name.contains("leaves") { 2 } else { 0 }, facts: marrow.block_facts_empty(), collision: 0, outline: 0, leaves: name.contains("_leaves") })
+    }
+    let v = View { id: 0 }
+    arrive(mut w, mut v, flat_chunk(0, 0, 1).view_of())?
+    let start = w.seq
+    for (state, news) in [(2u64, 1u64), (3, 1), (2, 1), (3, 1), (0, 2)] {
+        place(mut w, v, single(2, 30, 1, state).view_of())?
+        assert block(w, 2, 30, 1) == .Some(state.to_u16()) && w.seq - start == news
+    }
+}

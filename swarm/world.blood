@@ -17,6 +17,26 @@ priv fn state_at(s: Section, i: u64) -> u16 {
     if s.palette.is_empty() { v.to_u16() } else { s.palette[v] }
 }
 
+priv fn unpack(s: Section, mut out: [u32]) {
+    if s.bits == 0 {
+        let state = s.palette[0].to_u32()
+        for i in 0..4096u64 { out[i] = state }
+        return
+    }
+    let per = 64 / s.bits
+    let mask = (1u64 << s.bits) - 1
+    let i: u64 = 0
+    for word in s.words {
+        let rest = word
+        for _ in 0..std.num.min(per, 4096 - i) {
+            let v = rest & mask
+            out[i] = if s.palette.is_empty() { v.to_u32() } else { s.palette[v].to_u32() }
+            rest = rest >> s.bits
+            i += 1
+        }
+    }
+}
+
 priv fn write_index(mut s: Section, i: u64, v: u64) {
     let per = 64 / s.bits
     let shift = i % per * s.bits
@@ -146,13 +166,20 @@ priv fn see(mut v: View, k: u64, born: u64) fails { Bad } {
 
 priv fn same(a: Section, b: Section) -> bool { a.bits == b.bits && a.palette == b.palette && a.words == b.words }
 
+priv fn same_leaf(f: Facts, a: u16, b: u16) -> bool {
+    let .Some(old) = f.states.get_view(a.to_u64()) else { return false }
+    let .Some(new) = f.states.get_view(b.to_u64()) else { return false }
+    old.leaves && new.leaves && old.block == new.block && old.facts.flags == new.facts.flags
+}
+
 priv fn renew(mut w: World, slot: u64, k: u64, move fresh: Vec<Section>) {
     for i in 0..fresh.len() {
         let chunks = w.chunks.values_view_mut()
         if same(chunks[slot].sections[i], fresh[i]) { continue }
         for j in 0..4096u64 {
             let state = state_at(fresh[i], j)
-            if state_at(chunks[slot].sections[i], j) == state { continue }
+            let old = state_at(chunks[slot].sections[i], j)
+            if old == state || same_leaf(w.facts, old, state) { continue }
             record(mut w.journal, mut w.seq, k, i.to_i32() - 4, j, state.to_u32())
         }
         std.mem.swap(mut chunks[slot].sections[i], mut fresh[i])
@@ -209,9 +236,10 @@ priv fn chunk(mut w: World, mut v: View, mut r: std.bytes.Reader) fails { Bad } 
 priv fn alter(mut w: World, slot: u64, k: u64, sy: i32, i: u64, state: u16) -> bool {
     let chunks = w.chunks.values_view_mut()
     let section = (sy + 4).to_u64()
-    if state_at(chunks[slot].sections[section], i) == state { return false }
+    let old = state_at(chunks[slot].sections[section], i)
+    if old == state { return false }
     change(mut chunks[slot].sections[section], i, state)
-    record(mut w.journal, mut w.seq, k, sy, i, state.to_u32())
+    if !same_leaf(w.facts, old, state) { record(mut w.journal, mut w.seq, k, sy, i, state.to_u32()) }
     true
 }
 

@@ -27,8 +27,7 @@ priv fn read_block(w: World, x: i32, y: i32, z: i32) -> u32 {
 priv fn read_blocks(w: World, x: i32, y: i32, z: i32, sx: u32, sy: u32, sz: u32, mut out: [u32]) -> u32 {
     if sx == 16 && sy == 16 && sz == 16 && (x | y | z) & 15 == 0 && out.len() >= 4096 && y >= -64 && y < 320 {
         if w.chunks.get_view(key(x >> 4, z >> 4)) is .Some(c) {
-            let section = c.sections[((y + 64) >> 4).to_u64()]
-            for i in 0..4096u64 { out[i] = state_at(section, i).to_u32() }
+            unpack(c.sections[((y + 64) >> 4).to_u64()], mut out)
             return 4096
         }
     }

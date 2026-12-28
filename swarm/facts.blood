@@ -6,6 +6,7 @@ priv struct State {
     facts: marrow.BlockFacts
     collision: u64
     outline: u64
+    leaves: bool = false
 }
 
 @derive(Copy)
@@ -66,7 +67,8 @@ priv fn facts(data: [u8]) -> Facts fails { Bad } {
         info.hardness = real(mut r)?
         let collision = integer(mut r)?.to_u64()
         let outline = integer(mut r)?.to_u64()
-        f.states.push(State { name, block, facts: info, collision, outline })
+        let leaves = name.contains("_leaves")
+        f.states.push(State { name, block, facts: info, collision, outline, leaves })
     }
     for _ in 0..integer(mut r)? {
         let count = integer(mut r)?
