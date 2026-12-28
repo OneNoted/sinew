@@ -5,14 +5,13 @@ import time
 
 sys.dont_write_bytecode = True
 sys.stdout.reconfigure(line_buffering=True)
-from common import ROOT, WORK, check_sdk, only, packages, reload, stage, stop
+from common import ROOT, WORK, only, packages, reload, stage, stop
 
 ask = argparse.ArgumentParser(description="Loads your script into the running game each time you save it. The script goes on from the first line that is different.")
 ask.add_argument("mod", nargs="+", help="the same name you gave to tools/pack")
 ask.add_argument("--game-dir", required=True, help="the folder of the running game, with .marrow in it")
 ask.add_argument("--once", action="store_true", help="load it one time and end")
 said = ask.parse_args()
-check_sdk()
 name = only(said.mod)[0]
 if name not in packages():
     stop(f"there is no mod called {name}")
