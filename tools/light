@@ -46,8 +46,8 @@ def build(script, folder):
         place = line.strip(' ",')
         shutil.copytree(common.ROOT / place, folder / place, copy_function=near_copy)
     (folder / "workspace.blood").write_text("\n".join(["Workspace {", "    members: [", f'        "sinew", "swarm", "{name}",', *shared, "    ]", "}", ""]))
-    binary = common.WORK / f"light-{script}"
-    if common.run(common.blood("build", "swarm.main", "-o", binary, db="light-db"), 4, cwd=folder).returncode:
+    binary = folder.with_name("player")
+    if common.run(common.blood("build", "swarm.main", "-o", binary, db=f"light/{script}/db"), 4, cwd=folder).returncode:
         common.stop("the script could not be built")
     return binary
 
@@ -195,8 +195,7 @@ def main():
     if not (common.ROOT / ".work/facts.bin").exists():
         common.run([common.ROOT / "tools/facts"], check=True)
     common.WORK.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=common.WORK, prefix="pack.") as directory:
-        binary = build(said.script, Path(directory) / "mods")
+    binary = build(said.script, common.WORK / "light" / said.script / "mods")
     shown = f"[{where}]:{port}" if ":" in where else f"{where}:{port}"
     order = {"name": said.name, "command": [str(binary), "--script", "own", "--facts", str(common.ROOT / ".work/facts.bin"), "--server", f"{host}:{port}", *(["--address", shown] if said.account is not None else [])]}
     stopping = game.Stop()
