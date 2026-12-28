@@ -434,7 +434,7 @@ priv fn races(mut bot: Bot, next: u64) -> bool needs { Body } {
     let now = bot.tick.now
     let end = bot.kit.legs.end
     let gap = end < bot.kit.legs.route.len() - 1
-    if now.in_water || bot.run.ticks < bot.kit.legs.careful && !gap { bot.kit.racer.stops(); return false }
+    if now.in_water || !gap && (!bot.rules.races || bot.run.ticks < bot.kit.legs.careful) { bot.kit.racer.stops(); return false }
     let last = bot.kit.legs.dry_end(bot.kit.ground, next)
     if last < next || (last <= end && bot.kit.legs.rest[next] - bot.kit.legs.rest[last] < 5.0) { bot.kit.racer.stops(); return false }
     let brink = bot.kit.legs.route[end].middle()

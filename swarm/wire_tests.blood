@@ -437,3 +437,25 @@ test "items as the game writes them are read to their last byte" {
     }
     assert wrong == []
 }
+
+test "land that two others watch is not unpacked for a third" {
+    let w = World {}
+    let land = flat_chunk(0, 0, 1)
+    let views: Vec<View> = [View { id: 0 }, View { id: 1 }, View { id: 2 }]
+    let cut = land.view_of()[0..8]
+    for i in 0..2u64 {
+        let part = try arrive(mut w, mut views[i], cut)
+        assert part is .Err(_)
+        arrive(mut w, mut views[i], land.view_of())?
+    }
+    let read = w.decoded
+    arrive(mut w, mut views[2], cut)?
+    assert w.decoded == read && views[2].keys.contains(key(0, 0)) && w.chunks.values_view()[0].viewers.len() == 3
+    place(mut w, views[0], single(2, 30, 1, 0).view_of())?
+    assert block(w, 2, 30, 1) == .Some(0)
+    leave(mut w, mut views[0])
+    leave(mut w, mut views[1])
+    let part = try arrive(mut w, mut views[1], cut)
+    assert part is .Err(_)
+    assert block(w, 2, 30, 1) == .Some(0)
+}

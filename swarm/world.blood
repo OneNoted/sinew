@@ -159,8 +159,20 @@ priv fn renew(mut w: World, slot: u64, k: u64, move fresh: Vec<Section>) {
     }
 }
 
+priv fn knows_already(mut w: World, mut v: View, k: u64) -> bool fails { Bad } {
+    let slot = w.chunks.index_of_opt(k) ?? return false
+    let c = w.chunks.values_view()[slot]
+    if c.viewers.len() < 2 || c.viewers.contains(v.id) { return false }
+    see(mut v, k, c.born)?
+    let chunks = w.chunks.values_view_mut()
+    let _ = chunks[slot].viewers.insert(v.id)
+    w.shared += 1
+    true
+}
+
 priv fn chunk(mut w: World, mut v: View, mut r: std.bytes.Reader) fails { Bad } {
     let k = read_key(mut r)?
+    if knows_already(mut w, mut v, k)? { return }
     let maps = bounded(mut r, 6)?
     for _ in 0..maps {
         let _ = number(mut r)?
@@ -223,7 +235,7 @@ priv fn update(mut w: World, v: View, mut r: std.bytes.Reader, many: bool) fails
     }
 }
 
-const HISTORY: u64 = 8192
+const HISTORY: u64 = 65536
 
 priv fn record(mut log: Vec<marrow.BlockChange>, mut seq: u64, k: u64, sy: i32, i: u64, state: u32) {
     let x = k.to_i32() * 16 + (i & 15).to_i32()

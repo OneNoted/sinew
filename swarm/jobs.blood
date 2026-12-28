@@ -133,7 +133,7 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
     b.view.renewed.clear()
     provide { Wire.Client(w, b, input), sinew.Body.Remote } {
         let index = b.view.id
-        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: b.member, snaps: b.member }) { bot => try work(mut bot, job, index) }
+        brain.advance(if b.member { "order" } else { job.name.clone() }, rules: sinew.Rules { alone: true, defends: b.member, snaps: b.member, races: !b.calm }) { bot => try work(mut bot, job, index) }
     }
     let after = std.sys.Clock.now()
     let c = input.with_mutex { keys => std.mem.replace(mut keys, Controls {}) }
