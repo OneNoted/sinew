@@ -84,7 +84,22 @@ sinew.play("Night lamps", key: 'J', rules: sinew.Rules { eat_at: 10, stop_at_hea
 
 ## From bare hands to diamonds
 
-The eight steps in [`cookbook.diamonds`](cookbook/scripts.blood) start with an empty bag. He cuts whatever trees grow nearby, makes a wooden pick, digs stone for a better pick and a furnace, smelts iron and takes an iron pick down to the diamonds.
+![He cuts a tree, makes his picks, smelts iron and digs down to the diamonds, with the line he works on lit up beside him](https://raw.githubusercontent.com/OneNoted/sinew/media/diamonds.webp)
+
+```blood
+pub fn diamonds(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.collect("*_log", 7)?
+    bot.craft("wooden_pickaxe")?
+    bot.collect("cobblestone", 11, from: "stone")?
+    bot.craft("stone_pickaxe")?
+    bot.collect("raw_iron", 3, from: "*iron_ore")?
+    bot.smelt("iron_ingot", 3)?
+    bot.craft("iron_pickaxe")?
+    bot.collect("diamond", 3, from: "*diamond_ore")?
+}
+```
+
+That is all of [`cookbook.diamonds`](cookbook/scripts.blood), and he starts with an empty bag. The [whole clip](https://github.com/OneNoted/sinew/releases/download/v0.0.5/diamonds.mp4) is half a minute long. He cuts whatever trees grow nearby, makes a wooden pick, digs stone for a better pick and a furnace, smelts iron and takes an iron pick down to the diamonds.
 
 `bot.collect("*_log", 7)` counts every kind of log together, including the ones already in the bag. The same patterns work in `count`, `bag`, `pick_up`, `equip`, `store` and `take`. For example, `bot.store("*_log", keep: 2)` leaves two logs in all.
 
