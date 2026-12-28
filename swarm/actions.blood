@@ -89,8 +89,9 @@ priv fn action(mut b: Bot, kind: u8, hit: Option<Hit>) fails { Bad } {
     b.out.packet.push_byte(kind)
     if hit is .Some(h) { b.out.packet.push_u64_be(packed(h.at)); b.out.packet.push_byte(h.face) }
     else { b.out.packet.push_u64_be(0); b.out.packet.push_byte(0) }
-    if kind <= 2 { b.hand.seq += 1 }
-    put(mut b.out.packet, if kind <= 2 { b.hand.seq } else { 0 })
+    let answered = kind is 0 | 3
+    if answered { b.hand.seq += 1 }
+    put(mut b.out.packet, if answered { b.hand.seq } else { 0 })
     send(mut b.out)?
 }
 

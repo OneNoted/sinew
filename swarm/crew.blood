@@ -205,7 +205,7 @@ priv fn release_lot(mut crew: Crew, mut c: Client, reason: str, now: u64) {
     crew.lots[k].owner = .None
     if !crew.lots[k].done {
         if reason == "done" && crew.lots[k].column.is_none() { crew.lots[k].done = true; c.luck.lost = 0 }
-        else if crew.lots[k].group == 0 && crew.lots[k].column.is_none() && crew.lots[k].slips < 9 && slipped(reason, now.saturating_sub(c.since)) {
+        else if (crew.lots[k].group == 0 || reason == "died") && crew.lots[k].column.is_none() && crew.lots[k].slips < 9 && slipped(reason, now.saturating_sub(c.since)) {
             crew.lots[k].slips += 1
             if lost(reason, now.saturating_sub(c.since)) { c.luck.lost += 1 }
             if c.luck.lost > 3 { c.luck.rests = now + 10000000000; c.luck.lost = 1 }

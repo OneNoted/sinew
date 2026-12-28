@@ -34,7 +34,7 @@ test "a box comes out from the top down and he stands on its floor" {
 }
 
 test "he does not dig his floor away over lava or over a deep hole" {
-    for (what, high, why) in [("lava", 1i32, "lava or something unknown below"), ("air", 9, "a drop of 9 blocks below")] {
+    for (what, high, why) in [("lava", 1i32, "stone over lava at"), ("air", 9, "a drop of 9 blocks below")] {
         let g = Stage.flat()
         defer g.close()
         g.build("stone", at(-6, 40, -6), at(12, 62, 12))
@@ -87,5 +87,33 @@ test "a spring in the box is plugged and dug out" {
     provide { marrow.SimHost(g.sim), Body.Live } {
         assert plays(mut g, 3000) { bot => try clears(mut bot, box, 0) } == "test: done"
         assert left_in(g, box).is_empty() && g.carries("dirt") >= 7
+    }
+}
+
+test "a spring he cannot plug is named, and he does not come back to it forever" {
+    let g = Stage.flat()
+    defer g.close()
+    g.build("bedrock", at(-6, 50, -6), at(12, 62, 12))
+    g.put("water[level=0]", at(4, 61, 3))
+    let box = area(at(2, 61, 2), at(4, 63, 4))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let said = plays(mut g, 1500) { bot => try clears(mut bot, box, 0) }
+        assert said.contains("left 1") && said.contains("nothing to plug the water at 4 61 3 with")
+    }
+}
+
+test "from a pool below his layer he swims to the edge and climbs out" {
+    let g = Stage.flat()
+    defer g.close()
+    g.build("stone", at(-6, 50, -6), at(12, 62, 12))
+    g.build("water", at(2, 58, 2), at(4, 62, 4))
+    g.build("air", at(2, 63, 2), at(4, 63, 4))
+    digger(mut g)
+    g.body.pos = at(3, 60, 3).middle()
+    let box = area(at(5, 63, 2), at(7, 64, 4))
+    g.build("stone", box.low, at(7, 63, 4))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 2000) { bot => try clears(mut bot, box, 0) } == "test: done"
+        assert left_in(g, box).is_empty()
     }
 }

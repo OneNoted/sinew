@@ -472,6 +472,23 @@ test "a large crew waits for the server between two blocks, a small one does not
     }
 }
 
+test "a dig of several ticks frees the way for the next one, and an answer never counts back" {
+    let f = Facts {}
+    for name in ["air", "stone"] { f.states.push(State { name: "minecraft:$name", block: 0, facts: marrow.BlockFacts { hardness: 0.2, ..marrow.block_facts_empty() }, collision: 0, outline: 0 }) }
+    let b = test_bot(0)
+    b.calm = true
+    let rock = Hit { at: sinew.at(1, 0, 0), face: 1, local: [0.0; 3], state: 1 }
+    for _ in 0..40u64 { if b.cut.is_none() { dig(mut b, f, .Some(rock), true)? } }
+    assert b.cut.is_some() && b.hand.seq == 2
+    let w = World {}
+    for n in [2u8, 0] { packet(mut w, mut b, [5, n], 0)? }
+    assert b.hand.acked == 2
+    dig(mut b, f, .Some(Hit { at: sinew.at(2, 0, 0), ..rock }), true)?
+    assert b.hand.dig.is_some() && b.hand.seq == 3
+    dig(mut b, f, .None, false)?
+    assert b.hand.dig.is_none() && b.hand.seq == 3
+}
+
 test "a job asks for what it needs and takes nothing it cannot use" {
     let (box, spot) = (sinew.area(sinew.at(0, 0, 0), sinew.at(1, 1, 1)), sinew.at(5, 64, 5))
     for script in ["fell", "mine", "clear", "goto", "spread", "craft", "collect", "chest"] { assert job_of(script, Wish {}).is_none() }

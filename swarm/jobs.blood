@@ -4,7 +4,7 @@ priv enum Job {
     Idle
     Guard
     Climb
-    Lumber
+    Lumber { store: Option<sinew.Pos> }
     Scout { to: sinew.Pos }
     Goto { to: sinew.Pos }
     Spread { to: sinew.Pos }
@@ -38,10 +38,10 @@ priv fn work(mut bot: sinew.Bot, j: Job, index: u64, floor: i32, mut layer: i32)
         .Idle => (),
         .Guard => bot.wait(40)?,
         .Climb => bot.dig_out()?,
-        .Lumber => {
+        .Lumber { store } => {
             bot.collect("oak_log", 17)?
             bot.craft("crafting_table")?
-            bot.store("oak_log")?
+            bot.store("oak_log", at: store)?
         },
         .Scout { to } => bot.goto(sinew.Goal.Column { x: to.x, z: to.z })?,
         .Goto { to } => bot.goto(to)?,

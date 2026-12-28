@@ -139,7 +139,9 @@ priv fn forget(mut w: World, mut v: View, k: u64) {
     let slot = w.chunks.index_of_opt(k) ?? return
     let chunks = w.chunks.values_view_mut()
     let _ = chunks[slot].viewers.remove(v.id)
-    if w.chunks.values_view()[slot].viewers.is_empty() { let _ = w.chunks.remove(k) }
+    if !w.chunks.values_view()[slot].viewers.is_empty() { return }
+    let _ = w.chunks.remove(k)
+    w.terrain.renew(k.to_i32(), (k >> 32).to_i32())
 }
 
 priv fn leave(mut w: World, mut v: View) {
@@ -220,7 +222,6 @@ priv fn chunk(mut w: World, mut v: View, mut r: std.bytes.Reader) fails { Bad } 
     }
     if w.chunks.len() >= MOST_CHUNKS { fail Bad { why: "world cache full" } }
     see(mut v, k)?
-    w.terrain.renew(k.to_i32(), (k >> 32).to_i32())
     let c = Chunk { sections: move sections }
     let _ = c.viewers.insert(v.id)
     w.chunks.insert(k, move c)

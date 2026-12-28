@@ -13,7 +13,7 @@ pub fn Bot.clear(mut bot: Bot, where: Area) -> Report needs { Body } fails { Sto
 }
 
 @derive(std.Json)
-struct Patch { leak: Option<Pos> = .None, stuck: Option<Pos> = .None, why: str = "" }
+struct Patch { left: Option<Pos> = .None, leaks: bool = false, why: str = "" }
 
 priv fn Bot.clear_layer(mut bot: Bot, a: Area, y: i32, back: bool) -> Report needs { Body } fails { Stop } {
     let total = Report {}
@@ -37,10 +37,11 @@ priv fn Bot.clear_around(mut bot: Bot, a: Area, middle: Pos) -> Vec<str> needs {
     let (stuck, why): (Vec<Pos>, Vec<str>) = ([], [])
     loop {
         let patch = bot.work<Patch>("clear around ${middle.text()}", 2400) { bot => clear_patch(mut bot, a, middle, stuck) }?
-        if patch.leak is .Some(c) { bot.plug(c) catch { Stop.Trouble { .. } => stuck.push(c), _ => ? }; continue }
-        let .Some(c) = patch.stuck else { return why }
+        let .Some(c) = patch.left else { return why }
+        let reason = patch.why.clone()
+        if patch.leaks && (bot.plug(c) catch { Stop.Trouble { why: no, .. } => { reason = no.clone(); false }, _ => ? }) { continue }
         stuck.push(c)
-        why.push(patch.why.clone())
+        why.push(reason)
     }
 }
 
@@ -55,8 +56,9 @@ priv fn Ground.drop_below(g: Ground, c: Pos) -> i32 {
 
 priv fn clear_patch(mut bot: Bot, a: Area, middle: Pos, stuck: Vec<Pos>) -> Step<Patch> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
-    if bot.tick.now.in_water { bot.tick.press(marrow.ACTION_SNEAK) }
-    if !bot.tick.now.on_ground { return .More { why: "sinking to the ground" } }
+    let above = bot.tick.now.feet.y >= middle.y.to_f64()
+    if above && bot.tick.now.in_water { bot.tick.press(marrow.ACTION_SNEAK) }
+    if above && !bot.tick.now.on_ground { return .More { why: "sinking to the ground" } }
     let here = stands(bot)
     let (todo, exit, drop): (Vec<Pos>, Pos, i32) = ([], here.down(), BOTTOMLESS)
     for (x, z) in PATCH {
@@ -64,8 +66,9 @@ priv fn clear_patch(mut bot: Bot, a: Area, middle: Pos, stuck: Vec<Pos>) -> Step
         if !a.contains(c) || stuck.contains(c) { continue }
         let state = state_at(bot, c)
         let name = state_name(state)
-        if state != 0 && name.ends_with("[level=0]") && here.distance(c) < 4.0 { return .Done { value: Patch { leak: .Some(c) } } }
+        if state != 0 && name.ends_with("[level=0]") && here.distance(c) < 4.0 { return .Done { value: Patch { left: .Some(c), leaks: true, why: "nothing to plug the ${short(name)} at ${c.text()} with" } } }
         let solid = !is_empty(mut bot, state) && facts_of(state).hardness >= 0.0
+        if solid && bot.kit.ground.room(c.down()) is .Harm { return .Done { value: Patch { left: .Some(c), why: "${short(name)} over ${block_name(bot, c.down())} at ${c.text()}" } } }
         if solid { todo.push(c) }
         let below = bot.kit.ground.drop_below(c)
         if (solid || below == 0) && (below < drop || below == drop && c == here.down()) { exit = c; drop = below }
@@ -81,14 +84,14 @@ priv fn clear_patch(mut bot: Bot, a: Area, middle: Pos, stuck: Vec<Pos>) -> Step
         if drop > 0 && !rest.is_empty() { next = rest[0] }
         else if drop < BOTTOMLESS && (floor != exit && drop > 0 || !todo.contains(exit)) {
             if exit == floor { nudge(mut bot, exit.middle()); return .More { why: "stepping off the edge" } }
-            return match go(mut bot, .On { to: if drop > 0 { exit.up() } else { exit } }) { .Failed { why, .. } => .Done { value: Patch { stuck: .Some(first), why } }, _ => .More { why: "stepping to the way down" } }
+            return match go(mut bot, .On { to: if drop > 0 { exit.up() } else { exit } }) { .Failed { why, .. } => .Done { value: Patch { left: .Some(first), why } }, _ => .More { why: "stepping to the way down" } }
         } else if todo.contains(exit) { next = exit }
         if next == floor && drop >= std.num.max(bot.rules.most_fall.to_i32(), plunges(bot)) {
-            return .Done { value: Patch { stuck: .Some(floor), why: if drop == BOTTOMLESS { "lava or something unknown below ${floor.text()}" } else { "a drop of $drop blocks below ${floor.text()}" } } }
+            return .Done { value: Patch { left: .Some(floor), why: if drop == BOTTOMLESS { "lava or something unknown below ${floor.text()}" } else { "a drop of $drop blocks below ${floor.text()}" } } }
         }
     }
     match bot.hew(next) {
-        .Failed { why, .. } => .Done { value: Patch { stuck: .Some(next), why } },
+        .Failed { why, .. } => .Done { value: Patch { left: .Some(next), why } },
         .Done { .. } => .More { why: "stepping closer" },
         .More { why } => .More { why },
     }

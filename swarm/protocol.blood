@@ -198,7 +198,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
             b.interval = b.asked
             b.heard = 0
         }
-        5 => b.hand.acked = number(mut r)?
+        5 => b.hand.acked = std.num.max(b.hand.acked, number(mut r)?)
         80 | 136 => if b.active { effect(mut b, id == 136, mut r)? }
         116 => if b.active { keep_pace(mut b, word(mut r)?, now) }
         107 => if b.active {

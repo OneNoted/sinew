@@ -83,7 +83,10 @@ fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
         if seen { bot.tick.press(marrow.ACTION_ATTACK) }
         return .More { why: "clearing the ground under my feet" }
     }
-    if afloat(bot) { bot.tick.press(marrow.ACTION_JUMP) }
+    if afloat(bot) {
+        bot.tick.press(marrow.ACTION_JUMP)
+        if in_hand(mut bot, slot) is .Some(why) { return .More { why } }
+    }
     if feet.y >= cell.y.to_f64() + 1.0 && bot.kit.ground.room(cell) is .Open | .Water && bot.tick.ticks % 2 == 0 { puts(mut bot, cell, tower) }
     .More { why: "going up" }
 }

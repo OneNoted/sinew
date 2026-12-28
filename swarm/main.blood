@@ -37,7 +37,7 @@ priv fn job_of(script: str, w: Wish) -> Option<Job> {
     if script is "craft" | "collect" && w.item.is_empty() { return .None }
     .Some(match script {
         "" => .Idle,
-        "lumber" => .Lumber,
+        "lumber" => .Lumber { store: w.store },
         "goto" => .Goto { to: w.to ?? return .None },
         "spread" => .Spread { to: w.to ?? return .None },
         "craft" => .Craft { item: w.item.clone(), count: w.count },
@@ -343,6 +343,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
     let start = std.sys.Clock.now()
     let (notice, join) = (start, start)
     let (alive, inside, completed, revision) = (0u64, 0u64, 0u64, 0u64)
+    let tries = if o.crew { TRIES } else { 1 }
     loop {
         let now = std.sys.Clock.now()
         if std.sys.Signals.try_recv(signals)?.is_some() {
@@ -363,7 +364,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
         let (loaded, hopes) = (0u64, 0u64)
         for i in 0..o.count {
             if clients[i].bot.phase is .Closed {
-                if clients[i].tries >= (if o.crew { TRIES } else { 1 }) { continue }
+                if clients[i].tries >= tries { continue }
                 hopes += 1
                 if alive >= inside + DOORWAY || now < join || now < clients[i].last { continue }
                 join = now + JOINS
@@ -384,6 +385,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
                     if clients[i].bot.finished && clients[i].brain.standing().doing == "done" { completed += 1 }
                     departs(mut clients[i], mut crew, mut world, reason, now)
                     alive -= 1
+                    if clients[i].tries < tries { hopes += 1 }
                     std.sys.Stdio.eprintln("left ${clients[i].bot.name} teleports ${clients[i].bot.teleports} corrections ${clients[i].bot.corrections} remaining $alive $reason")
                     continue
                 }
