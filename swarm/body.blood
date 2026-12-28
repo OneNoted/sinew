@@ -62,6 +62,7 @@ priv fn tool(b: Bot, f: Facts, slot: u32, state: u32) -> (u32, f32) {
             if key == prim.id_hash_full("minecraft:efficiency") { rate += (level * level + 1).to_f32() }
         }
     }
+    rate *= 1.0 + 0.2 * b.hand.haste.to_f32()
     if b.v.flags & marrow.PLAYER_FLAG_UNDER_WATER != 0 { rate *= 0.2 }
     if b.v.flags & marrow.PLAYER_FLAG_ON_GROUND == 0 { rate *= 0.2 }
     let h = s.facts.hardness

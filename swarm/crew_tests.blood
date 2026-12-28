@@ -449,3 +449,17 @@ test "nobody digs before the others are there or far below them" {
     level(mut crew, mut bots, 1)
     assert bots.all({ c => c.job.floor == 80 - AHEAD })
 }
+
+test "a large crew waits for the server between two blocks, a small one does not" {
+    let f = Facts {}
+    for name in ["air", "stone"] { f.states.push(State { name: "minecraft:$name", block: 0, facts: marrow.BlockFacts { hardness: 0.0, ..marrow.block_facts_empty() }, collision: 0, outline: 0 }) }
+    for calm in [false, true] {
+        let b = test_bot(0)
+        b.calm = calm
+        for x in 0..2i32 { dig(mut b, f, .Some(Hit { at: sinew.at(x, 0, 0), face: 1, local: [0.0; 3], state: 1 }), true)? }
+        assert b.hand.seq == (if calm { 1u64 } else { 2 })
+        b.hand.acked = b.hand.seq
+        dig(mut b, f, .Some(Hit { at: sinew.at(5, 0, 0), face: 1, local: [0.0; 3], state: 1 }), true)?
+        assert b.cut == .Some((sinew.at(5, 0, 0), 1))
+    }
+}

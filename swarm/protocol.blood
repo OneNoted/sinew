@@ -205,6 +205,8 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
             b.interval = b.asked
             b.heard = 0
         }
+        5 => b.hand.acked = number(mut r)?
+        80 | 136 => if b.active { effect(mut b, id == 136, mut r)? }
         116 => if b.active { keep_pace(mut b, word(mut r)?, now) }
         107 => if b.active {
             b.v.health = std.num.clamp(real(mut r)?, 0.0, 1024.0)
@@ -245,6 +247,13 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
     }
 }
 
+priv const HASTE: u64 = 2
+
+priv fn effect(mut b: Bot, comes: bool, mut r: std.bytes.Reader) fails { Bad } {
+    if number(mut r)? != b.own || number(mut r)? != HASTE { return }
+    b.hand.haste = if comes { number(mut r)? + 1 } else { 0 }
+}
+
 priv const PATIENCE: u64 = 28
 
 priv fn keep_pace(mut b: Bot, ticks: u64, now: u64) {
@@ -266,8 +275,8 @@ priv struct Decoder {
 priv fn idle(data: [u8]) -> bool {
     if data.len() < 2 { return false }
     match data[0] {
-        1 | 9 | 12 | 18 | 19 | 20 | 21 | 33 | 34 | 36 | 39 | 46 | 47 | 51 | 55 | 56 | 58 | 61 | 63 | 67 | 71 | 72 | 74 | 75 | 76 | 77 | 79 | 85 | 87 | 99 | 102 | 104 | 105 | 107 | 108 | 111 | 116 | 121 | 125 => false
-        129 | 131 | 138 => data[1] != 1
+        1 | 5 | 9 | 12 | 18 | 19 | 20 | 21 | 33 | 34 | 36 | 39 | 46 | 47 | 51 | 55 | 56 | 58 | 61 | 63 | 67 | 71 | 72 | 74 | 75 | 76 | 77 | 79 | 80 | 85 | 87 | 99 | 102 | 104 | 105 | 107 | 108 | 111 | 116 | 121 | 125 => false
+        129 | 131 | 136 | 138 => data[1] != 1
         _ => true
     }
 }

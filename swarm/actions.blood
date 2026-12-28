@@ -3,6 +3,8 @@ namespace swarm
 priv struct Hand {
     keys: u32 = 0
     seq: u64 = 0
+    acked: u64 = 0
+    haste: u64 = 0
     eye: f64 = 1.62
     dig: Option<Hit> = .None
     tool: u32 = 0
@@ -78,8 +80,8 @@ priv fn action(mut b: Bot, kind: u8, hit: Option<Hit>) fails { Bad } {
     b.out.packet.push_byte(kind)
     if hit is .Some(h) { b.out.packet.push_u64_be(packed(h.at)); b.out.packet.push_byte(h.face) }
     else { b.out.packet.push_u64_be(0); b.out.packet.push_byte(0) }
-    b.hand.seq += 1
-    put(mut b.out.packet, b.hand.seq)
+    if kind <= 2 { b.hand.seq += 1 }
+    put(mut b.out.packet, if kind <= 2 { b.hand.seq } else { 0 })
     send(mut b.out)?
 }
 
@@ -97,6 +99,7 @@ priv fn dig(mut b: Bot, f: Facts, hit: Option<Hit>, attack: bool) fails { Bad } 
     let .Some(h) = hit else { return }
     let rate = tool(b, f, b.slot, h.state).1
     if b.hand.dig.is_none() {
+        if b.calm && b.hand.acked < b.hand.seq { return }
         action(mut b, 0, hit)?
         b.hand.progress = 0.0
         b.hand.tool = b.slot
