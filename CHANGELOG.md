@@ -3,12 +3,13 @@
 ## 0.0.4
 
 - `fell` cuts every natural tree in an area, and `mine` takes one kind of ore out of the ground. He digs his own tunnels, lights them, keeps the way back open and stays away from lava, water and everything built.
-- `tools/swarm` gives one order to a crew of up to 500 players. They need no game, share out the trees or veins and bring everything to the chests.
+- `tools/swarm` gives one order to a crew of up to 500 players. They need no game, share out the trees or veins and bring everything to the chests. Five hundred cut 3,303 trees that way without a death.
 - `tools/alone` plays a script without a window and without anybody beside it, starts the game again after a crash and goes on after a death.
 - The mod `stand_in` with `tools/agent` lets an agent take over your player while you are away, also through MCP. The first key you touch gives him back to you.
 - `dig_out` goes straight up on his own blocks when he is shut in.
 - He no longer stops at a block because grass stands in front of it, and no longer pushes against a corner beside his feet.
 - He sees exactly what covers a block, also when only a corner of another one is in the way.
+- The rule `races` turns the jumps on level ground off, which halves the time he needs to think.
 - `craft` waits a moment for the next recipe when a busy server opens it late.
 - No version of Blood is written down any more. The tools take the one that your Marrow was made with.
 - Built and tried with Marrow 0.3.19.

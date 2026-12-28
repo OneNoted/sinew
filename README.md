@@ -153,7 +153,7 @@ WantedBy=default.target
 
 ![Five hundred players in hard hats run into a forest, and seen from above it turns into a meadow](https://raw.githubusercontent.com/OneNoted/sinew/media/crew.webp)
 
-That is one order for five hundred players, the end of it 18 to 36 times as fast. The [whole film](https://github.com/OneNoted/sinew/releases/download/v0.0.4/crew-500.mp4) is a minute long.
+That is one order for five hundred players, seen from above up to 36 times as fast. The [whole film](https://github.com/OneNoted/sinew/releases/download/v0.0.4/crew-500.mp4) is a minute long.
 
 Tell a crew what to do with an area, and it does it:
 
