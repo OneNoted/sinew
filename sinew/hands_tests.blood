@@ -120,3 +120,23 @@ test "pickup climbs a step when the item is just beyond reach" {
         assert g.carries("crafting_table") == 1
     }
 }
+
+test "a tool that is no faster than the hand stays unused, a better one is taken" {
+    let g = Stage.flat()
+    defer g.close()
+    let (dirt, stone) = (g.state("dirt"), g.state("stone"))
+    for (slot, item, on_dirt, on_stone) in [(0u32, "stone_pickaxe", 15i32, 12i32), (1, "dirt", 15, -1), (2, "stone_shovel", 4, -1)] {
+        g.give(slot, item, 1)
+        if slot != 1 { marrow.sim_set_player_item_details(g.sim, ME, slot.to_u16(), marrow.sim_item_details_new(1, 0, 131, 0, 0, item, "", [], [], "", "", [])) }
+        marrow.sim_set_block_break_ticks(g.sim, ME, slot, dirt, on_dirt)
+        marrow.sim_set_block_break_ticks(g.sim, ME, slot, stone, on_stone)
+    }
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert best_tool(stone, "stone") is .Some((slot, _)) && slot == 0
+        assert best_tool(dirt, "dirt") is .Some((slot, _)) && slot == 2
+        g.give(2, "dirt", 1)
+        marrow.sim_clear_player_item_details(g.sim, ME, 2)
+        marrow.sim_set_block_break_ticks(g.sim, ME, 2, dirt, 15)
+        assert best_tool(dirt, "dirt") is .Some((slot, _)) && slot != 0
+    }
+}

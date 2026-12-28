@@ -194,14 +194,15 @@ fn kiln(mut g: Stage) {
 fn heat(mut g: Stage, mut burn: i32, mut done: i32) {
     if burn > 0 { burn -= 1 }
     if g.crates[0].slots[0].amount > 0 {
-        if burn == 0 && g.crates[0].slots[1].key.bits == hash_of("coal") {
-            burn = 1600
+        if burn == 0 && g.crates[0].slots[1].amount > 0 {
+            burn = if g.crates[0].slots[1].key.bits == hash_of("coal") { 1600 } else { 300 }
             g.crates[0].slots[1] = marrow.stack_handle_empty()
         }
-        if burn > 0 { done += 1 }
+        done = if burn > 0 { done + 1 } else { std.num.max(done - 2, 0) }
         if done == 200 {
-            g.crates[0].slots[0] = marrow.stack_handle_empty()
-            g.crates[0].slots[2] = marrow.StackHandle { key: resource.ResourceKey { bits: hash_of("iron_ingot") }, amount: 1, aux_val: 0 }
+            g.crates[0].slots[0].amount -= 1
+            if g.crates[0].slots[0].amount == 0 { g.crates[0].slots[0] = marrow.stack_handle_empty() }
+            g.crates[0].slots[2] = marrow.StackHandle { key: resource.ResourceKey { bits: hash_of("iron_ingot") }, amount: g.crates[0].slots[2].amount + 1, aux_val: 0 }
             done = 0
         }
     }
@@ -234,6 +235,26 @@ test "smelt uses the rest of the fire after a reload and a closed screen" {
         assert g.carries("iron_ingot") == 3 && g.carries("raw_iron") == 1 && g.carries("coal") == 2
         assert !menu_open(g.sim) && Body.menu_carried().amount == 0
         for s in g.crates[0].slots { assert s.amount == 0 }
+    }
+}
+
+test "smelt puts all of it in at once and feeds the fire before it goes out" {
+    let g = Stage.flat()
+    defer g.close()
+    kiln(mut g)
+    g.give(2, "stick", 5)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        let (burn, done, most, lit) = (0i32, 0i32, 0i64, false)
+        for _ in 0..460 {
+            heat(mut g, mut burn, mut done)
+            most = std.num.max(most, g.crates[0].slots[0].amount)
+            lit = lit || burn > 0
+            assert !lit || burn > 0 || g.crates[0].slots[0].amount == 0
+            g.run(1) { => play("test", key: 'T') { bot => try bot.smelt("iron_ingot", 3) } }
+        }
+        assert last(g) == "test: done" && most == 2
+        assert g.carries("raw_iron") == 1 && g.carries("stick") == 3
     }
 }
 

@@ -39,13 +39,18 @@ priv fn Bot.clear_around(mut bot: Bot, a: Area, middle: Pos) -> Vec<str> needs {
         let patch = bot.work<Patch>("clear around ${middle.text()}", 2400) { bot => clear_patch(mut bot, a, middle, stuck) }?
         let .Some(c) = patch.left else { return why }
         let reason = patch.why.clone()
-        if patch.leaks && (bot.plug(c) catch { Stop.Trouble { why: no, .. } => { reason = no.clone(); false }, _ => ? }) { continue }
+        if patch.leaks && (bot.plug(c) catch { Stop.Trouble { why: no, .. } => { reason = no.clone(); false }, _ => ? }) {
+            if c.y > middle.y { bot.dig(c) catch { Stop.Trouble { .. } => (), _ => ? } }
+            continue
+        }
         stuck.push(c)
         why.push(reason)
     }
 }
 
 const BOTTOMLESS: i32 = 1000
+
+priv fn is_source(name: str) -> bool { name.ends_with("[level=0]") }
 
 priv fn Ground.drop_below(g: Ground, c: Pos) -> i32 {
     for d in 0..64i32 {
@@ -60,13 +65,14 @@ priv fn clear_patch(mut bot: Bot, a: Area, middle: Pos, stuck: Vec<Pos>) -> Step
     if above && bot.tick.now.in_water { bot.tick.press(marrow.ACTION_SNEAK) }
     if above && !bot.tick.now.on_ground { return .More { why: "sinking to the ground" } }
     let here = stands(bot)
+    if bot.kit.splash.poured == 0 && std.mem.replace(mut bot.kit.splash.water, .None) is .Some(c) && is_source(state_name(state_at(bot, c))) { return .Done { value: Patch { left: .Some(c), leaks: true, why: "my own water at ${c.text()}" } } }
     let (todo, exit, drop): (Vec<Pos>, Pos, i32) = ([], here.down(), BOTTOMLESS)
     for (x, z) in PATCH {
         let c = middle.plus(x, 0, z)
         if !a.contains(c) || stuck.contains(c) { continue }
         let state = state_at(bot, c)
         let name = state_name(state)
-        if state != 0 && name.ends_with("[level=0]") && here.distance(c) < 4.0 { return .Done { value: Patch { left: .Some(c), leaks: true, why: "nothing to plug the ${short(name)} at ${c.text()} with" } } }
+        if is_source(name) && here.distance(c) < 4.0 { return .Done { value: Patch { left: .Some(c), leaks: true, why: "nothing to plug the ${short(name)} at ${c.text()} with" } } }
         let solid = !is_empty(mut bot, state) && facts_of(state).hardness >= 0.0
         if solid && bot.kit.ground.room(c.down()) is .Harm { return .Done { value: Patch { left: .Some(c), why: "${short(name)} over ${block_name(bot, c.down())} at ${c.text()}" } } }
         if solid { todo.push(c) }

@@ -105,10 +105,12 @@ priv fn harvests(slot: u32, name: str) -> bool needs { Body } {
     false
 }
 
-priv fn worn(slot: u32) -> bool needs { Body } {
-    let .Some(d) = Body.player_item_details(ME, slot.to_u16()) else { return false }
-    d.max_damage > 0 && std.u32.saturating_sub(d.max_damage, d.damage) < LAST_USES
+priv fn uses_left(slot: u32) -> u32 needs { Body } {
+    let .Some(d) = Body.player_item_details(ME, slot.to_u16()) else { return std.u32.MAX }
+    if d.max_damage > 0 { std.u32.saturating_sub(d.max_damage, d.damage) } else { std.u32.MAX }
 }
+
+priv fn worn(slot: u32) -> bool needs { Body } { uses_left(slot) < LAST_USES }
 
 priv fn break_ticks(slot: u32, state: u32) -> i32 needs { Body } {
     let out: [i32; 1] = [-1]
@@ -117,21 +119,24 @@ priv fn break_ticks(slot: u32, state: u32) -> i32 needs { Body } {
 }
 
 priv fn best_tool(state: u32, name: str, mining: bool = false) -> Option<(u32, i32)> needs { Body } {
-    let strict = facts_of(state).flags & marrow.BLOCK_NEEDS_TOOL != 0
+    let facts = facts_of(state)
+    let strict = facts.flags & marrow.BLOCK_NEEDS_TOOL != 0
     let held = Body.player_selected_slot(0)
     let best: Option<(u32, i32)> = .None
     let least: i32 = std.i32.MAX
     for i in 0..37u32 {
         let slot = if i == 0 { held } else { i - 1 }
         if i > 0 && slot == held { continue }
-        if i > 0 && Body.player_slot_get(ME, slot.to_u16()).amount == 0 { continue }
+        if i > 0 && (strict || slot > 8) && Body.player_slot_get(ME, slot.to_u16()).amount == 0 { continue }
         let ticks = break_ticks(slot, state)
         if ticks < 0 { continue }
         if mining && strict {
             if Body.player_slot_get(ME, slot.to_u16()).amount == 0 { continue }
             if Body.block_tool_check(ME, slot, state) & marrow.TOOL_CHECK_CAN_HARVEST == 0 { continue }
         } else if strict && !harvests(slot, name) { continue }
-        let cost = ticks + (if slot == held { 0 } else if slot < 9 { 1 } else { 16 }) + (if worn(slot) { 200 } else { 0 })
+        let left = uses_left(slot)
+        let wear = if left < LAST_USES { 200 } else if left < std.u32.MAX && facts.hardness > 0.0 { 2 } else { 0 }
+        let cost = ticks + wear + (if slot == held { 0 } else if slot < 9 { 1 } else { 16 })
         if cost < least { least = cost; best = .Some((slot, ticks)) }
     }
     best

@@ -67,6 +67,8 @@ pub fn Bot.smelt(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
     }?
 }
 
+const SMELTS: i32 = 200
+
 priv fn fire(mut bot: Bot, p: Pos, sources: Vec<u64>, item: str, count: u32) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
     let opened = open_at(mut bot, p)
@@ -88,13 +90,13 @@ priv fn fire(mut bot: Bot, p: Pos, sources: Vec<u64>, item: str, count: u32) -> 
     }
     if slots[0].amount > 0 && !sources.contains(slots[0].key.bits) { return .Failed { kind: .Blocked, why: "somebody else is using the furnace" } }
     let cold = data[0] == 0 && slots[1].amount == 0
-    if !cold && slots[0].amount > 0 { return .More { why: "waiting for $item" } }
-    let (source, fuel): (Option<u64>, Option<u64>) = (.None, .None)
+    let inside = slots[0].amount.to_u32()
+    let (raw, fuel): (Option<u64>, Option<u64>) = (.None, .None)
     for i in 3..39u64 {
         let s = slots[i]
         if s.amount <= 0 { continue }
-        if sources.contains(s.key.bits) { source = .Some(i); continue }
-        if !cold || !Body.menu_slot_may_place(1, i.to_u32()) { continue }
+        if sources.contains(s.key.bits) { if inside == 0 || s.key.bits == slots[0].key.bits { raw = .Some(i) }; continue }
+        if !Body.menu_slot_may_place(1, i.to_u32()) { continue }
         if s.key.bits == hash_of("coal") || s.key.bits == hash_of("charcoal") { fuel = .Some(i) }
         if fuel.is_none() {
             let name = ingredient(s.key.bits)
@@ -102,16 +104,19 @@ priv fn fire(mut bot: Bot, p: Pos, sources: Vec<u64>, item: str, count: u32) -> 
         }
     }
     if cold && fuel.is_none() {
-        if slots[0].amount > 0 {
+        if inside > 0 {
             let _ = Body.menu_click(m.container_id, 0, 0, marrow.MENU_CLICK_QUICK_MOVE)
             return .More { why: "taking back the last piece" }
         }
         return .Failed { kind: .Missing, why: "there is no fuel for $item" }
     }
-    if slots[0].amount == 0 {
-        let .Some(i) = source else { return .Failed { kind: .Missing, why: "nothing left to smelt into $item" } }
-        put_one(m.container_id, slots, i, 0)
+    if inside == 0 && raw.is_none() { return .Failed { kind: .Missing, why: "nothing left to smelt into $item" } }
+    let all = std.num.min(count - bag_count(want), 64)
+    if inside < all && raw is .Some(i) {
+        let more = std.num.min(all - inside, slots[i].amount.to_u32())
+        put(m.container_id, slots, i, 0, more)
+        inside += more
     }
-    if cold && fuel is .Some(i) { put_one(m.container_id, slots, i, 1) }
+    if slots[1].amount == 0 && data[0] < inside.to_i32() * SMELTS - data[2] && fuel is .Some(i) { put(m.container_id, slots, i, 1) }
     .More { why: "smelting $item" }
 }

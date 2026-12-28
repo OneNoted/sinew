@@ -54,7 +54,7 @@ priv fn predict(mut bot: Bot) {
         if WATCHED && off > 0.01 && off > bot.kit.drift * 0.99 { bot.note("off by $off at ${bot.tick.now.feet.x} ${bot.tick.now.feet.y} ${bot.tick.now.feet.z}") }
     }
     bot.kit.expect = .None
-    if bot.tick.now.screen_open { return }
+    if bot.tick.now.screen_open || !bot.kit.ground.knows(here_of(bot), 0) { return }
     let (yaw, pitch) = view_after(bot)
     let body = bot.kit.body
     body.step(bot.tick.hold, yaw, mut bot.kit.ground, mut bot.kit.near, pitch)

@@ -379,15 +379,17 @@ priv fn correct_grid(mut bot: Bot, menu: i32, slots: [marrow.StackHandle], grid:
             if slots[j].key.bits != job.paid[i] || slots[j].amount <= 0 { continue }
             bot.tick.phase = cell.to_u32() + 2
             if !Body.menu_click(menu, cell.to_i32(), 0, marrow.MENU_CLICK_QUICK_MOVE) { return false }
-            put_one(menu, slots, j, cell.to_i32())
+            put(menu, slots, j, cell.to_i32())
             return false
         }
     }
     false
 }
 
-priv fn put_one(menu: i32, slots: [marrow.StackHandle], from: u64, to: i32) needs { Body } {
+priv fn put(menu: i32, slots: [marrow.StackHandle], from: u64, to: i32, count: u32 = 1) needs { Body } {
     if !Body.menu_click(menu, from.to_i32(), 0, marrow.MENU_CLICK_PICKUP) { return }
-    let placed = Body.menu_click(menu, to, 1, marrow.MENU_CLICK_PICKUP)
-    if !placed || slots[from].amount > 1 { let _ = Body.menu_click(menu, from.to_i32(), 0, marrow.MENU_CLICK_PICKUP) }
+    let all = slots[from].amount <= count.to_i64()
+    let placed = true
+    for _ in 0..(if all { 1 } else { count }) { placed = Body.menu_click(menu, to, if all { 0 } else { 1 }, marrow.MENU_CLICK_PICKUP) && placed }
+    if !placed || !all { let _ = Body.menu_click(menu, from.to_i32(), 0, marrow.MENU_CLICK_PICKUP) }
 }

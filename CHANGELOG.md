@@ -9,6 +9,8 @@
 - `tools/alone --account` plays with your real account on servers that check accounts. PrismLauncher does the login and starts the game, also without a window.
 - `tools/alone` no longer hangs when it is told to stop twice in a row.
 - When a drop falls below his reach he looks for a lower place to pick it up.
+- `smelt` puts everything into the furnace at once and adds wood before the fire goes out.
+- He no longer wears out a tool on blocks that his hand breaks just as fast.
 - Mods that use `sinew.Body.Live` themselves have to give their tick hook `marrow.Data`.
 - Built and tried with Marrow 0.3.21.
 

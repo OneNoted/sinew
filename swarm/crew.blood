@@ -51,7 +51,7 @@ priv fn order(a: sinew.Area) -> Crew {
 }
 
 priv const AHEAD: i32 = 16
-priv const STRAGGLERS: u64 = 25
+priv const STRAGGLERS: u64 = 5
 priv const WALKERS: u64 = 200
 
 priv fn shares(a: sinew.Area, hands: u64) -> Crew {
