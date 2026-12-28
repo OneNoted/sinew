@@ -10,6 +10,7 @@
 - `tools/alone` no longer hangs when it is told to stop twice in a row.
 - When a drop falls below his reach he looks for a lower place to pick it up.
 - Mods that use `sinew.Body.Live` themselves have to give their tick hook `marrow.Data`.
+- Built and tried with Marrow 0.3.21.
 
 ## 0.0.4
 
