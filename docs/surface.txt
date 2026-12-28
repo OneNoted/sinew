@@ -95,6 +95,7 @@ pub struct Rules {
     pub break_builds: bool = false
     pub defends: bool = true
     pub snaps: bool = false
+    pub races: bool = true
     pub alone: bool = false
     pub deaths: u32 = 5
 }

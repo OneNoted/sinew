@@ -77,6 +77,7 @@ sinew.play("Night lamps", key: 'J', rules: sinew.Rules { eat_at: 10, stop_at_hea
 | `break_builds` | True lets him dig what somebody built. False |
 | `alone` | False. When true he takes control again after five quiet seconds and closes unexpected menus, signs and book editors after a second. At low health he runs, eats and waits up to 30 seconds to heal. After death he tries once to fetch his things in the same dimension and starts the script over |
 | `deaths` | In alone mode he gives up after this many deaths in an hour of play. 5 |
+| `races` | He keeps his speed from jump to jump and jumps wherever that is faster. Without it he runs and only leaps over gaps, which costs half the time to think. True |
 | `defends` | He fights back when a monster comes for him, or runs when that goes badly, and then goes on with the script. True |
 
 [`cookbook/scripts.blood`](cookbook/scripts.blood) has more scripts to copy: answer in chat, come when called, dig a room, light a way, cut wood all day. `tools/pack cookbook.echo` packs one of them as it is.
@@ -161,7 +162,9 @@ The first line clears a forest, the second one takes the diamonds out of the gro
 
 A crew leaves alone what touches something built, and ore beside water or lava. A line every five seconds says how far it is. At the end it names every block that is left and why. Ctrl C ends the work in an orderly way.
 
-The players need no game and no window. A hundred of them share one program that takes about a seventh of a processor core and 420 MB. All players have to be allowed to join: for now the server must run on this machine with account checks off. In one place it is the server that sets the limit, and most of that is the locator bar, which looks at every player for every step of every other one. Switch it off for a large crew: `/gamerule locator_bar false`. On one desktop three hundred players then left the server at its full speed, with the bar it fell to 9 ticks a second. Players never run ahead of a server that cannot keep up, they work as fast as it does.
+The players need no game and no window. All of them share one program and one map. They have to be allowed to join: for now the server must run on this machine with account checks off.
+
+With more than a hundred players it is worth telling the server two things. `/gamerule locator_bar false` switches off the locator bar, which looks at every player for every step of every other one. `network-compression-threshold=-1` in `server.properties` saves both sides from packing what never leaves the computer. Players never run ahead of a server that cannot keep up, they work as fast as it does.
 
 | Order | Players | Time | In the chests |
 |---|---:|---:|---|
