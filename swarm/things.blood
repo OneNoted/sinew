@@ -63,13 +63,13 @@ priv fn uuid(mut r: std.bytes.Reader) -> (u64, u64) fails { Bad } {
 
 priv fn players(mut scene: Scene, remove: bool, mut r: std.bytes.Reader) fails { Bad } {
     let flags = if remove { 0u8 } else { byte(mut r)? }
-    let count = bounded(mut r, 1024)?
+    let count = bounded(mut r, 4096)?
     for _ in 0..count {
         let key = uuid(mut r)?
         if remove { let _ = scene.players.remove(key); continue }
         if flags & 1 != 0 {
             scene.players.insert(key, text(mut r, 64)?)
-            if scene.players.len() > 1024 { fail Bad { why: "too many players" } }
+            if scene.players.len() > 4096 { fail Bad { why: "too many players" } }
             let n = bounded(mut r, 256)?
             for _ in 0..n {
                 let _ = text(mut r, 256)?
