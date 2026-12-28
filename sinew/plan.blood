@@ -116,7 +116,7 @@ fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
     p.used = 0
     if p.goal != goal { p.look_behind() }
     p.goal = goal
-    p.lo = g.atlas.lo
+    p.lo = g.lo
     p.start = start
     p.seen = 0
     p.route.clear()
@@ -124,7 +124,7 @@ fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
     p.edge = .None
     p.edge_rank = 1.0e9
     p.shut = false
-    p.state = if g.atlas.covers(start) { .Busy } else { .Hopeless }
+    p.state = if g.covers(start) { .Busy } else { .Hopeless }
     if p.state is .Busy { p.offer(NONE, start, 0, 0.0) }
 }
 
@@ -165,7 +165,7 @@ fn Planner.offer_with(mut p: Planner, from: u32, at: Pos, base: u32, ticks: f64,
 
 /// True when both cells are free, so a body can pass there.
 priv fn passes(g: Ground, c: Pos) -> bool {
-    let (feet, head) = (g.atlas.near(c), g.atlas.kind(c.up()))
+    let (feet, head) = (g.near(c), g.kind(c.up()))
     let kind = feet & 7
     (kind >= FREE && kind <= STREAM || kind == SOLID && feet >> 3 <= 9) && head >= FREE && head <= STREAM
 }
@@ -180,29 +180,29 @@ priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(P
     let wet = foot.how is .Wet
     let beside = !slant || passes(g, from.plus(dx, 0, 0)) && passes(g, from.plus(0, 0, dz))
     if !beside && !wet && around_corner(g, from, foot, dx, dz) is .Some(way) { return .Some(way) }
-    let level = g.atlas.foot(to)
+    let level = g.foot(to)
     if foot.gate | level.gate != 0 && (slant || !foot.lets(dx, dz) || !level.lets(- dx, - dz)) { return .None }
     if !(level.how is .No) {
         if !beside { return .None }
         let rise = level.low - foot.high
         if rise <= 9 && !(wet && rise > 4) { return .Some((to, cost_of(g, foot, to, level, far))) }
-        if rise <= 20 && !wet && g.atlas.kind(from.up(2)) == FREE { return .Some((to, cost_of(g, foot, to, level, far) + JUMP)) }
+        if rise <= 20 && !wet && g.kind(from.up(2)) == FREE { return .Some((to, cost_of(g, foot, to, level, far) + JUMP)) }
         return .None
     }
-    let above = g.atlas.foot(to.up())
+    let above = g.foot(to.up())
     if above.gate != 0 && (above.gate & GATE == GATE || slant || !above.lets(- dx, - dz)) { return .None }
     if !(above.how is .No) {
         let rise = above.low - foot.high
-        if rise > (if wet { 4 } else { 20 }) || g.atlas.kind(from.up(2)) != FREE { return .None }
+        if rise > (if wet { 4 } else { 20 }) || g.kind(from.up(2)) != FREE { return .None }
         if slant && !(passes(g, from.plus(dx, 1, 0)) && passes(g, from.plus(0, 1, dz))) { return .None }
         return .Some((to.up(), cost_of(g, foot, to.up(), above, far) + (if rise > 9 { JUMP } else { 0.0 })))
     }
     if !beside || !passes(g, to) { return .None }
     for d in 1..13i32 {
         let down = to.down(d)
-        let low = g.atlas.foot(down)
-        if low.how is .No { if g.atlas.kind(down) != FREE { return .None }; continue }
-        if foot.high - low.high > 50 && !(low.how is .Wet && g.atlas.kind(down.down()) == POOL) { return .None }
+        let low = g.foot(down)
+        if low.how is .No { if g.kind(down) != FREE { return .None }; continue }
+        if foot.high - low.high > 50 && !(low.how is .Wet && g.kind(down.down()) == POOL) { return .None }
         return .Some((down, cost_of(g, foot, down, low, far)))
     }
     .None
@@ -212,22 +212,22 @@ priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(P
 priv fn around_corner(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(Pos, f64)> {
     let (a, b) = (from.plus(dx, 0, 0), from.plus(0, 0, dz))
     let side = if passes(g, a) { a } else if passes(g, b) { b } else { return .None }
-    if g.atlas.kind(side.up(2)) != FREE || g.atlas.kind(from.up(2)) != FREE || !(g.atlas.foot(side).how is .No) { return .None }
+    if g.kind(side.up(2)) != FREE || g.kind(from.up(2)) != FREE || !(g.foot(side).how is .No) { return .None }
     for y in [0i32, 1, -1] {
         let to = from.plus(dx, y, dz)
-        let next = g.atlas.foot(to)
-        if next.how is .Dry && next.high - foot.high <= 18 && g.atlas.kind(to.up(1)) == FREE && (y == 0 || g.atlas.kind(from.plus(dx, 2, dz)) == FREE) { return .Some((to, cost_of(g, foot, to, next, ROOT2) + JUMP * 2.0)) }
+        let next = g.foot(to)
+        if next.how is .Dry && next.high - foot.high <= 18 && g.kind(to.up(1)) == FREE && (y == 0 || g.kind(from.plus(dx, 2, dz)) == FREE) { return .Some((to, cost_of(g, foot, to, next, ROOT2) + JUMP * 2.0)) }
     }
     .None
 }
 
 priv fn cost_of(g: Ground, foot: Foot, to: Pos, next: Foot, far: f64) -> f64 {
     if next.how is .Wet {
-        let deep = g.atlas.kind(to.down()) == POOL
-        let stream = if g.atlas.kind(to) == STREAM { 4.0 } else { 0.0 }
+        let deep = g.kind(to.down()) == POOL
+        let stream = if g.kind(to) == STREAM { 4.0 } else { 0.0 }
         return (if deep { SWIM } else { WADE }) * far + stream + (if foot.how is .Wet || !deep { 0.0 } else { DIVE })
     }
-    let field = if g.atlas.kind(to.down()) == FIELD { TRAMPLE } else { 0.0 }
+    let field = if g.kind(to.down()) == FIELD { TRAMPLE } else { 0.0 }
     SPRINT * far + field + (if next.gate & SHUT != 0 { KNOCK } else if next.gate != 0 { 1.0 } else { 0.0 }) + (if foot.how is .Wet { LEAVE } else { 0.0 })
 }
 
@@ -239,15 +239,15 @@ priv fn grudge_of(grudges: [Grudge], at: Pos) -> f64 {
 }
 
 priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32, grudges: [Grudge]) {
-    let foot = g.atlas.foot(at)
+    let foot = g.foot(at)
     if foot.how is .No {
-        if g.atlas.holds(at) { p.climb_off(g, slot, at, base, grudge_of(grudges, at)); return }
-        if g.atlas.is_wet(at) { p.swim_off(g, slot, at, base); return }
-        for d in 1..4i32 { if !(g.atlas.foot(at.down(d)).how is .No) { p.offer(slot, at.down(d), base, 6.0); return } }
+        if g.holds(at) { p.climb_off(g, slot, at, base, grudge_of(grudges, at)); return }
+        if g.is_wet(at) { p.swim_off(g, slot, at, base); return }
+        for d in 1..4i32 { if !(g.foot(at.down(d)).how is .No) { p.offer(slot, at.down(d), base, 6.0); return } }
     }
-    let (extra, holds) = (grudge_of(grudges, at), g.atlas.holds(at.up()))
+    let (extra, holds) = (grudge_of(grudges, at), g.holds(at.up()))
     for (dx, dz) in SIDES[0..4] {
-        let (side, low) = (g.atlas.near(at.plus(dx, 0, dz)), g.atlas.near(at.plus(dx, -1, dz)))
+        let (side, low) = (g.near(at.plus(dx, 0, dz)), g.near(at.plus(dx, -1, dz)))
         let kind = side & 7
         if kind == HARM || low & 7 == HARM { extra += 4.0 }
         holds = holds || side & (HOLD | 7) == HOLD | FREE || low & (HOLD | 7) == HOLD | FREE
@@ -259,7 +259,7 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
     if foot.how is .No && at == p.start {
         for dy in -1..3i32 { for dx in -2..3i32 { for dz in -2..3i32 {
             let c = at.plus(dx, dy, dz)
-            if !(g.atlas.foot(c).how is .No) { p.offer(slot, c, base, 10.0 * c.distance(at)) }
+            if !(g.foot(c).how is .No) { p.offer(slot, c, base, 10.0 * c.distance(at)) }
         } } }
     }
     if foot.how is .No { return }
@@ -268,7 +268,7 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
     for (dx, dz) in SIDES {
         if step_to(g, at, foot, dx, dz) is .Some(way) { p.offer(slot, way.0, base, way.1 + extra) }
     }
-    if !(foot.how is .Dry) || g.atlas.kind(at.up(2)) != FREE { return }
+    if !(foot.how is .Dry) || g.kind(at.up(2)) != FREE { return }
     for side in SIDES[0..4] { if is_brink(g, at, side) { p.open.push(entry(base + ((p.left(at) + LATE) * FINE).to_u32(), slot | LEAPING)); return } }
 }
 
@@ -277,7 +277,7 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
 priv fn Planner.leap_off(mut p: Planner, g: Ground, slot: u32, grudges: [Grudge]) {
     let (page, i) = p.place(slot)
     let (base, at) = (p.nodes[page][i].cost, numbered(p.lo, slot))
-    let foot = g.atlas.foot(at)
+    let foot = g.foot(at)
     if !(foot.how is .Dry) { return }
     let extra = grudge_of(grudges, at)
     for side in SIDES[0..4] {
@@ -315,7 +315,7 @@ priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
         } } }
         for x in - r..=r { for y in - r..=r { for z in - r..=r {
             let c = spot.plus(x, y, z)
-            if !(g.atlas.foot(c).how is .No) && p.goal.met(g, c) { let _ = p.known.insert(c); p.behind.push(c) }
+            if !(g.foot(c).how is .No) && p.goal.met(g, c) { let _ = p.known.insert(c); p.behind.push(c) }
         } } }
         if p.behind.is_empty() { return true }
     }
@@ -326,10 +326,10 @@ priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
         if !touches(mut g, c) || !touches(mut g, c.up(4)) || !leaps_over(mut g, c) { return false }
         p.tested += 1
         for (dx, dz) in SIDES {
-            if g.atlas.kind(c.plus(dx, 0, dz)) == UNREAD { p.tested -= 1; return false }
+            if g.kind(c.plus(dx, 0, dz)) == UNREAD { p.tested -= 1; return false }
             for y in -1..5i32 {
                 let from = c.plus(dx, y, dz)
-                let foot = g.atlas.foot(from)
+                let foot = g.foot(from)
                 if foot.how is .No || p.known.contains(from) { continue }
                 if step_to(g, from, foot, - dx, - dz) is .Some(way) && way.0 == c { let _ = p.known.insert(from); p.behind.push(from) }
             }
@@ -348,7 +348,7 @@ priv fn Planner.leaps_behind(mut p: Planner, g: Ground, c: Pos) {
         if !is_gap(g, c.plus(- side.0, 0, - side.1)) { continue }
         for leap in LEAPS { for aside in [1i32, -1] { for y in - leap.2..3i32 {
             let from = c.plus(- side.0 * leap.0 - side.1 * leap.1 * aside, y, - side.1 * leap.0 - side.0 * leap.1 * aside)
-            let foot = g.atlas.foot(from)
+            let foot = g.foot(from)
             if !(foot.how is .Dry) || p.known.contains(from) { continue }
             if leap_to(g, from, foot, side, leap, aside) is .Some(way) && way.0 == c && room_between(g, from, c) { let _ = p.known.insert(from); p.behind.push(from) }
         } } }
@@ -359,7 +359,7 @@ priv fn Planner.leaps_behind(mut p: Planner, g: Ground, c: Pos) {
 fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -> Hunt needs { Body } {
     if !(p.state is .Busy) { return p.state }
     if !p.open_goal && !(p.air is .Nearest) && p.closed(mut g) { p.shut = true; p.state = .Hopeless; return .Hopeless }
-    if p.lo != g.atlas.lo { let (start, goal) = (p.start, p.goal); p.begin(g, start, goal) }
+    if p.lo != g.lo { let (start, goal) = (p.start, p.goal); p.begin(g, start, goal) }
     for i in 0..budget {
         if i & 31 == 31 && Body.now_ns() > g.until { return .Busy }
         let next = p.open.pop() ?? entry(NONE, NONE)
@@ -379,7 +379,7 @@ fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -
         p.nodes[page][i].mark = p.round * 2 + 1
         p.seen += 1
         p.hope = at
-        if p.met(g, at) && !(g.atlas.foot(at).how is .No) {
+        if p.met(g, at) && !(g.foot(at).how is .No) {
             p.state = .Found
             p.finish(at)
             p.guess = p.cost

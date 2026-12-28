@@ -1,0 +1,111 @@
+namespace sinew
+
+const UNREAD: u8 = 0
+const FREE: u8 = 1
+const POOL: u8 = 2
+const STREAM: u8 = 3
+const SOLID: u8 = 4
+const FIELD: u8 = 5
+const FENCE: u8 = 6
+const HARM: u8 = 7
+const GATE: u8 = 8 | FENCE
+const ALONG_Z: u8 = 16
+const SHUT: u8 = 32
+
+const SIDE: i32 = 16
+const CUBE: u64 = 4096
+
+priv fn corner(c: Pos) -> Pos { at(c.x & -16, c.y & -16, c.z & -16) }
+
+priv fn inner(c: Pos) -> u64 { (((c.y & 15) << 8) | ((c.z & 15) << 4) | (c.x & 15)).to_u64() }
+
+fn all_same<T: Eq>(all: [T]) -> bool { all.len() < 2 || all[1..] == all[..all.len() - 1] }
+
+struct Land {
+    shapes: Shapes = Shapes {}
+    states: Vec<u32> = []
+    codes: Vec<u8> = []
+    turns: Vec<u64> = []
+    pages: Map<Pos, u32> = Map.new()
+    plain: Map<u32, u32> = Map.new()
+    spare: Vec<u32> = []
+    moved: Vec<Pos> = []
+    seq: u64 = 0
+    shared: bool = false
+}
+
+priv fn Land.fresh_page(mut l: Land) -> u32 {
+    if !l.spare.is_empty() { return l.spare.pop() ?? 0 }
+    let page = l.codes.len().to_u32()
+    l.states.append_copy(Vec.filled(CUBE, marrow.BLOCK_UNLOADED))
+    l.codes.append_copy(Vec.filled(CUBE, UNREAD))
+    l.turns.push(0)
+    page
+}
+
+priv fn Land.write(mut l: Land, page: u32, raw: [u32]) needs { Body } {
+    std.buf.copy_from_slice(mut l.states.items, page.to_u64(), raw, 0, CUBE)
+    let (last, code): (u32, u8) = (0, FREE)
+    for i in 0..CUBE {
+        if raw[i] != last { last = raw[i]; code = l.shapes.of(last).code }
+        l.codes[page.to_u64() + i] = code
+    }
+    l.turns[page.to_u64() / CUBE] += 1
+}
+
+fn Land.plain_page(mut l: Land, state: u32) -> u32 needs { Body } {
+    if l.plain.get_cloned(state) is .Some(page) { return page }
+    let page = l.fresh_page()
+    l.write(page, [state; 4096])
+    l.plain.insert(state, page)
+    page
+}
+
+priv fn Land.is_plain(l: Land, page: u32) -> bool { l.plain.get_cloned(l.states[page.to_u64()]) == .Some(page) }
+
+fn Land.keep(mut l: Land, low: Pos, raw: [u32]) needs { Body } {
+    l.forget(low)
+    let page = if all_same(raw) { l.plain_page(raw[0]) } else { let own = l.fresh_page(); l.write(own, raw); own }
+    l.pages.insert(low, page)
+}
+
+fn Land.forget(mut l: Land, low: Pos) {
+    let .Some(page) = l.pages.remove(low) else { return }
+    if !l.is_plain(page) { l.spare.push(page) }
+    l.moved.push(low)
+}
+
+fn Land.change(mut l: Land, c: Pos, state: u32) needs { Body } {
+    let low = corner(c)
+    let page = l.pages.get_cloned(low) ?? return
+    if l.states[page.to_u64() + inner(c)] == state { return }
+    if l.is_plain(page) {
+        let raw: [u32; 4096] = [l.states[page.to_u64()]; 4096]
+        page = l.fresh_page()
+        l.write(page, raw)
+        l.pages.insert(low, page)
+        l.moved.push(low)
+    }
+    let k = page.to_u64() + inner(c)
+    l.states[k] = state
+    l.codes[k] = l.shapes.of(state).code
+    l.turns[page.to_u64() / CUBE] += 1
+}
+
+fn Land.clear(mut l: Land) { for low in l.pages.keys() { l.forget(low) } }
+
+fn Land.hear(mut l: Land, dim: i32) needs { Body } {
+    let news: [marrow.BlockChange; 128] = [marrow.block_change_empty(); 128]
+    let missed = false
+    loop {
+        let n = Body.block_changes(l.seq, mut news)
+        for i in 0..n.to_u64() {
+            let c = news[i]
+            missed = missed || l.seq != 0 && c.seq != l.seq + 1
+            l.seq = c.seq
+            if c.dim == dim { l.change(at(c.x, c.y, c.z), c.state) }
+        }
+        if n < 128 { break }
+    }
+    if missed { l.clear() }
+}

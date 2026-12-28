@@ -305,7 +305,6 @@ fn Bot.starts_over(mut bot: Bot, move run: Run) {
     for p in mut placed { p.tower = false }
     bot = Bot { run, agreed, keys, kit: Kit { ground, plan, book, hands: Hands { kinds, placed }, sure } }
     bot.kit.ground.reread()
-    bot.kit.ground.seq = 0
     bot.kit.plan.forget()
 }
 
@@ -316,15 +315,7 @@ const PAGES: u64 = 64
 
 /// Makes the big arrays while nothing runs, one in a tick, so the start does not stutter.
 priv fn Bot.warm(mut bot: Bot) {
-    let cells = CUBE * 144
-    if bot.kit.ground.rooms.is_empty() {
-        if bot.kit.ground.states.is_empty() { bot.kit.ground.states = Vec.filled(cells, marrow.BLOCK_UNLOADED); return }
-        if bot.kit.ground.shapes.all.is_empty() { bot.kit.ground.shapes.all = Vec.filled(STATES, Shape {}); return }
-        bot.kit.ground.held = Vec.filled(144, .None)
-        bot.kit.ground.again = Vec.filled(144, 0)
-        bot.kit.ground.rooms = Vec.filled(cells, .Unknown)
-        return
-    }
+    if bot.kit.ground.land.shapes.all.is_empty() { bot.kit.ground.land.shapes.all = Vec.filled(STATES, Shape {}); return }
     if bot.kit.plan.nodes.len() < PAGES { bot.kit.plan.nodes.push(Vec.filled(NODE_PAGE, Node {})) }
 }
 
@@ -515,7 +506,7 @@ priv fn typing() -> bool needs { Body } { Body.gui_screen_open() && Body.menu_in
 priv fn here_of(bot: Bot) -> Pos { pos_of(bot.tick.now.feet) }
 
 /// True when it is safe to change plans: on the ground or in water, not in the middle of a jump.
-priv fn settled(bot: Bot) -> bool { bot.tick.now.on_ground || bot.tick.now.in_water || bot.kit.ground.atlas.holds(here_of(bot)) && std.f64.abs(bot.tick.now.vel.y) < 0.1 }
+priv fn settled(bot: Bot) -> bool { bot.tick.now.on_ground || bot.tick.now.in_water || bot.kit.ground.holds(here_of(bot)) && std.f64.abs(bot.tick.now.vel.y) < 0.1 }
 
 priv fn turn_to(bot: Bot, to: marrow.Vec3d) -> (f32, f32) {
     let feet = bot.tick.now.feet

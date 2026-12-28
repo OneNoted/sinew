@@ -26,9 +26,9 @@ priv fn leap_to(g: Ground, from: Pos, foot: Foot, side: (i32, i32), leap: (i32, 
     let top = from.plus(dx, leap.2, dz)
     for d in 0..leap.2 + 3 {
         let to = top.down(d)
-        let next = g.atlas.foot(to)
-        if next.how is .No { if g.atlas.kind(to) != FREE { return .None }; continue }
-        if !(next.how is .Dry) || foot.high - next.high > 34 || g.atlas.kind(to.down()) == FIELD { return .None }
+        let next = g.foot(to)
+        if next.how is .No { if g.kind(to) != FREE { return .None }; continue }
+        if !(next.how is .Dry) || foot.high - next.high > 34 || g.kind(to.down()) == FIELD { return .None }
         return .Some((to, 15.0 + std.f64.hypot(dx.to_f64(), dz.to_f64()) * 0.5 + 1.5 * (from.y - to.y).to_f64()))
     }
     .None
@@ -42,7 +42,7 @@ priv fn room_between(g: Ground, from: Pos, to: Pos) -> bool {
         let t = i.to_f64() / steps.to_f64()
         for (ox, oz) in [(0.31f64, 0.31f64), (0.31, -0.31), (-0.31, 0.31), (-0.31, -0.31)] {
             let c = Pos { y: std.num.max(from.y, to.y), ..cell(a.x + (b.x - a.x) * t + ox, 0.0, a.z + (b.z - a.z) * t + oz) }
-            for y in 0..3i32 { if g.atlas.kind(c.up(y)) != FREE { return false } }
+            for y in 0..3i32 { if g.kind(c.up(y)) != FREE { return false } }
         }
     }
     true
@@ -51,12 +51,12 @@ priv fn room_between(g: Ground, from: Pos, to: Pos) -> bool {
 /// True when there is no floor beside a place and none a block lower, so a leap may be worth it. Water counts as no floor.
 priv fn is_brink(g: Ground, at: Pos, side: (i32, i32)) -> bool {
     let next = at.plus(side.0, 0, side.1)
-    g.atlas.near(next.down()) & 7 < SOLID && is_gap(g, next)
+    g.near(next.down()) & 7 < SOLID && is_gap(g, next)
 }
 
 /// The same seen from the landing, where the gap may also end in something that nobody stands on, such as magma.
 priv fn is_gap(g: Ground, c: Pos) -> bool {
-    g.atlas.kind(c) == FREE && g.atlas.kind(c.up()) == FREE && !(g.atlas.foot(c).how is .Dry) && !(g.atlas.foot(c.down()).how is .Dry)
+    g.kind(c) == FREE && g.kind(c.up()) == FREE && !(g.foot(c).how is .Dry) && !(g.foot(c.down()).how is .Dry)
 }
 
 /// The last place of the route that the body can walk to: its end, or the brink of the next gap. It has crossed a gap when it can go straight to the landing.

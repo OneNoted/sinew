@@ -106,7 +106,7 @@ fn tree_at(mut bot: Bot, foot: Pos, wood: u64, thick: bool) -> Vec<Pos> needs { 
             for x in foot.x - CROWN..=foot.x + CROWN {
                 let c = at(x, y, z)
                 let s = bot.kit.ground.state(c) ?? 0
-                if s != last { last = s; fits = s != 0 && bot.kit.ground.shapes.of(s).name == wood }
+                if s != last { last = s; fits = s != 0 && bot.kit.ground.land.shapes.of(s).name == wood }
                 if !fits || is_mine(bot, c) { continue }
                 logs.push(c)
                 grid[grid_slot(foot, c) ?? 0] = logs.len().to_u16()
@@ -188,14 +188,14 @@ priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str, only: [Pos]) -> Step
         let found = if only.is_empty() {
             tree_at(mut bot, foot, wood, bot.kit.hands.tree.foot != .Some(foot))
         } else {
-            [c for c in only if !is_mine(bot, c) && bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.shapes.known(s).name == wood]
+            [c for c in only if !is_mine(bot, c) && bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.land.shapes.known(s).name == wood]
         }
         if bot.kit.hands.tree.foot != .Some(foot) {
             if found.contains(foot) && !bot.rules.break_builds && !is_tree(mut bot, found) { return .Failed { kind: .NotAllowed, why: "$name at ${foot.text()} may be part of a build" } }
             bot.kit.hands.tree = Tree { foot: .Some(foot), all: found.clone() }
         }
         let now = found.clone()
-        for c in bot.kit.hands.tree.all { if !found.contains(c) && !is_mine(bot, c) && bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.shapes.of(s).name == wood { now.push(c) } }
+        for c in bot.kit.hands.tree.all { if !found.contains(c) && !is_mine(bot, c) && bot.kit.ground.state(c) is .Some(s) && s != 0 && bot.kit.ground.land.shapes.of(s).name == wood { now.push(c) } }
         now.retain { c => !bot.kit.hands.tree.left.contains(c) }
         for c in now {
             if !bot.kit.hands.tree.cut.contains(c) { continue }
@@ -333,7 +333,7 @@ priv fn plan_tower(mut bot: Bot, todo: [Pos]) -> Option<(Pos, i32)> needs { Body
 priv fn column_to(mut bot: Bot, around: Vec<(Pos, u32)>, log: Pos) -> Option<(Pos, i32)> needs { Body } {
     let (best, least): (Option<(Pos, i32)>, u32) = (.None, std.u32.MAX)
     for (c, ticks) in around {
-        if std.i32.abs(c.x - log.x) > 4 || std.i32.abs(c.z - log.z) > 4 || c.y >= log.y || ticks >= least || bot.kit.ground.atlas.foot(c).how is .Wet { continue }
+        if std.i32.abs(c.x - log.x) > 4 || std.i32.abs(c.z - log.z) > 4 || c.y >= log.y || ticks >= least || bot.kit.ground.foot(c).how is .Wet { continue }
         for h in 1..28i32 {
             if !(stuff_at(mut bot, c.up(h + 1)) is .Free | .Plant | .Leaves) { break }
             let eye = eye_of(marrow.Vec3d { y: (c.y + h).to_f64(), ..c.middle() })

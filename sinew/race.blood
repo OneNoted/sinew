@@ -346,19 +346,19 @@ fn brakes(bot: Bot) -> u32 {
 }
 
 /// True when the body stands on a field.
-priv fn Ground.on_field(g: Ground, b: Moving) -> bool { b.grounded && g.atlas.kind(pos_of(b.pos).down()) == FIELD }
+priv fn Ground.on_field(g: Ground, b: Moving) -> bool { b.grounded && g.kind(pos_of(b.pos).down()) == FIELD }
 
 /// The last place of the route up to which it is dry and nothing has to be opened.
 priv fn Legs.dry_end(l: Legs, g: Ground, next: u64) -> u64 {
     for i in next..std.num.min(next + 40, l.route.len()) {
-        let foot = g.atlas.foot(l.route[i])
-        if !(foot.how is .Dry) || foot.gate != 0 || g.atlas.kind(l.route[i].down()) == FIELD { return i - 1 }
+        let foot = g.foot(l.route[i])
+        if !(foot.how is .Dry) || foot.gate != 0 || g.kind(l.route[i].down()) == FIELD { return i - 1 }
     }
     std.num.min(next + 39, l.route.len() - 1)
 }
 
 /// The height of the floor of a place.
-priv fn Ground.height(g: Ground, c: Pos) -> f64 { let foot = g.atlas.foot(c); if foot.how is .Dry { foot.high.to_f64() / 16.0 } else { c.y.to_f64() } }
+priv fn Ground.height(g: Ground, c: Pos) -> f64 { let foot = g.foot(c); if foot.how is .Dry { foot.high.to_f64() / 16.0 } else { c.y.to_f64() } }
 
 /// Takes over what the route looks like now and ranks all spots again.
 priv fn learns(mut bot: Bot) {

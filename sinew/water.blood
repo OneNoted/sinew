@@ -6,10 +6,10 @@ const BREATH: f64 = 270.0
 const DEEPEST: i32 = 24
 
 /// True when a body in this cell is under water.
-fn Atlas.drowned(a: Atlas, c: Pos) -> bool { a.is_wet(c) && a.foot(c).how is .No }
+fn Ground.drowned(a: Ground, c: Pos) -> bool { a.is_wet(c) && a.foot(c).how is .No }
 
 /// True when a body that goes up from here comes to the air.
-fn Atlas.airy(a: Atlas, c: Pos) -> bool {
+fn Ground.airy(a: Ground, c: Pos) -> bool {
     let top = c
     while a.is_wet(top.up()) { top = top.up() }
     a.kind(top.up()) == FREE
@@ -19,45 +19,45 @@ fn Atlas.airy(a: Atlas, c: Pos) -> bool {
 /// below, and under water he goes back up before he crosses open water. Otherwise a search would look at every drop of a lake.
 priv fn Ground.swims_from(g: Ground, at: Pos, mut out: Vec<(Pos, f64)>) {
     out.clear()
-    if !g.atlas.is_wet(at) { return }
-    if !(g.atlas.foot(at).how is .No) {
+    if !g.is_wet(at) { return }
+    if !(g.foot(at).how is .No) {
         for d in 0..=DEEPEST {
             let c = at.down(d)
-            if !g.atlas.is_wet(c) { return }
+            if !g.is_wet(c) { return }
             for (dx, dz) in SIDES[0..4] {
                 let side = c.plus(dx, 0, dz)
-                if !g.atlas.drowned(side) || g.atlas.is_wet(side.up()) { continue }
+                if !g.drowned(side) || g.is_wet(side.up()) { continue }
                 out.push(if d == 0 { (side, SWIM) } else { (c, DIVE + d.to_f64() * SWIM) })
                 if d > 0 { break }
             }
         }
         return
     }
-    let open = g.atlas.airy(at)
+    let open = g.airy(at)
     let up = at.up()
-    if g.atlas.is_wet(up) && (g.atlas.is_wet(up.up()) || g.atlas.kind(up.up()) == FREE) { out.push((up, SWIM)) }
-    if !open && g.atlas.is_wet(at.down()) { out.push((at.down(), SWIM + 2.0)) }
+    if g.is_wet(up) && (g.is_wet(up.up()) || g.kind(up.up()) == FREE) { out.push((up, SWIM)) }
+    if !open && g.is_wet(at.down()) { out.push((at.down(), SWIM + 2.0)) }
     for (dx, dz) in SIDES[0..4] {
         let side = at.plus(dx, 0, dz)
-        if if g.atlas.is_wet(side) { !open || !g.atlas.airy(side) } else { !(g.atlas.foot(side).how is .No) } { out.push((side, SWIM)) }
+        if if g.is_wet(side) { !open || !g.airy(side) } else { !(g.foot(side).how is .No) } { out.push((side, SWIM)) }
     }
 }
 
 /// Offers the ways under water from a place.
 fn Planner.swim_off(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32) {
-    if !g.atlas.is_wet(at) { return }
+    if !g.is_wet(at) { return }
     let ways: Vec<(Pos, f64)> = []
     g.swims_from(at, mut ways)
-    for way in ways { if !(p.air is .Surface) || g.atlas.airy(way.0) { p.offer(slot, way.0, base, way.1) } }
+    for way in ways { if !(p.air is .Surface) || g.airy(way.0) { p.offer(slot, way.0, base, way.1) } }
 }
 
 /// Adds the places from which a way under water ends at `c`.
 fn Planner.swims_behind(mut p: Planner, g: Ground, c: Pos) {
     let ways: Vec<(Pos, f64)> = []
     let top = c
-    while g.atlas.is_wet(top.up()) { top = top.up() }
+    while g.is_wet(top.up()) { top = top.up() }
     for from in [c.up(), c.down(), c.plus(1, 0, 0), c.plus(-1, 0, 0), c.plus(0, 0, 1), c.plus(0, 0, -1), top] {
-        if !g.atlas.is_wet(from) || p.known.contains(from) { continue }
+        if !g.is_wet(from) || p.known.contains(from) { continue }
         g.swims_from(from, mut ways)
         for way in ways { if way.0 == c { let _ = p.known.insert(from); p.behind.push(from); break } }
     }
@@ -78,7 +78,7 @@ enum Air {
 
 /// What the next search has to do about air, when the way that was found does not leave enough of it. `left` are the ticks he still can hold his breath.
 fn Planner.lacks_air(p: Planner, g: Ground, left: i32, found: Hunt) -> Option<Air> {
-    let caught = g.atlas.drowned(p.start) && !g.atlas.airy(p.start)
+    let caught = g.drowned(p.start) && !g.airy(p.start)
     match p.air {
         .Plenty => if !p.chokes(g, if caught { left } else { 300 }) { .None } else if caught { .Some(.Nearest) } else { .Some(.Surface) },
         .Surface => if caught && found is .Hopeless { .Some(.Nearest) } else { .None },
@@ -92,7 +92,7 @@ priv fn Planner.chokes(p: Planner, g: Ground, left: i32) -> bool {
     let (spent, was) = ((300 - left).to_f64(), p.start)
     for i in 1..p.route.len() {
         let (a, b) = (p.route[i - 1], p.route[i])
-        if !g.atlas.drowned(b) { spent = 0.0; continue }
+        if !g.drowned(b) { spent = 0.0; continue }
         let (x, y, z) = (b.x - a.x, b.y - a.y, b.z - a.z)
         let to = at(std.num.clamp(x, -1, 1), std.num.clamp(y, -1, 1), std.num.clamp(z, -1, 1))
         spent += (std.i32.abs(x) + std.i32.abs(y) + std.i32.abs(z)).to_f64() * SWIM + (if to == was { 0.0 } else { p.bend })
@@ -105,7 +105,7 @@ priv fn Planner.chokes(p: Planner, g: Ground, left: i32) -> bool {
 /// The least that is left of the way. On the search for air nobody knows where that is.
 fn Planner.left(p: Planner, c: Pos) -> f64 { if p.air is .Nearest { 0.0 } else { p.goal.left(c) } }
 
-fn Planner.met(p: Planner, g: Ground, c: Pos) -> bool { if p.air is .Nearest { !g.atlas.drowned(c) } else { p.goal.met(g, c) } }
+fn Planner.met(p: Planner, g: Ground, c: Pos) -> bool { if p.air is .Nearest { !g.drowned(c) } else { p.goal.met(g, c) } }
 
 /// True while his eyes are under water. Nothing that can wait may stop him then.
 fn Now.dives(n: Now) -> bool { n.in_water && n.air < 300 }
@@ -113,14 +113,14 @@ fn Now.dives(n: Now) -> bool { n.in_water && n.air < 300 }
 /// True when the next step leads down from the surface and he should breathe before it. He waits eight seconds at most.
 fn wants_air(bot: Bot, from: Pos, next: Pos) -> bool {
     let waited = bot.kit.legs.breath
-    bot.kit.ground.atlas.drowned(next) && (waited > 0 || !bot.kit.ground.atlas.drowned(from)) && bot.tick.now.air < 290 && waited <= 160
+    bot.kit.ground.drowned(next) && (waited > 0 || !bot.kit.ground.drowned(from)) && bot.tick.now.air < 290 && waited <= 160
 }
 
 /// Goes up and fills the lungs. When he is not under the open sky any more he looks for a new way.
 fn fills_lungs(mut bot: Bot) {
     bot.kit.legs.breath += 1
     bot.kit.legs.since = bot.run.ticks
-    if bot.kit.ground.atlas.airy(here_of(bot)) { bot.tick.press(marrow.ACTION_JUMP) } else { bot.kit.legs.route.clear() }
+    if bot.kit.ground.airy(here_of(bot)) { bot.tick.press(marrow.ACTION_JUMP) } else { bot.kit.legs.route.clear() }
 }
 
 /// One tick of swimming to a place under water. Lying flat he goes where he looks, so the view leads him up and down.
@@ -129,7 +129,7 @@ priv fn dives(mut bot: Bot, to: Pos, yaw: f64, goal: Goal) -> Step<bool> {
     let (now, feet) = (bot.tick.now, bot.tick.now.feet)
     let rise = to.y.to_f64() + 0.2 - feet.y
     bot.faces(yaw, if std.f64.abs(rise) < 0.15 { 0.0 } else { std.num.clamp(- rise / std.num.max(flat(feet, to.middle()), 0.3), -10.0, 10.0) * 10.0 })
-    let (lies, rises) = (now.swimming, rise > 0.5 && (now.swimming || bot.kit.ground.atlas.airy(to)))
+    let (lies, rises) = (now.swimming, rise > 0.5 && (now.swimming || bot.kit.ground.airy(to)))
     bot.tick.hold |= (if now.bumps && !lies { BACKS } else { RUN }) | (if rises { LEAP } else if rise < -0.5 || !lies { SINK } else { 0 })
     .More { why: "diving to ${goal.text()}" }
 }

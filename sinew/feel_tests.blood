@@ -306,7 +306,7 @@ test "the big arrays exist before the script starts and survive it" {
         play_chores(mut stage, 10)
         for turn in 0..2 {
             let .Some(lease) = marrow.state_claim<Bot>({ => Bot {} }) else { assert false; return }
-            assert lease.value.kit.ground.rooms.len() == CUBE * 144
+            assert lease.value.kit.ground.land.shapes.all.len() == STATES
             assert !lease.value.kit.plan.nodes.is_empty()
             marrow.state_release(move lease)
             stage.tap('T')

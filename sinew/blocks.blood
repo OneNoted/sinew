@@ -73,13 +73,6 @@ priv fn stuff_named(name: str, room: Room) -> Stuff {
     if kind == "" && room is .Open { .Free } else { .Solid }
 }
 
-/// The block state at a place as the bot remembers it, or nothing outside the known world.
-fn Ground.state(g: Ground, c: Pos) -> Option<u32> {
-    let .Some(i) = g.slot(c) else { return .None }
-    let s = g.states[i]
-    if s == marrow.BLOCK_UNLOADED { .None } else { .Some(s) }
-}
-
 /// What stands at a place. The unknown counts as solid.
 fn stuff_at(mut bot: Bot, c: Pos) -> Stuff needs { Body } {
     let .Some(s) = bot.kit.ground.state(c) else { return .Solid }
@@ -87,7 +80,7 @@ fn stuff_at(mut bot: Bot, c: Pos) -> Stuff needs { Body } {
     let i = s.to_u64()
     if i > 1_000_000 { return .Made }
     while bot.kit.hands.kinds.len() <= i { bot.kit.hands.kinds.push(.Unmet) }
-    if bot.kit.hands.kinds[i] is .Unmet { bot.kit.hands.kinds[i] = stuff_named(state_name(s), bot.kit.ground.shapes.of(s).room) }
+    if bot.kit.hands.kinds[i] is .Unmet { bot.kit.hands.kinds[i] = stuff_named(state_name(s), bot.kit.ground.land.shapes.of(s).room) }
     bot.kit.hands.kinds[i]
 }
 

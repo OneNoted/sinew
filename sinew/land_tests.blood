@@ -1,0 +1,52 @@
+namespace sinew
+
+priv fn looks(mut g: Ground, mut land: Land) needs { Body } {
+    std.mem.swap(mut g.land, mut land)
+    for _ in 0..40 { g.follow(0, at(0, 64, 0)) }
+    std.mem.swap(mut g.land, mut land)
+}
+
+priv fn sees(mut g: Ground, mut land: Land, c: Pos) -> Room {
+    std.mem.swap(mut g.land, mut land)
+    defer std.mem.swap(mut g.land, mut land)
+    g.room(c)
+}
+
+test "two bots share one land, and a change that one hears reaches both" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let (a, b, land) = (Ground {}, Ground {}, Land { shared: true })
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        looks(mut a, mut land)
+        let pages = land.codes.len()
+        looks(mut b, mut land)
+        assert land.codes.len() == pages
+        for c in [at(3, 63, 3), at(3, 70, 3), at(3, 90, 3)] {
+            let name = if c.y == 63 { "air" } else { "stone" }
+            stage.put(name, c)
+            looks(mut a, mut land)
+            looks(mut b, mut land)
+            assert sees(mut a, mut land, c) == sees(mut b, mut land, c) && sees(mut b, mut land, c) == (if c.y == 63 { Room.Open } else { Room.Floor })
+        }
+    }
+}
+
+test "land that is gone and comes back is read again by everybody" {
+    let stage = Stage.flat()
+    defer stage.close()
+    let (a, b, land) = (Ground {}, Ground {}, Land { shared: true })
+    let c = at(3, 63, 3)
+    provide { marrow.SimHost(stage.sim), Body.Live } {
+        looks(mut a, mut land)
+        looks(mut b, mut land)
+        stage.put("air", c)
+        let news: [marrow.BlockChange; 128] = [marrow.block_change_empty(); 128]
+        land.seq = news[Body.block_changes(land.seq, mut news).to_u64() - 1].seq
+        looks(mut b, mut land)
+        assert sees(mut b, mut land, c) is .Floor
+        for y in -4..20i32 { land.forget(at(0, y * 16, 0)) }
+        looks(mut a, mut land)
+        looks(mut b, mut land)
+        assert sees(mut a, mut land, c) is .Open && sees(mut b, mut land, c) is .Open
+    }
+}

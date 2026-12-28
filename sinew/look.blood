@@ -83,7 +83,7 @@ const PIECES: u32 = 20
 /// One tick of a search for blocks with one of these names. It begins with the step it belongs to. Answers when it is over.
 /// What is more than `beyond` blocks farther than the first hit is not waited for.
 priv fn search(mut bot: Bot, what: [str], o: Search, count: u32, beyond: f64 = 1.0e9) -> Option<Vec<Block>> needs { Body } {
-    if bot.fresh { bot.kit.scan = Scan { home: here_of(bot), left: sections(bot.kit.ground, here_of(bot), o), beyond } }
+    if bot.fresh { bot.kit.scan = Scan { home: here_of(bot), left: sections(here_of(bot), o), beyond } }
     if bot.kit.scan.work(bot.kit.ground, what, o, count, bot.kit.shunned, bot.tick.ticks < 60) { .Some(bot.kit.scan.blocks()) } else { .None }
 }
 
@@ -96,8 +96,8 @@ fn Scan.work(mut s: Scan, g: Ground, what: [str], o: Search, count: u32, shunned
         let (near, low) = s.left[s.left.len() - 1]
         if s.hits.len() >= most && (most == 0 || s.hits[most - 1].0 <= near) { return true }
         if !s.hits.is_empty() && s.hits[0].0 + s.beyond <= near { return true }
-        let known = g.held[section(low)] == .Some(low)
-        if !known && waits && g.again[section(low)] <= g.tick { return false }
+        let known = g.holds_section(low)
+        if !known && waits && g.again[sheet(low)] <= g.tick { return false }
         s.left.truncate(s.left.len() - 1)
         if !known { continue }
         let before = s.hits.len()
@@ -112,11 +112,11 @@ fn Scan.work(mut s: Scan, g: Ground, what: [str], o: Search, count: u32, shunned
 fn Scan.blocks(s: Scan) -> Vec<Block> needs { Body } { [Block { at: h.2, name: short(state_name(h.1)) } for h in s.hits] }
 
 /// The sections that a search has to look through, the farthest first.
-priv fn sections(g: Ground, home: Pos, o: Search) -> Vec<(f64, Pos)> {
+priv fn sections(home: Pos, o: Search) -> Vec<(f64, Pos)> {
     let found: Vec<(f64, Pos)> = []
     let (r, h) = (o.radius.to_i32(), o.height.to_i32())
-    for i in 0..g.held.len() {
-        let low = g.lo.plus((i % 6).to_i32() * SIDE, (i / 36).to_i32() * SIDE, (i / 6 % 6).to_i32() * SIDE)
+    for k in 0..CLOSE_BY {
+        let low = close_by(home, k)
         let (x, y, z) = (beyond(home.x, low.x), beyond(home.y, low.y), beyond(home.z, low.z))
         if x <= r && z <= r && y <= h { found.push((home.distance(home.plus(x, y, z)), low)) }
     }
@@ -128,22 +128,20 @@ priv fn sections(g: Ground, home: Pos, o: Search) -> Vec<(f64, Pos)> {
 priv fn beyond(at: i32, low: i32) -> i32 { std.num.max(std.num.max(low - at, at - low - SIDE + 1), 0) }
 
 priv fn look_through(g: Ground, mut s: Scan, low: Pos, what: [str], o: Search, shunned: Vec<Pos>) needs { Body } {
-    let states = g.states.view_of()
+    let from = g.page[sheet(low)].to_u64()
+    let states = g.land.states.view_of()[from..from + CUBE]
     let (last, fit): (u32, bool) = (0, false)
-    for y in 0..SIDE { for z in 0..SIDE {
-        let row = place(low.plus(0, y, z))
-        for x in 0..SIDE.to_u64() {
-            let state = states[row + x]
-            if state != last {
-                last = state
-                fit = state != 0 && state != marrow.BLOCK_UNLOADED && s.fitting(state, what)
-            }
-            if !fit { continue }
-            let c = low.plus(x.to_i32(), y, z)
-            if std.i32.abs(c.x - s.home.x) > o.radius.to_i32() || std.i32.abs(c.z - s.home.z) > o.radius.to_i32() || std.i32.abs(c.y - s.home.y) > o.height.to_i32() { continue }
-            if !shunned.contains(c) { s.hits.push((c.distance(s.home), state, c)) }
+    for i in 0..CUBE {
+        let state = states[i]
+        if state != last {
+            last = state
+            fit = state != 0 && state != marrow.BLOCK_UNLOADED && s.fitting(state, what)
         }
-    } }
+        if !fit { continue }
+        let c = low.plus((i & 15).to_i32(), (i >> 8).to_i32(), (i >> 4 & 15).to_i32())
+        if std.i32.abs(c.x - s.home.x) > o.radius.to_i32() || std.i32.abs(c.z - s.home.z) > o.radius.to_i32() || std.i32.abs(c.y - s.home.y) > o.height.to_i32() { continue }
+        if !shunned.contains(c) { s.hits.push((c.distance(s.home), state, c)) }
+    }
 }
 
 priv fn Scan.fitting(mut s: Scan, state: u32, what: [str]) -> bool needs { Body } {

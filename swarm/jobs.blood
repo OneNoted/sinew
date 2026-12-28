@@ -147,8 +147,6 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, job:
     let input = std.sync.Shared.new_mutex(Controls { keys: b.hand.keys })
     defer std.sync.Shared.release_mutex(move input)
     let before = std.sys.Clock.now()
-    for k in b.view.renewed { brain.renew(k.to_i32(), (k >> 32).to_i32()) }
-    b.view.renewed.clear()
     provide { Wire.Client(w, b, input), sinew.Body.Remote } {
         let index = b.view.id
         let layer = b.layer

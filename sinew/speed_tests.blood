@@ -1,17 +1,17 @@
 namespace sinew
 
 /// A country of 256 by 256 blocks for the planner, without a game behind it.
-priv enum Land { Flat, Hills, Maze, Cell }
+priv enum Country { Flat, Hills, Maze, Cell }
 
 /// The lowest free cell of a column.
-priv fn Land.floor(l: Land, x: i32, z: i32) -> i32 {
+priv fn Country.floor(l: Country, x: i32, z: i32) -> i32 {
     match l {
         .Hills => 64 + (std.f64.sin(x.to_f64() / 9.0) * 5.0 + std.f64.cos(z.to_f64() / 7.0) * 4.0 + std.f64.sin((x + z).to_f64() / 23.0) * 6.0).to_i32(),
         _ => 64,
     }
 }
 
-priv fn Land.code(l: Land, c: Pos) -> u8 {
+priv fn Country.code(l: Country, c: Pos) -> u8 {
     let (floor, stone, leaf) = (l.floor(c.x, c.z), 16u8 << 3 | SOLID, 16u8 << 3 | SOLID)
     if c.y < floor { return stone }
     let up = c.y - floor
@@ -28,23 +28,34 @@ priv fn Land.code(l: Land, c: Pos) -> u8 {
     }
 }
 
-priv fn Land.ground(l: Land) -> Ground {
+fn painted(code: u8) -> u32 { code.to_u32() + 1 }
+
+fn Ground.paint(mut g: Ground, low: Pos, codes: [u8]) needs { Body } {
+    let shapes = g.land.shapes.all.len()
+    for i in shapes..257 { g.land.shapes.all.push(if i == 0 { Shape {} } else { Shape { known: true, room: if i == 2 { .Open } else { .Floor }, code: (i - 1).to_u8() } }) }
+    let raw: [u32; 4096] = [0; 4096]
+    for i in 0..CUBE { raw[i] = painted(codes[i]) }
+    g.land.keep(low, raw)
+}
+
+priv fn Country.ground(l: Country) -> Ground needs { Body } {
     let g = Ground {}
-    g.atlas.follow(at(40, 64, 0), false)
+    g.begin(at(40, 64, 0))
     let codes: [u8; 4096] = [0; 4096]
     for y in 2..6i32 { for z in -7..7i32 { for x in -5..10i32 {
         let low = at(x * 16, y * 16, z * 16)
         for i in 0..4096i32 { codes[i.to_u64()] = l.code(low.plus(i & 15, i >> 8, i >> 4 & 15)) }
-        g.atlas.keep(low, codes)
+        g.paint(low, codes)
     } } }
     g
 }
 
 /// Searches a way from the middle to a goal, over and over. Answers the ticks of the way and the places it looked at.
-priv fn seeks(mut b: std.perf.Bencher, land: Land, goal: Goal) -> u64 {
-    let (g, p, sim) = (land.ground(), Planner {}, marrow.sim_new())
+priv fn seeks(mut b: std.perf.Bencher, land: Country, goal: Goal) -> u64 {
+    let (p, sim) = (Planner {}, marrow.sim_new())
     let from = at(0, land.floor(0, 0), 0)
     provide { marrow.SimHost(sim), Body.Live } {
+        let g = land.ground()
         while b.step() {
             p.forget()
             p.begin(g, from, goal)
@@ -56,7 +67,7 @@ priv fn seeks(mut b: std.perf.Bencher, land: Land, goal: Goal) -> u64 {
 }
 
 pub fn bench_way_flat(mut b: std.perf.Bencher) -> u64 { seeks(mut b, .Flat, .On { to: at(100, 64, 37) }) }
-pub fn bench_way_hills(mut b: std.perf.Bencher) -> u64 { seeks(mut b, .Hills, .On { to: at(101, Land.Hills.floor(101, 38), 38) }) }
+pub fn bench_way_hills(mut b: std.perf.Bencher) -> u64 { seeks(mut b, .Hills, .On { to: at(101, Country.Hills.floor(101, 38), 38) }) }
 pub fn bench_way_maze(mut b: std.perf.Bencher) -> u64 { seeks(mut b, .Maze, .On { to: at(90, 64, 10) }) }
 pub fn bench_way_closed(mut b: std.perf.Bencher) -> u64 { seeks(mut b, .Cell, .On { to: at(60, 64, 0) }) }
 

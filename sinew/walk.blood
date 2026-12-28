@@ -91,7 +91,7 @@ priv fn stands(bot: Bot) -> Pos {
     let (best, near): (Pos, f64) = (here, 1.0e9)
     for dy in -1..2i32 { for (dx, dz) in [(0.0f64, 0.0f64), (0.3, 0.3), (0.3, -0.3), (-0.3, 0.3), (-0.3, -0.3)] {
         let c = Pos { y: here.y + dy, ..cell(feet.x + dx, 0.0, feet.z + dz) }
-        let foot = bot.kit.ground.atlas.foot(c)
+        let foot = bot.kit.ground.foot(c)
         if foot.how is .No { continue }
         let off = std.f64.abs(foot.high.to_f64() / 16.0 - feet.y)
         let far = flat(feet, c.middle()) + off * 2.0
@@ -154,7 +154,7 @@ priv fn begins(mut bot: Bot, from: Pos, goal: Goal) needs { Body } {
     bot.kit.plan.tired = bot.tick.now.food <= 6
     bot.kit.plan.plunges = plunges(bot)
     bot.kit.plan.bend = 5.0 + 90.0 / std.num.max(swift(bot), 0.1).to_f64()
-    if bot.kit.plan.air is .Nowhere && !bot.kit.ground.atlas.drowned(from) { bot.kit.plan.air = .Plenty }
+    if bot.kit.plan.air is .Nowhere && !bot.kit.ground.drowned(from) { bot.kit.plan.air = .Plenty }
     bot.kit.plan.begin(bot.kit.ground, from, goal)
 }
 
@@ -312,7 +312,7 @@ fn straight(g: Ground, from: marrow.Vec3d, to: Pos, wet: bool, field: bool) -> b
         for (ox, oz) in [(0.3f64, 0.3f64), (0.3, -0.3), (-0.3, 0.3), (-0.3, -0.3)] {
             let c = cell(x + ox, (high.to_f64() + 1.0) / 16.0, z + oz)
             let foot = level_near(g, c, high)
-            if foot.how is .No || foot.gate != 0 || foot.how is .Wet && !wet || !field && g.atlas.kind(c.down()) == FIELD { return false }
+            if foot.how is .No || foot.gate != 0 || foot.how is .Wet && !wet || !field && g.kind(c.down()) == FIELD { return false }
             swims = swims || foot.how is .Wet
             most = std.num.max(most, foot.high)
         }
@@ -330,16 +330,16 @@ fn straight(g: Ground, from: marrow.Vec3d, to: Pos, wet: bool, field: bool) -> b
 
 /// True when there is room for a jump above a body.
 priv fn roof(g: Ground, spot: (f64, f64), high: i32) -> bool {
-    for (ox, oz) in [(0.3f64, 0.3f64), (0.3, -0.3), (-0.3, 0.3), (-0.3, -0.3)] { if g.atlas.kind(cell(spot.0 + ox, (high.to_f64() + 1.0) / 16.0 + 2.0, spot.1 + oz)) != FREE { return false } }
+    for (ox, oz) in [(0.3f64, 0.3f64), (0.3, -0.3), (-0.3, 0.3), (-0.3, -0.3)] { if g.kind(cell(spot.0 + ox, (high.to_f64() + 1.0) / 16.0 + 2.0, spot.1 + oz)) != FREE { return false } }
     true
 }
 
 /// The floor of a column that a body at this height can go to without a real jump or fall: a block up or down at most.
 priv fn level_near(g: Ground, c: Pos, high: i32) -> Foot {
     for y in [c.y, c.y + 1, c.y - 1] {
-        let foot = g.atlas.foot(Pos { y, ..c })
+        let foot = g.foot(Pos { y, ..c })
         if !(foot.how is .No) { return if foot.high - high <= 18 && high - foot.high <= 18 { foot } else { Foot {} } }
-        if y == c.y && !passes(g, c) && g.atlas.kind(c) != SOLID { return Foot {} }
+        if y == c.y && !passes(g, c) && g.kind(c) != SOLID { return Foot {} }
     }
     Foot {}
 }
@@ -417,7 +417,7 @@ priv fn try_out(mut bot: Bot, keys: u32, first: u32 = 0, lets_go: bool = false) 
             bot.kit.legs.rate(mut out, spot, bot.tick.now.feet)
         }
         if i == FORESIGHT - 1 { out.end = b.pos }
-        if b.fell > 0.5 && bot.kit.ground.atlas.kind(c.down()) == FIELD { out.hurt = true }
+        if b.fell > 0.5 && bot.kit.ground.kind(c.down()) == FIELD { out.hurt = true }
     }
     if !b.grounded && !(bot.kit.ground.room(pos_of(b.pos)) is .Water) { out.fall = std.num.max(out.fall, b.fall()) }
     let c = pos_of(b.pos)
@@ -465,7 +465,7 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
         bot.kit.legs.edition = bot.kit.ground.edition
         for i in bot.kit.legs.next..std.num.min(bot.kit.legs.next + 12, whole + 1) {
             let c = bot.kit.legs.route[i]
-            if !(bot.kit.ground.reads(c) is .Yes) || !(bot.kit.ground.atlas.foot(c).how is .No) || bot.kit.ground.atlas.is_wet(c) || bot.kit.ground.atlas.holds(c) { continue }
+            if !(bot.kit.ground.reads(c) is .Yes) || !(bot.kit.ground.foot(c).how is .No) || bot.kit.ground.is_wet(c) || bot.kit.ground.holds(c) { continue }
             bot.kit.legs.route.clear()
             return .More { why: "the way changed" }
         }
@@ -546,7 +546,7 @@ priv fn is_beside(bot: Bot, last: u64) -> bool {
 priv fn take_aim(mut bot: Bot, next: u64, last: u64) -> bool {
     let (from, wet) = (bot.tick.now.feet, bot.tick.now.in_water)
     if wet || !bot.tick.now.on_ground {
-        let (a, b) = (bot.kit.ground.atlas.foot(bot.kit.legs.route[next - 1]), bot.kit.ground.atlas.foot(bot.kit.legs.route[next]))
+        let (a, b) = (bot.kit.ground.foot(bot.kit.legs.route[next - 1]), bot.kit.ground.foot(bot.kit.legs.route[next]))
         let high = std.num.max(a.high, b.high).to_f64() / 16.0
         from.y = if wet { high } else { std.num.min(from.y, high) }
     }
@@ -565,8 +565,8 @@ fn Legs.farthest(l: Legs, g: Ground, from: marrow.Vec3d, next: u64, last: u64, w
     let (dry, clean) = (last + 1, last + 1)
     for back in 0..std.num.min(next + most, last) + 2 - next {
         let i = std.num.min(next + most, last) - back
-        if g.atlas.foot(l.route[i]).how is .Wet { dry = i }
-        if g.atlas.kind(l.route[i].down()) == FIELD { clean = i }
+        if g.foot(l.route[i]).how is .Wet { dry = i }
+        if g.kind(l.route[i].down()) == FIELD { clean = i }
     }
     let sure = straight(g, from, l.route[aim], wet || aim >= dry, aim >= clean)
     if !sure { aim = next }
@@ -625,11 +625,11 @@ priv fn swims(mut bot: Bot, next: u64, last: u64) -> u32 needs { Body } {
     let surface = bot.kit.ground.surface(top)
     top = pos_of(marrow.Vec3d { y: surface, ..now.feet })
     let to = bot.kit.legs.route[next]
-    if bot.kit.ground.atlas.is_wet(to) && bot.kit.ground.atlas.foot(to).how is .No {
+    if bot.kit.ground.is_wet(to) && bot.kit.ground.foot(to).how is .No {
         let ends = now.feet.y + now.vel.y * 4.0 - to.y.to_f64()
         return (if flat(now.feet, to.middle()) > 0.3 { RUN } else { 0 }) | (if ends < 0.1 { LEAP } else if ends > 0.4 { SINK } else { 0 })
     }
-    let shore = bot.kit.ground.atlas.foot(to).how is .Dry || bot.kit.ground.atlas.foot(bot.kit.legs.route[std.num.min(next + 1, last)]).how is .Dry
+    let shore = bot.kit.ground.foot(to).how is .Dry || bot.kit.ground.foot(bot.kit.legs.route[std.num.min(next + 1, last)]).how is .Dry
     if shore && now.feet.y < surface - 1.2 { return LEAP }
     if now.swimming && now.air > 60 {
         let ends = now.feet.y + now.vel.y * 4.0
@@ -639,10 +639,10 @@ priv fn swims(mut bot: Bot, next: u64, last: u64) -> u32 needs { Body } {
     let long: u64 = 0
     for i in next..std.num.min(next + 5, last + 1) {
         let c = bot.kit.legs.route[i]
-        if !(bot.kit.ground.atlas.kind(c) is POOL) || bot.kit.ground.atlas.kind(c.down()) != POOL { break }
+        if !(bot.kit.ground.kind(c) is POOL) || bot.kit.ground.kind(c.down()) != POOL { break }
         long += 1
     }
-    let deep = bot.kit.ground.atlas.kind(top.down()) == POOL
+    let deep = bot.kit.ground.kind(top.down()) == POOL
     if long >= 4 && deep && now.food > 6 && now.air > 100 { return if now.on_ground { RUN } else { RUN | SINK } }
     let (up, down) = (try_out(mut bot, RUN | LEAP), try_out(mut bot, RUN))
     if down.left < up.left - 0.1 && now.feet.y + EYE > surface { RUN } else { RUN | LEAP }

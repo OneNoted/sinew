@@ -103,18 +103,7 @@ test "a fresh chunk replaces stale land and tells the others what changed" {
     assert block(w, 33, 70, 50) == .Some(1) && w.seq == 2
     let e = w.journal[1]
     assert e.x == 33 && e.y == 70 && e.z == 50 && e.state == 1
-    assert w.chunks.len() == 1 && first.renewed.len() == 1 && second.renewed.len() == 1
-}
-
-test "land that was gone for a while is read again by whoever knew it" {
-    let w = World {}
-    let v = View { id: 0 }
-    let old = flat_chunk(5, 6, 1)
-    let new = flat_chunk(5, 6, 2)
-    arrive(mut w, mut v, old.view_of())?
-    forget(mut w, mut v, key(5, 6))
-    arrive(mut w, mut v, new.view_of())?
-    assert v.renewed.len() == 2 && v.renewed[1] == key(5, 6)
+    assert w.chunks.len() == 1
 }
 
 test "a change outside the build height is not worth a lost connection" {

@@ -33,7 +33,7 @@ priv fn watch_placed(mut bot: Bot) needs { Body } {
         if p.patience == 0 { continue }
         let s = Body.get_block(p.dim, p.at.x, p.at.y, p.at.z)
         bot.kit.hands.placed[i].patience -= 1
-        bot.kit.hands.placed[i].block = if s == p.was || s == marrow.BLOCK_UNLOADED || is_empty(mut bot, s) { 0 } else { bot.kit.ground.shapes.of(s).name }
+        bot.kit.hands.placed[i].block = if s == p.was || s == marrow.BLOCK_UNLOADED || is_empty(mut bot, s) { 0 } else { bot.kit.ground.land.shapes.of(s).name }
     }
     bot.kit.hands.placed.retain { p => p.patience > 0 || p.block != 0 }
 }
@@ -43,7 +43,7 @@ fn forget_gone(mut bot: Bot) needs { Body } {
     let i: u64 = 0
     while i < bot.kit.hands.placed.len() {
         let p = bot.kit.hands.placed[i]
-        let gone = p.block != 0 && p.dim == bot.kit.dim && bot.kit.ground.state(p.at) is .Some(s) && (s == 0 || bot.kit.ground.shapes.of(s).name != p.block)
+        let gone = p.block != 0 && p.dim == bot.kit.dim && bot.kit.ground.state(p.at) is .Some(s) && (s == 0 || bot.kit.ground.land.shapes.of(s).name != p.block)
         if gone { let _ = try bot.kit.hands.placed.remove(i) } else { i += 1 }
     }
 }
@@ -193,7 +193,7 @@ priv fn props(mut bot: Bot, on: Pos, to: Pos) -> Option<f64> needs { Body } {
         .Floor => .Some(1.0),
         .Low => {
             let state = bot.kit.ground.state(on) ?? 0
-            if to.y > on.y && facts_of(state).flags & marrow.BLOCK_REPLACEABLE == 0 { .Some(bot.kit.ground.shapes.of(state).top.to_f64()) } else { .None }
+            if to.y > on.y && facts_of(state).flags & marrow.BLOCK_REPLACEABLE == 0 { .Some(bot.kit.ground.land.shapes.of(state).top.to_f64()) } else { .None }
         },
         _ => .None,
     }

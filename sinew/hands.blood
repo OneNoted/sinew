@@ -329,12 +329,12 @@ priv fn must_stay(mut bot: Bot, to: Pos, name: str, mining: bool) -> Option<(Kin
     if to == here.down() { return .Some((.Danger, "I stand on ${to.text()}")) }
     if to.x == here.x && to.z == here.z && to.y > here.y {
         let above = bot.kit.ground.state(to.up()) ?? 0
-        if bot.kit.ground.shapes.of(above).falls { return .Some((.Danger, "${block_name(bot, to.up())} would fall on me from ${to.up().text()}")) }
+        if bot.kit.ground.land.shapes.of(above).falls { return .Some((.Danger, "${block_name(bot, to.up())} would fall on me from ${to.up().text()}")) }
     }
     .None
 }
 
-priv fn is_empty(mut bot: Bot, state: u32) -> bool needs { Body } { state == 0 || bot.kit.ground.shapes.of(state).room is .Water || short(state_name(state)) == "cave_air" }
+priv fn is_empty(mut bot: Bot, state: u32) -> bool needs { Body } { state == 0 || bot.kit.ground.land.shapes.of(state).room is .Water || short(state_name(state)) == "cave_air" }
 
 /// Counts a block that came back. A slow server takes back a block that was broken too early for it and breaks it a moment later,
 /// so only the third time means no.
@@ -354,7 +354,7 @@ const SURE: u32 = 4
 /// True when something above an empty cell falls into it or is about to.
 priv fn comes_down(mut bot: Bot, to: Pos) -> bool needs { Body } {
     let above = bot.kit.ground.state(to.up()) ?? 0
-    if bot.kit.hands.gone < 40 && bot.kit.ground.shapes.of(above).falls { return true }
+    if bot.kit.hands.gone < 40 && bot.kit.ground.land.shapes.of(above).falls { return true }
     let ids: [ai.EntityId; 16] = [ai.ENTITY_NULL; 16]
     let low = marrow.Vec3d { x: to.x.to_f64(), y: to.y.to_f64(), z: to.z.to_f64() }
     let n = Body.entity_query_box(bot.kit.dim, low, marrow.Vec3d { x: low.x + 1.0, y: low.y + 24.0, z: low.z + 1.0 }, mut ids)
@@ -373,7 +373,7 @@ priv fn dig(mut bot: Bot, to: Pos, mining: bool = false) -> Step<bool> needs { B
         return if bot.kit.hands.gone >= bot.kit.sure { .Done { value: true } } else { .More { why: "making sure it is gone" } }
     }
     let name = short(state_name(state))
-    if std.mem.replace(mut bot.kit.hands.slides, false) && bot.kit.ground.shapes.of(state).falls { bot.kit.hands.gone = 0; bot.kit.hands.work = .None }
+    if std.mem.replace(mut bot.kit.hands.slides, false) && bot.kit.ground.land.shapes.of(state).falls { bot.kit.hands.gone = 0; bot.kit.hands.work = .None }
     if bot.kit.hands.gone > 0 && came_back(mut bot, to) { return .Failed { kind: .Refused, why: "the server put $name at ${to.text()} back" } }
     if bot.run.ticks < bot.kit.hands.hold { return .More { why: "waiting for the server" } }
     if facts_of(state).hardness < 0.0 { return .Failed { kind: .Refused, why: "$name at ${to.text()} cannot be broken" } }

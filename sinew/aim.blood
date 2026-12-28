@@ -21,7 +21,7 @@ priv fn eye_of(feet: marrow.Vec3d) -> marrow.Vec3d { marrow.Vec3d { y: feet.y + 
 
 /// Where the eye is when the body stands in a cell. A slab under the feet lifts it.
 fn Ground.eye(g: Ground, c: Pos) -> marrow.Vec3d {
-    let foot = g.atlas.foot(c)
+    let foot = g.foot(c)
     eye_of(marrow.Vec3d { y: if foot.how is .Dry { foot.high.to_f64() / 16.0 } else { c.y.to_f64() }, ..c.middle() })
 }
 
@@ -64,7 +64,7 @@ fn line(mut bot: Bot, eye: marrow.Vec3d, end: marrow.Vec3d, to: Pos, wood: bool,
 priv fn body_of(mut bot: Bot, to: Pos) -> ([f64; 3], [f64; 3]) needs { Body } {
     let (lo, hi): ([f64; 3], [f64; 3]) = ([0.0; 3], [1.0; 3])
     let s = bot.kit.ground.state(to) ?? 0
-    let shape = bot.kit.ground.shapes.of(s)
+    let shape = bot.kit.ground.land.shapes.of(s)
     if s == 0 { return (lo, hi) }
     if shape.boxes == 0 {
         let name = state_name(s)
@@ -73,7 +73,7 @@ priv fn body_of(mut bot: Bot, to: Pos) -> ([f64; 3], [f64; 3]) needs { Body } {
         return ([0.44 + x, 0.05 + lean, 0.44 + z], [0.56 + x, 0.3 + lean, 0.56 + z])
     }
     let at = shape.first_box.to_u64() * 6
-    for k in 0..3u64 { lo[k] = bot.kit.ground.shapes.boxes[at + k].to_f64(); hi[k] = std.num.min(bot.kit.ground.shapes.boxes[at + 3 + k].to_f64(), 1.0) }
+    for k in 0..3u64 { lo[k] = bot.kit.ground.land.shapes.boxes[at + k].to_f64(); hi[k] = std.num.min(bot.kit.ground.land.shapes.boxes[at + 3 + k].to_f64(), 1.0) }
     (lo, hi)
 }
 
@@ -139,7 +139,7 @@ fn Ground.walks(g: Ground, from: Pos, most: u64) -> Vec<(Pos, u32)> {
     while i < out.len() && out.len() < most {
         let (c, ticks) = out[i]
         i += 1
-        let foot = g.atlas.foot(c)
+        let foot = g.foot(c)
         if foot.how is .No { if c != from { continue }; foot = Foot { how: .Dry, high: c.y * 16, low: c.y * 16 } }
         for (dx, dz) in SIDES[0..4] {
             if step_to(g, c, foot, dx, dz) is .Some(way) && met.insert(way.0) { out.push((way.0, ticks + std.f64.ceil(way.1).to_u32())) }
@@ -187,7 +187,7 @@ priv fn nearest_stand(mut bot: Bot, blocks: [Pos], wood: bool, avoid: Vec<Pos>) 
             if near is .None || near is .Some(n) && soft < n.0 { near = .Some((soft, to)) }
         }
         let .Some(n) = near else { continue }
-        let cost = ticks + n.0 * SOFT_TICKS + (blocks.len().to_u32() - seen) * 6 + (if bot.kit.ground.atlas.foot(c).how is .Wet { WET_TICKS } else { 0 })
+        let cost = ticks + n.0 * SOFT_TICKS + (blocks.len().to_u32() - seen) * 6 + (if bot.kit.ground.foot(c).how is .Wet { WET_TICKS } else { 0 })
         if cost < least { least = cost; best = .Some(Stand { at: c, to: n.1, ticks }) }
     }
     best

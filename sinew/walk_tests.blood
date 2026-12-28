@@ -17,7 +17,7 @@ fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200, rules: Rules = Rules {}
             trip.ticks += 1
             stage.body.vel.x += if trip.ticks % 3 == 0 { wobble * 2.0 } else { - wobble }
             trip.burnt = trip.burnt || stage.ground.hurts(stage.body)
-            if stage.body.grounded && stage.ground.atlas.kind(pos_of(stage.body.pos).down()) == FIELD { trip.trod += 1 }
+            if stage.body.grounded && stage.ground.kind(pos_of(stage.body.pos).down()) == FIELD { trip.trod += 1 }
             let (here, view) = (stage.body.pos, stage.sim.with_mutex { st => st.yaw })
             let far = flat(from, here)
             trip.blocks += far
@@ -540,15 +540,17 @@ test "he swims to the cell beside him also when the view is elsewhere" {
 }
 
 test "a leap is not offered from a block that is gone" {
-    let (g, p, sim) = (Ground {}, Planner {}, marrow.sim_new())
-    g.atlas.follow(at(0, 64, 0), false)
+    let (p, sim) = (Planner {}, marrow.sim_new())
     let codes: [u8; 4096] = [FREE; 4096]
-    for y in 0..8i32 { for z in -4..4i32 { for x in -4..4i32 { g.atlas.keep(at(x * 16, y * 16, z * 16), codes) } } }
-    for x in [0i32, 1, 5] { g.atlas.change(at(x, 63, 0), 16u8 << 3 | SOLID) }
     provide { marrow.SimHost(sim), Body.Live } {
+        let g = Ground {}
+        g.begin(at(0, 64, 0))
+        for y in 0..8i32 { for z in -4..4i32 { for x in -4..4i32 { g.paint(at(x * 16, y * 16, z * 16), codes) } } }
+        for x in [0i32, 1, 5] { g.land.change(at(x, 63, 0), painted(16u8 << 3 | SOLID)) }
+        g.catch_up()
         p.begin(g, at(0, 64, 0), .Column { x: 5, z: 0 })
         while p.seen < 2 { assert p.work(mut g, [], 1) is .Busy }
-        g.atlas.change(at(1, 63, 0), FREE)
+        g.land.change(at(1, 63, 0), painted(FREE))
         while p.work(mut g, [], 100) is .Busy {}
     }
     marrow.sim_close(move sim)

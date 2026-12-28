@@ -11,12 +11,12 @@ priv fn opens_door(mut bot: Bot, next: u64, last: u64) -> bool needs { Body } {
     let feet = bot.tick.now.feet
     for i in next..std.num.min(next + 3, last + 1) {
         let c = bot.kit.legs.route[i]
-        if bot.kit.ground.atlas.foot(c).gate & SHUT == 0 { continue }
+        if bot.kit.ground.foot(c).gate & SHUT == 0 { continue }
         if flat(feet, c.middle()) > KNOCKS || !bot.tick.now.on_ground { return false }
         if bot.kit.legs.door != c { bot.kit.legs.door = c; bot.kit.legs.knocks = 0; bot.kit.legs.knocked = 0 }
         if bot.kit.legs.knocks >= PATIENT { return false }
         let eye = eye_of(feet)
-        let handle = if bot.kit.ground.atlas.code(c.up()) & GATE == GATE { c.up() } else { c }
+        let handle = if bot.kit.ground.code(c.up()) & GATE == GATE { c.up() } else { c }
         let aim = aim_at(mut bot, eye, handle, 0) ?? return false
         bot.tick.look(aim.point)
         bot.kit.legs.since = bot.run.ticks

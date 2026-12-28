@@ -137,12 +137,14 @@ pub fn Bot.new() -> Bot {
     move bot
 }
 
-pub fn Bot.renew(mut bot: Bot, cx: i32, cz: i32) { bot.kit.ground.renew(cx, cz) }
-
-pub struct Terrain { priv shapes: Shapes = Shapes {} }
+pub struct Terrain { priv land: Land = Land { shared: true } }
 
 pub fn Terrain.new() -> Terrain { Terrain {} }
 
+pub fn Terrain.renew(mut t: Terrain, cx: i32, cz: i32) {
+    for y in -4..20i32 { t.land.forget(at(cx * SIDE, y * SIDE, cz * SIDE)) }
+}
+
 pub fn Bot.exchange(mut bot: Bot, mut terrain: Terrain) {
-    std.mem.swap(mut bot.kit.ground.shapes, mut terrain.shapes)
+    std.mem.swap(mut bot.kit.ground.land, mut terrain.land)
 }

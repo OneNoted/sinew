@@ -51,13 +51,12 @@ fn Ground.walls(g: Ground, c: Cube, v: marrow.Vec3d, mut out: Vec<Cube>) {
     let lo = cell(c.lo[0] + std.num.min(v.x, 0.0), c.lo[1] + std.num.min(v.y, 0.0) - 0.51, c.lo[2] + std.num.min(v.z, 0.0))
     let hi = cell(c.hi[0] + std.num.max(v.x, 0.0), c.hi[1] + std.num.max(v.y, STEP), c.hi[2] + std.num.max(v.z, 0.0))
     for y in lo.y..=hi.y { for z in lo.z..=hi.z { for x in lo.x..=hi.x {
-        let .Some(slot) = g.slot(at(x, y, z)) else { continue }
-        if g.rooms[slot] is .Open | .Water | .Unknown { continue }
-        let kind = g.shapes.known(g.states[slot])
+        if g.code(at(x, y, z)) == FREE { continue }
+        let kind = g.shape(at(x, y, z))
         let (fx, fy, fz) = (x.to_f64(), y.to_f64(), z.to_f64())
         for b in 0..kind.boxes.to_u64() {
             let at = (kind.first_box.to_u64() + b) * 6
-            let box = g.shapes.boxes.view_of()[at..at + 6]
+            let box = g.land.shapes.boxes.view_of()[at..at + 6]
             out.push(Cube { lo: [fx + box[0].to_f64(), fy + box[1].to_f64(), fz + box[2].to_f64()], hi: [fx + box[3].to_f64(), fy + box[4].to_f64(), fz + box[5].to_f64()] })
         }
     } } }
@@ -143,12 +142,9 @@ struct Pool {
 
 /// Height of the water in a cell, 0 when there is none.
 fn Ground.water(g: Ground, c: Pos) -> f64 {
-    let .Some(slot) = g.slot(c) else { return 0.0 }
-    if g.rooms[slot] is .Open | .Unknown { return 0.0 }
-    let own = g.shapes.known(g.states[slot]).water
-    if own <= 0.0 { return 0.0 }
-    if g.slot(c.up()) is .Some(above) && !(g.rooms[above] is .Open | .Unknown) && g.shapes.known(g.states[above]).water > 0.0 { return 1.0 }
-    own.to_f64()
+    if g.code(c) == FREE { return 0.0 }
+    let own = g.shape(c).water.to_f64()
+    if own > 0.0 && g.shape(c.up()).water > 0.0 { 1.0 } else { own }
 }
 
 /// The height of the surface above a cell of water.
@@ -160,17 +156,17 @@ fn Ground.surface(g: Ground, c: Pos) -> f64 {
 
 /// The way water flows in a cell. Still water answers zero.
 priv fn Ground.flow(g: Ground, c: Pos) -> marrow.Vec3d {
-    let own = g.shapes.known(g.states[g.slot(c) ?? 0]).water.to_f64()
+    let own = g.shape(c).water.to_f64()
     let out = ZERO
     for (dx, dz) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
         let side = c.plus(dx, 0, dz)
-        let .Some(slot) = g.slot(side) else { continue }
-        let there = g.shapes.known(g.states[slot]).water.to_f64()
+        let beside = g.shape(side)
+        let there = beside.water.to_f64()
         let fall: f64 = 0.0
         if there > 0.0 {
             fall = own - there
-        } else if g.rooms[slot] is .Open | .Low {
-            let low = if g.slot(side.down()) is .Some(s) { g.shapes.known(g.states[s]).water.to_f64() } else { 0.0 }
+        } else if beside.room is .Open | .Low {
+            let low = g.shape(side.down()).water.to_f64()
             if low > 0.0 { fall = own - (low - FULL_WATER) }
         }
         out.x += dx.to_f64() * fall
@@ -207,14 +203,13 @@ fn Ground.pool(g: Ground, b: Moving) -> Pool {
     out
 }
 
-priv fn Ground.climbs(g: Ground, p: marrow.Vec3d) -> bool { if g.slot(cell(p.x, p.y, p.z)) is .Some(slot) { g.shapes.known(g.states[slot]).climbs } else { false } }
+priv fn Ground.climbs(g: Ground, p: marrow.Vec3d) -> bool { g.shape(cell(p.x, p.y, p.z)).climbs }
 
 /// The block under the feet that decides how much they slip. In the air it is the one below the middle.
 priv fn Ground.sole(g: Ground, p: marrow.Vec3d, stands: bool) -> Shape {
     let y = std.f64.floor(p.y - 0.500001)
     for (dx, dz) in [(0.0f64, 0.0f64), (0.3, 0.0), (-0.3, 0.0), (0.0, 0.3), (0.0, -0.3), (0.3, 0.3), (0.3, -0.3), (-0.3, 0.3), (-0.3, -0.3)] {
-        let .Some(slot) = g.slot(cell(p.x + dx, y, p.z + dz)) else { continue }
-        let kind = g.shapes.known(g.states[slot])
+        let kind = g.shape(cell(p.x + dx, y, p.z + dz))
         if !stands || kind.boxes > 0 && std.f64.abs(y + kind.top.to_f64() - p.y) < 0.01 { return kind }
     }
     Shape {}

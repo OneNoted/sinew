@@ -9,7 +9,7 @@ priv fn over_head(mut bot: Bot, over: Pos) -> Option<str> needs { Body } {
     if !bot.rules.break_builds && !rock(name) && !planted(name) && !is_mine(bot, over) { return .Some("$name is over my head") }
     for c in [over, over.up(), over.plus(1, 0, 0), over.plus(-1, 0, 0), over.plus(0, 0, 1), over.plus(0, 0, -1)] {
         let state = bot.kit.ground.state(c) ?? return .Some("unseen ground over my head")
-        let shape = bot.kit.ground.shapes.of(state)
+        let shape = bot.kit.ground.land.shapes.of(state)
         if shape.room is .Harm { return .Some("lava or danger over my head") }
         if shape.water > 0.0 && !bot.tick.now.in_water { return .Some("water over my head") }
         if c == over.up() && shape.falls { return .Some("loose ground over my head") }

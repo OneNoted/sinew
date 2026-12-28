@@ -29,27 +29,27 @@ fn plunges(bot: Bot) -> i32 needs { Body } {
 }
 
 /// True when a step of a route is a fall into the own water. Where there is water already he just drops.
-fn Ground.is_plunge(g: Ground, a: Pos, b: Pos) -> bool { a.y - b.y > 3 && !is_leap(a, b) && !g.atlas.is_wet(b) }
+fn Ground.is_plunge(g: Ground, a: Pos, b: Pos) -> bool { a.y - b.y > 3 && !is_leap(a, b) && !g.is_wet(b) }
 
 /// Where a body lands that steps off a place to one side, when a fall into water makes sense there.
 priv fn Ground.plunge_to(g: Ground, from: Pos, side: (i32, i32), most: i32) -> Option<(Pos, f64)> {
     let top = from.plus(side.0, 0, side.1)
     for d in 1..=most {
         let to = top.down(d)
-        let code = g.atlas.near(to)
-        if code & 7 == FREE && g.atlas.near(to.down()) & 7 == FREE && !g.atlas.holds(to) { continue }
-        if d < 4 || code & 7 != FREE || g.atlas.near(to.down()) != 16 << 3 | SOLID || g.soaks(to.down()) { return .None }
+        let code = g.near(to)
+        if code & 7 == FREE && g.near(to.down()) & 7 == FREE && !g.holds(to) { continue }
+        if d < 4 || code & 7 != FREE || g.near(to.down()) != 16 << 3 | SOLID || g.soaks(to.down()) { return .None }
         return .Some((to, fall_ticks(d) + POUR))
     }
     .None
 }
 
 /// True when water that is poured on this block goes into it, so it breaks no fall. A low one is under water then.
-priv fn Ground.soaks(g: Ground, c: Pos) -> bool { if g.slot(c) is .Some(i) { let kind = g.shapes.known(g.states[i]); kind.soaks && kind.top > 0.6 } else { false } }
+priv fn Ground.soaks(g: Ground, c: Pos) -> bool { let kind = g.shape(c); kind.soaks && kind.top > 0.6 }
 
 /// The first block below a place that stops a body.
 priv fn Ground.floor_under(g: Ground, c: Pos) -> Option<Pos> {
-    for d in 0..TALL { match g.room(c.down(d)) { .Open => (), .Unknown => return .None, _ => return .Some(c.down(d)) } }
+    for d in 0..64i32 { match g.room(c.down(d)) { .Open => (), .Unknown => return .None, _ => return .Some(c.down(d)) } }
     .None
 }
 
@@ -80,11 +80,11 @@ fn Planner.plunge_off(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32) 
 fn Planner.plunges_behind(mut p: Planner, g: Ground, c: Pos) {
     for d in 1..=p.plunges {
         let up = c.up(d)
-        if g.atlas.kind(up) != FREE { return }
+        if g.kind(up) != FREE { return }
         if d < 4 { continue }
         for (dx, dz) in SIDES[0..4] {
             let from = up.plus(- dx, 0, - dz)
-            if !(g.atlas.foot(from).how is .Dry) || p.known.contains(from) { continue }
+            if !(g.foot(from).how is .Dry) || p.known.contains(from) { continue }
             if g.plunge_to(from, (dx, dz), p.plunges) is .Some(way) && way.0 == c { let _ = p.known.insert(from); p.behind.push(from) }
         }
     }

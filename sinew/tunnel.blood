@@ -45,7 +45,7 @@ priv fn around_cut(mut bot: Bot, p: Pos, tree: bool) -> Option<str> needs { Body
         let s = state_at(bot, q)
         if s == 0 { continue }
         if s == marrow.BLOCK_UNLOADED { return .Some("unseen ground") }
-        let shape = bot.kit.ground.shapes.of(s)
+        let shape = bot.kit.ground.land.shapes.of(s)
         if shape.room is .Harm { return .Some("lava or danger") }
         if shape.water > 0.0 && q.y >= p.y { return .Some("water") }
         if is_mine(bot, q) { continue }
@@ -61,11 +61,11 @@ priv fn around_cut(mut bot: Bot, p: Pos, tree: bool) -> Option<str> needs { Body
 priv fn unsafe_cut(mut bot: Bot, p: Pos, name: str) -> Option<str> needs { Body } {
     if Body.reserved(p) && !is_ore(name) { return .Some("a player needs this block") }
     if !rock(name) && !planted(name) || is_mine(bot, p) { return .Some("$name is not natural ground") }
-    if bot.kit.ground.shapes.of(state_at(bot, p)).water > 0.0 { return .Some("water in $name") }
+    if bot.kit.ground.land.shapes.of(state_at(bot, p)).water > 0.0 { return .Some("water in $name") }
     let here = stands(bot)
     if here.x == p.x && here.z == p.z && here.y < p.y {
         for h in 1..=8i32 {
-            if bot.kit.ground.shapes.of(state_at(bot, p.up(h))).falls { return .Some("loose ground above my head") }
+            if bot.kit.ground.land.shapes.of(state_at(bot, p.up(h))).falls { return .Some("loose ground above my head") }
         }
     }
     around_cut(mut bot, p, false)
@@ -94,7 +94,7 @@ priv fn Bore.cost(mut b: Bore, g: Ground, c: Pos) -> f64 needs { Body } {
 priv fn Bore.price(mut b: Bore, g: Ground, s: u32) -> f64 needs { Body } {
     if b.prices.get_cloned(s) is .Some(t) { return t }
     let name = short(state_name(s))
-    let price = if rock(name) && g.shapes.known(s).water == 0.0 && best_tool(s, name, true) is .Some(t) { std.num.max(1, t.1).to_f64() } else { -1.0 }
+    let price = if rock(name) && g.land.shapes.known(s).water == 0.0 && best_tool(s, name, true) is .Some(t) { std.num.max(1, t.1).to_f64() } else { -1.0 }
     b.prices.insert(s, price)
     price
 }
@@ -135,7 +135,7 @@ priv fn Bore.edge(mut b: Bore, g: Ground, from: Pos, to: Pos, target: Pos) -> Op
     for p in clearance(from, to) {
         if p == last { continue }
         last = p
-        if p == target || p == from.up(2) && g.state(p.up()) is .Some(s) && g.shapes.known(s).falls { return .None }
+        if p == target || p == from.up(2) && g.state(p.up()) is .Some(s) && g.land.shapes.known(s).falls { return .None }
         let ticks = b.cost(g, p)
         if ticks < 0.0 { return .None }
         cost += ticks
@@ -213,7 +213,7 @@ priv fn Bot.route_to(mut bot: Bot, target: Pos) -> Vec<Pos> needs { Body } fails
         let here = stands(bot)
         if adrift(bot) { return .Failed { kind: .NoPath, why: "water carries me off" } }
         if !bot.tick.now.on_ground || !bot.kit.ground.knows(here, 3) { return .More { why: "waiting for solid ground" } }
-        if bot.fresh || !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != target.goal() || bot.kit.plan.lo != bot.kit.ground.atlas.lo {
+        if bot.fresh || !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != target.goal() || bot.kit.plan.lo != bot.kit.ground.lo {
             bot.kit.bore = Bore { avoid: enemies(bot.kit.dim, here), shut: bot.kit.shut.clone(), trail: Set.new() }
             for c in bot.kit.trail { let _ = bot.kit.bore.trail.insert(c) }
             bot.kit.bore.pace = SPRINT + 2.0 * bot.kit.bore.usual(bot.kit.ground, here, target)
