@@ -12,7 +12,7 @@
 - `smelt` puts everything into the furnace at once and adds wood before the fire goes out.
 - He no longer wears out a tool on blocks that his hand breaks just as fast.
 - Mods that use `sinew.Body.Live` themselves have to give their tick hook `marrow.Data`.
-- Built and tried with Marrow 0.3.21.
+- Built and tried with Marrow 0.3.22.
 
 ## 0.0.4
 
