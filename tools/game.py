@@ -29,7 +29,6 @@ joinedFirstServer:true
 
 
 class Stop:
-    """Two signals in a row may interrupt each other in here. A queue bears that, an Event waits for itself forever."""
 
     def __init__(self):
         self.told = queue.SimpleQueue()

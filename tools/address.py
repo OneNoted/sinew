@@ -18,7 +18,6 @@ def names(packet, at):
 
 
 def service(host):
-    """A server can publish another address and port for its name, as a DNS record of the kind SRV."""
     ask = secrets.token_bytes(2) + struct.pack(">HHHHH", 0x0100, 1, 0, 0, 0)
     ask += b"".join(bytes([len(part)]) + part.encode("idna") for part in ["_minecraft", "_tcp", *host.split(".")]) + b"\0" + struct.pack(">HH", 33, 1)
     for line in Path("/etc/resolv.conf").read_text().splitlines():
@@ -48,7 +47,6 @@ def service(host):
 
 
 def find(server):
-    """The name, the port and the numeric address of `host`, `host:port` or `[v6]:port`."""
     host, _, port = server.rpartition(":") if server.count(":") == 1 or "]:" in server else (server, "", "")
     host = host.strip("[]")
     try:

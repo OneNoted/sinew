@@ -89,7 +89,6 @@ def join(session, digest):
 
 
 def play(order, session, write, stopping):
-    """Runs the bot until its script ends, and starts it again after a kick or a lost connection."""
     delay = 5
     while not stopping.is_set():
         began, last = time.monotonic(), ""
@@ -130,7 +129,6 @@ def play(order, session, write, stopping):
 
 
 def hold(path):
-    """PrismLauncher starts this instead of the game and gives it the session."""
     order, stopping = json.loads(path.read_text()), game.Stop()
     session = read_session(sys.stdin)
     threading.Thread(target=lambda: (wait_for(path.with_name("stop")), stopping.set()), daemon=True).start()

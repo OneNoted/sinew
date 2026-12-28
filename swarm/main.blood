@@ -226,7 +226,6 @@ priv fn eof(rx: std.bytes.Bytes) -> Bad {
     Bad { why: if rx.is_empty() { "connection closed" } else { "cut frame" } }
 }
 
-/// The account stays with the program that started this one. It is asked over the standard streams to tell Mojang about the join.
 priv fn authenticate(mut b: Bot, ask: Ask, o: Options) needs { std.sys.Stdio, std.sys.Random } fails { Bad } {
     let secret: [u8; 32] = [0; 32]
     let chance = std.sys.Random.bytes(32) catch { _ => fail Bad { why: "no random numbers" } }
