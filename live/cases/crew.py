@@ -80,6 +80,13 @@ def outside_storage(world, mine):
     return carried, loose, sum(p["Health"] > 0 for p in players)
 
 
+def crafted(world):
+    """The planks that went into tools after a death, and the tables, of which each may have left two planks as sticks."""
+    bags = [stack for path in (world.folder / "players/data").glob("*.dat") for stack in tags(gzip.decompress(path.read_bytes())).get("Inventory", [])]
+    count = lambda end: sum(stack.get("count", 1) for stack in bags if stack["id"].endswith(end))
+    return count("_planks") + 4 * count("crafting_table") + 5 * count("wooden_axe"), count("crafting_table")
+
+
 def run(folder, seed, binary, count, mine, fault, rate, night, limit):
     assert not fault or count >= 20
     shutil.copytree(seed / "world", folder / "world")
@@ -170,7 +177,8 @@ def run(folder, seed, binary, count, mine, fault, rate, night, limit):
     assert not broken and not unnamed
     assert "No reachable chest" not in lines and "could not reach storage" not in lines
     assert alive == count and not carried and not loose
-    assert len(before) == amount + len(left)
+    planks, tables = crafted(world)
+    assert planks <= 4 * (len(before) - amount - len(left)) <= planks + 2 * tables
 
 
 def supplies(folder, binary, mine, full):
