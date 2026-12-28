@@ -361,6 +361,26 @@ test "a worker who loses the ground lands first and then gets his tree" {
     }
 }
 
+test "who gets no tree brings his wood home while others still cut" {
+    provide { std.sys.Clock.Live, std.sys.SystemStdio } {
+        let o = Options { job: Job { name: "fell", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 90, 15))) } }
+        let w = World {}
+        for name in ["oak_log", "iron_axe", "bread"] { w.facts.items.push(Item { name: name.clone(), key: 1, stack: 64, durability: 0, food: if name == "bread" { 5 } else { 0 }, saturation: 0.0 }) }
+        let crew = Crew { divided: true, started: 1, boxes: [Chest { at: sinew.at(2, 64, 2) }], lots: [Lot { at: sinew.at(4, 64, 4), group: 1, tried: [0] }] }
+        let bots: Vec<Client> = [worker(0, 0.0), worker(1, 0.0)]
+        for c in mut bots { c.bot.v.flags = marrow.PLAYER_FLAG_ON_GROUND; c.bot.tick = 7; c.approached = true }
+        bots[1].job = Job { name: "harvest" }
+        bots[1].lot = .Some(0)
+        bots[1].bot.tick = 7
+        crew.lots[0].owner = .Some(1)
+        crew.lots.push(Lot { at: sinew.at(6, 64, 4), group: 1, tried: [0] })
+        for _ in 0..50 { bots[0].bot.menu.bag.push(Stack {}) }
+        for i in 0..3u64 { bots[0].bot.menu.bag[bag_slot(i)] = Stack { id: i, count: 1 } }
+        assert !dispatch(mut crew, mut bots, w, o, 1000000000)?
+        assert bots[0].job.name == "chest" && bots[0].job.give == ["oak_log"]
+    }
+}
+
 test "a death at the chest does not keep a worker from it" {
     let crew = Crew { boxes: [Chest { at: sinew.at(0, 60, 0) }] }
     let c = worker(0, 0.0)
