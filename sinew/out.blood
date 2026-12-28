@@ -2,6 +2,7 @@ namespace sinew
 
 const ROOMY: u64 = 300
 const WET_WAIT: u32 = 40
+const SKY: i32 = 20
 
 priv fn over_head(mut bot: Bot, over: Pos) -> Option<str> needs { Body } {
     if Body.crowded(over) { return .Some("a player stands over my head") }
@@ -27,12 +28,18 @@ pub fn Bot.dig_out(mut bot: Bot) needs { Body } fails { Stop } {
     fail .Trouble { kind: .Missing, why: "nothing to stand on in the bag" }
 }
 
+priv fn Ground.above_all(g: Ground, here: Pos) -> bool {
+    for d in 1..SKY { if !(g.room(here.up(d)) is .Open) { return false } }
+    for x in -8..=8i32 { for z in -8..=8i32 { if !(g.room(here.plus(x, 0, z)) is .Open) { return false } } }
+    true
+}
+
 priv fn Bot.climb_shaft(mut bot: Bot, from: Pos) -> bool needs { Body } fails { Stop } {
     bot.work<bool>("dig out of ${from.text()}", 3000) { bot =>
         if bot.fresh { bot.kit.hands.start() }
         let feet = bot.tick.now.feet
         let here = pos_of(feet)
-        if settled(bot) && bot.tick.ticks % 8 == 1 && bot.kit.ground.knows(here, 3) && bot.kit.ground.walks(stands(bot), ROOMY).len() >= ROOMY { return .Done { value: true } }
+        if settled(bot) && bot.tick.ticks % 8 == 1 && bot.kit.ground.knows(here, 3) && (bot.kit.ground.walks(stands(bot), ROOMY).len() >= ROOMY || bot.kit.ground.above_all(here)) { return .Done { value: true } }
         let over = here.up(2)
         if bot.kit.ground.state(over.up()).is_none() && bot.tick.ticks < 60 { return .More { why: "looking around" } }
         if (bot.tick.now.on_ground || bot.tick.now.in_water) && !(stuff_at(mut bot, over) is .Free) {

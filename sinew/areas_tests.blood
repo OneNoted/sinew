@@ -590,6 +590,21 @@ test "areas the way out of a closed or flooded shaft leads straight up" {
     }
 }
 
+test "areas the way out ends in the open and does not go on as a tower" {
+    let g = Stage.flat()
+    defer g.close()
+    miner(mut g)
+    g.give(1, "cobblestone", 64)
+    g.build("andesite", at(-2, 99, -2), at(2, 104, 2))
+    let hole = at(0, 100, 0)
+    g.build("air", hole, hole.up())
+    g.body.pos = hole.middle()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 1500) { bot => try bot.dig_out() } == "test: done"
+        assert g.body.pos.y >= 105.0 && g.body.pos.y < 108.0
+    }
+}
+
 test "areas the way up ends at a build, water, lava and gravel" {
     for (name, spot, why) in [("chest", HOME.up(4), "chest"), ("oak_planks", HOME.up(4), "oak_planks"), ("water", HOME.up(5), "water"), ("water", at(1, 68, 0), "water"), ("lava", at(0, 68, -1), "lava"), ("gravel", HOME.up(5), "loose ground")] {
         let g = shaft()
