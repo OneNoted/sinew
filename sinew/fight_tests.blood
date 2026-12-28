@@ -213,7 +213,7 @@ test "a cow or a named wolf beside him is not to blame for his bruise" {
             if name != "" { marrow.sim_set_entity_custom_name(g.sim, g.mobs[0], .Some(name.clone())) }
             g.tap('T')
             for i in 0..160 {
-                if i == 20 { hurts_by(mut g, 3.0) }
+                if i == 20 { hurts_by(mut g, 3.0); g.body.vel.z -= 0.4; g.body.vel.y = 0.36 }
                 g.run(1) { => play("test", key: 'T') { bot => try bot.wait(120) } }
             }
             assert g.blows.is_empty()

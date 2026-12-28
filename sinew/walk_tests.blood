@@ -665,8 +665,8 @@ test "he takes no breath under a roof, and between two tunnels he does" {
             }
         }
         dbg("$name: $said in $ticks ticks, least air $least, at ${stage.body.pos.y} ${stage.body.pos.z}")
-        assert name == "caught" || said == "test: done"
-        assert name == "caught" || least > 20
+        assert said == "test: done"
+        assert least > 20
     }
 }
 

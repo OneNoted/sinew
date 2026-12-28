@@ -22,14 +22,22 @@ test "with a water bucket he jumps off a cliff, lands in the water and takes it 
 }
 
 test "without water he says that there is no way down, and in the Nether as well" {
-    let stage = Stage.flat()
-    defer stage.close()
-    cliff(mut stage, 9)
-    stage.give(3, "bucket", 1)
-    let trip = travel(mut stage, at(0, 64, 16).goal())
-    dbg("dry: ${trip.said}, fell ${trip.fell}")
-    assert trip.said != "test: done"
-    assert trip.fell < 3.5
+    for (dim, bucket) in [(0i32, "bucket"), (-1, "water_bucket")] {
+        let stage = Stage.flat()
+        defer stage.close()
+        cliff(mut stage, 9)
+        stage.give(3, bucket, 1)
+        provide { marrow.SimHost(stage.sim) } {
+            for x in -2..2i32 { for z in -2..2i32 { let _ = marrow.WorldWrite.chunk_force(dim, x, z, true) } }
+            marrow.WorldWrite.fill_box(dim, -24, 63, -24, 24, 63, 24, stage.state("stone"))
+            marrow.WorldWrite.fill_box(dim, -24, 64, -24, 24, 72, 5, stage.state("stone"))
+        }
+        stage.sim.with_mutex { st => st.dim = dim }
+        let trip = travel(mut stage, at(0, 64, 16).goal())
+        dbg("$bucket in $dim: ${trip.said}, fell ${trip.fell}")
+        assert trip.said.starts_with("test: gave up, no way to")
+        assert trip.fell < 3.5
+    }
 }
 
 test "somebody pushes him off and he catches himself" {

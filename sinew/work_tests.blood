@@ -330,12 +330,10 @@ test "a lost drop is told" {
     let stage = Stage.flat()
     defer stage.close()
     provide { marrow.SimHost(stage.sim), Body.Live } {
-        stage.put("oak_log", at(0, 64, 23))
-        stage.put("oak_log", at(0, 64, 26))
-        stage.put("oak_log", at(0, 63, 24))
-        stage.put("oak_log", at(0, 63, 25))
-        stage.put("oak_log", at(0, 63, 26))
-        assert plays(mut stage, 1500) { bot => try bot.collect("oak_log", 5) }.starts_with("test: gave up, no oak_log within 32 blocks, I have")
+        stage.build("stone", at(-2, 57, 6), at(2, 62, 10))
+        stage.build("air", at(0, 58, 8), at(0, 63, 8))
+        stage.put("oak_log", at(0, 64, 8))
+        assert plays(mut stage, 1500) { bot => try bot.collect("oak_log", 1) } == "test: gave up, no oak_log within 32 blocks, I have 0 of 1 oak_log and one lies where I cannot get it"
     }
 }
 
