@@ -121,12 +121,20 @@ If a program is not on your `PATH`, copy `local.env.example` to `local.env` and 
 
 ## Without a window
 
-Set `SINEW_MINECRAFT` and `SINEW_JAVA` as shown below. The runner packs the mod with `alone` on and presses K once the world is ready. It uses an offline player called Dev. Servers that check accounts need a real login and will refuse it.
+Set `SINEW_MINECRAFT` and `SINEW_JAVA` as shown below. The runner packs the mod with `alone` on and presses K once the world is ready. It uses an offline player called Dev, which only gets into worlds and servers that do not check accounts.
 
 ```sh
 tools/alone lumberjack --server localhost:25565 --name Dev --log work.log
 tools/alone cookbook.woodcutter --world "$HOME/.minecraft/saves/Forest" --no-gpu
 ```
+
+For a server that checks accounts, log in once with [PrismLauncher](https://prismlauncher.org) and add `--account`. The runner then lets PrismLauncher start the game, also without a window. It gets a folder of its own, so you can use yours meanwhile. Only the file with your logins is shared, and Sinew itself never opens it. Give the name of the player when you have several accounts there.
+
+```sh
+tools/alone lumberjack --server play.example.org --account
+```
+
+When you join the same server with that account yourself, the bot makes room and stops.
 
 The world is played and saved in place. Close it in your other game first. On Linux, `--no-gpu` uses Mesa and needs no display. Only use `--server` where bots are allowed. The command answers the question for that server.
 
@@ -322,6 +330,7 @@ def roam(g):
 | `SINEW_MINECRAFT` | Folder with `assets/` and `versions/26.4.1/`. Next to the version file it needs a `classpath.txt` with all libraries and the game |
 | `SINEW_SERVER` | `server.jar` of Minecraft 26.4.1 |
 | `SINEW_JAVA` | Java 25 |
+| `SINEW_LAUNCHER`, `SINEW_ACCOUNTS` | PrismLauncher and its file with the logins, for `--account`. Without them that is `prismlauncher` and `~/.local/share/PrismLauncher/accounts.json` |
 | `SINEW_WORK` | Where builds, worlds and results go. Without it that is `.work` |
 | `SINEW_ROOM` | A program that is started as `program <gigabytes> <command>` and waits until the machine has room. You do not need one |
 

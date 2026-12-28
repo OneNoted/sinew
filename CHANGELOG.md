@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.5
+
+- `tools/alone --account` plays with your real account on servers that check accounts. PrismLauncher does the login and starts the game, without a window, too.
+- `tools/alone` no longer hangs when it is told to stop twice in a row.
+
 ## 0.0.4
 
 - `fell` cuts every natural tree in an area, and `mine` takes one kind of ore out of the ground. He digs his own tunnels, lights them, keeps the way back open and stays away from lava, water and everything built.

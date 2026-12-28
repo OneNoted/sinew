@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import queue
 import re
 import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
@@ -14,7 +14,29 @@ sys.dont_write_bytecode = True
 import common
 import game
 
-stopping = threading.Event()
+
+class Stop:
+    """Two signals in a row may interrupt each other in here. A queue bears that, an Event waits for itself forever."""
+
+    def __init__(self):
+        self.told = queue.SimpleQueue()
+
+    def set(self, *_):
+        self.told.put(True)
+
+    def is_set(self):
+        return not self.told.empty()
+
+    def wait(self, seconds):
+        try:
+            self.told.get(timeout=seconds)
+        except queue.Empty:
+            return False
+        self.told.put(True)
+        return True
+
+
+stopping = Stop()
 
 
 def drive(folder, action, *words):
@@ -50,8 +72,9 @@ def disconnect(client, write):
     return None
 
 
-def watch(process, folder, server, write):
-    last_tick = time.monotonic()
+def watch(process, folder, args, write):
+    server = args.server
+    begun = last_tick = time.monotonic()
     tick = joined = sent = name = left = None
     seen = 0
     while not stopping.wait(0.25):
@@ -66,6 +89,8 @@ def watch(process, folder, server, write):
             return disconnect(client, write), joined
         if state.get("in_world") and state.get("world_time") is not None and state["world_time"] != tick:
             tick, last_tick = state["world_time"], now
+        if args.account is not None and now - begun < 600 and not (folder / "game/logs").exists():
+            last_tick = now
         if now - last_tick >= 60:
             write("No game tick for 60 seconds.")
             break
@@ -138,10 +163,10 @@ def run(args, clot, write):
             write("Starting Minecraft.")
             result = None
             process = game.launch(folder, args.name, clot, server=args.server, world=args.world and args.world.name,
-                                  small=True, no_gpu=args.no_gpu)
+                                  small=True, no_gpu=args.no_gpu, account=args.account)
             try:
                 write(f"Game process {process.pid} in {folder / 'game'}")
-                result, joined = watch(process, folder, args.server, write)
+                result, joined = watch(process, folder, args, write)
                 if joined and time.monotonic() - joined >= 600:
                     delay = 10
             finally:
@@ -163,6 +188,8 @@ def main():
     target.add_argument("--server", metavar="HOST[:PORT]")
     target.add_argument("--world", type=Path)
     ask.add_argument("--name", default="Dev")
+    ask.add_argument("--account", metavar="NAME", nargs="?", const="",
+                     help="log in through PrismLauncher, with its default account when there is no name")
     ask.add_argument("--no-gpu", action="store_true")
     ask.add_argument("--log", type=argparse.FileType("a"))
     args = ask.parse_args()
@@ -170,6 +197,8 @@ def main():
         args.world = args.world.resolve()
         if not (args.world / "level.dat").is_file():
             ask.error("--world needs a folder with level.dat")
+    if args.account is not None and not args.server:
+        ask.error("--account needs --server")
     if not re.fullmatch(r"[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_]+)?", args.mod):
         ask.error("Use a mod name or a script such as cookbook.woodcutter.")
 
@@ -188,7 +217,7 @@ def main():
         stage = common.stage([args.mod], Path(directory) / "mods", alone=True)
         clot = common.fuse(stage, common.WORK / f"alone-{args.mod}.clot")
     for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stopping.set())
+        signal.signal(sig, stopping.set)
     return run(args, clot, write)
 
 

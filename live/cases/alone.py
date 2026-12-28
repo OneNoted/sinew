@@ -146,10 +146,11 @@ def alone_software(g):
 
 @case("live.errand", single=False, runner=True)
 def alone_term(g):
-    """SIGTERM logs the player out and leaves no game behind."""
+    """SIGTERM logs the player out and leaves no game behind, also when it comes several times."""
     with running(g) as (process, lines):
         began = time.monotonic()
-        process.terminate()
+        for _ in range(50):
+            process.terminate()
         process.wait(15)
         g.check("it stopped in time", time.monotonic() - began < 15)
         g.check("he left cleanly", "Dev left the game" in g.server.text(), lines())
