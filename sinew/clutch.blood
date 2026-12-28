@@ -1,37 +1,27 @@
 namespace sinew
 
-/// A landing in the player's own water. While it lasts nothing else has the body.
 @derive(Copy, std.Json)
 struct Splash {
     on: bool = false
-    /// The column he comes down in.
     to: Option<Pos> = .None
-    /// The tick in which he poured the water out, 0 before that.
     poured: u64 = 0
 }
 
-/// Blocks between the feet and the floor from which the hand reaches it.
 const POURS: f64 = 2.8
-/// Ticks he tries to take the water along again.
 const SCOOPS: u64 = 60
-/// Ticks to pour the water, land and take it along.
 const POUR: f64 = 20.0
 
 priv fn holds_item(item: str) -> bool needs { Body } { Body.player_slot_get(ME, Body.player_selected_slot(0).to_u16()).key.bits == hash_of(item) }
 
-/// Ticks of a fall.
 priv fn fall_ticks(blocks: i32) -> f64 { std.f64.sqrt(blocks.to_f64() * 25.0) + blocks.to_f64() * 0.12 }
 
-/// The deepest fall the planner may use, 0 without water. When it goes wrong the player is still alive.
 fn plunges(bot: Bot) -> i32 needs { Body } {
     if bot.kit.dim == -1 || bot.rules.clutch == 0 || slot_with(hash_of("water_bucket")).is_none() { return 0 }
     std.num.min(bot.rules.clutch.to_i32(), bot.tick.now.health.to_i32())
 }
 
-/// True when a step of a route is a fall into the own water. Where there is water already he just drops.
 fn Ground.is_plunge(g: Ground, a: Pos, b: Pos) -> bool { a.y - b.y > 3 && !is_leap(a, b) && !g.is_wet(b) }
 
-/// Where a body lands that steps off a place to one side, when a fall into water makes sense there.
 priv fn Ground.plunge_to(g: Ground, from: Pos, side: (i32, i32), most: i32) -> Option<(Pos, f64)> {
     let top = from.plus(side.0, 0, side.1)
     for d in 1..=most {
@@ -47,13 +37,11 @@ priv fn Ground.plunge_to(g: Ground, from: Pos, side: (i32, i32), most: i32) -> O
 /// True when water that is poured on this block goes into it, so it breaks no fall. A low one is under water then.
 priv fn Ground.soaks(g: Ground, c: Pos) -> bool { let kind = g.shape(c); kind.soaks && kind.top > 0.6 }
 
-/// The first block below a place that stops a body.
 priv fn Ground.floor_under(g: Ground, c: Pos) -> Option<Pos> {
     for d in 0..64i32 { match g.room(c.down(d)) { .Open => (), .Unknown => return .None, _ => return .Some(c.down(d)) } }
     .None
 }
 
-/// The column to fall into: the one below the body, or the nearest one it still gets to when water does not stay there.
 priv fn Ground.landing(g: Ground, from: marrow.Vec3d, end: marrow.Vec3d, ticks: u32) -> Pos {
     let below = pos_of(marrow.Vec3d { y: from.y, ..end })
     let (best, least): (Pos, f64) = (below, std.num.min(0.006 * (ticks * ticks).to_f64(), 0.15 * ticks.to_f64()))
@@ -65,18 +53,15 @@ priv fn Ground.landing(g: Ground, from: marrow.Vec3d, end: marrow.Vec3d, ticks: 
     best
 }
 
-/// Reads the blocks below the sides of a place. False means that it has to go on in the next tick.
 priv fn sees_down(mut g: Ground, c: Pos, most: i32) -> bool needs { Body } {
     for y in 0..=most / SIDE + 1 { for (dx, dz) in SIDES[0..4] { if g.reads(c.plus(dx, - y * SIDE, dz)) is .Later { return false } } }
     true
 }
 
-/// Offers the falls from a place.
 fn Planner.plunge_off(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32) {
     for side in SIDES[0..4] { if is_brink(g, at, side) && g.plunge_to(at, side, p.plunges) is .Some(way) { p.offer(slot, way.0, base, way.1) } }
 }
 
-/// Adds the places from which a fall ends at `c`.
 fn Planner.plunges_behind(mut p: Planner, g: Ground, c: Pos) {
     for d in 1..=p.plunges {
         let up = c.up(d)
@@ -90,7 +75,6 @@ fn Planner.plunges_behind(mut p: Planner, g: Ground, c: Pos) {
     }
 }
 
-/// Takes the water into the hand and steps off the edge. The rest is the reflex. Answers nothing when the next step is no fall.
 priv fn steps_off(mut bot: Bot, last: u64) -> Option<Step<bool>> needs { Body } {
     if last + 1 >= bot.kit.legs.route.len() || !bot.kit.ground.is_plunge(bot.kit.legs.route[last], bot.kit.legs.route[last + 1]) { return .None }
     let (a, b, feet) = (bot.kit.legs.route[last], bot.kit.legs.route[last + 1], bot.tick.now.feet)
@@ -116,7 +100,6 @@ priv fn steps_off(mut bot: Bot, last: u64) -> Option<Step<bool>> needs { Body } 
     .Some(.More { why: "stepping off" })
 }
 
-/// Catches a fall that would hurt with the water bucket of the hotbar, and takes the water along again. It overrules the wishes of the step.
 fn clutches(mut bot: Bot) needs { Body } {
     if bot.kit.splash.poured > 0 { return scoops(mut bot) }
     let was = std.mem.replace(mut bot.kit.splash, Splash {})
@@ -143,7 +126,6 @@ fn clutches(mut bot: Bot) needs { Body } {
     bot.kit.splash.poured = bot.run.ticks
 }
 
-/// The body when it has come down without any more keys and the ticks until then, or when it falls still after five seconds.
 priv fn falls_to(mut bot: Bot) -> (Moving, u32) {
     let b = bot.kit.body
     for i in 0..100u32 {
@@ -153,7 +135,6 @@ priv fn falls_to(mut bot: Bot) -> (Moving, u32) {
     (b, 100)
 }
 
-/// Takes the water up again after the landing.
 priv fn scoops(mut bot: Bot) needs { Body } {
     let since = bot.run.ticks - bot.kit.splash.poured
     if since > 2 && holds_item("water_bucket") || bot.tick.now.screen_open { bot.kit.splash = Splash {}; return }

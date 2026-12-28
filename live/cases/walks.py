@@ -9,7 +9,6 @@ LANE = 151
 
 
 def lane(g, *parts):
-    """Builds a stone lane in the air that runs to the south. A part is a block and its box, counted from the start."""
     g.calm()
     g.tell("gamerule random_tick_speed 0")
     g.hover(g.me, 0.5, LANE + 25, 60.5)
@@ -24,7 +23,6 @@ def lane(g, *parts):
 
 
 def record(g):
-    """Plays the course and keeps what the game did in every tick."""
     g.tell("clear Dev")
     g.play()
     said = g.finish(120)
@@ -38,8 +36,6 @@ def record(g):
 
 
 def misses(g):
-    """Ticks in which the look-ahead was wrong. A turn is shared among as many pictures as the last tick had. When there are fewer
-    in the next one, a part of the turn comes a tick late. Those ticks are counted apart."""
     off, late, before, frames = [], 0, 0, 0
     for mod, line in list(g.me.entries):
         if mod == "eyes" and line[:1].isdigit():
@@ -77,7 +73,6 @@ def flow_course(g):
 
 
 def legs(g):
-    """Cuts the run at each line that names the next place, and measures every walk."""
     found, start, goal, ticks, answer = [], None, None, [], ""
     for mod, line in list(g.me.entries):
         if mod == "eyes" and line[:1].isdigit():
@@ -93,7 +88,6 @@ def legs(g):
 
 
 def measure(goal, way, answer):
-    """Numbers of one walk. Turning is counted apart on land and in water."""
     land, wet, land_turn, wet_turn, still = 0.0, 0.0, 0.0, 0.0, 0
     for a, b in zip(way, way[1:]):
         far, turn = math.hypot(b.x - a.x, b.z - a.z), abs((b.yaw - a.yaw + 180) % 360 - 180)
@@ -146,7 +140,6 @@ COLOURS = ("red", "orange", "yellow", "lime", "light_blue", "blue", "purple", "m
 
 
 def blocks_in_the_air(g):
-    """Puts the player on the first block of the course and answers where one stands on the last."""
     g.calm()
     g.hover(g.me, 0.5, LANE + 30, 0.5)
     x, y, z = 0, LANE, 0
@@ -178,7 +171,6 @@ def parkour(g):
 
 
 def door(kind, x, z, *states):
-    """Both halves of a door that somebody who walks along the lane goes through."""
     said = ",".join(("facing=south", *states))
     return ((f"{kind}[half=lower,{said}]", x, 0, z, x, 0, z), (f"{kind}[half=upper,{said}]", x, 1, z, x, 1, z))
 

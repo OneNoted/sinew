@@ -1,6 +1,5 @@
 namespace eyes
 
-/// What happened since the last tick, and what is only looked up now and then.
 priv struct Seen { tick: u64 = 0, frames: u32 = 0, yaw: f32 = 0.0, most: f32 = 0.0, loaded: u32 = 0 }
 
 /// Writes one line a tick for `tools/live`: what the game itself says about the player, the keys, the camera and the chunks.

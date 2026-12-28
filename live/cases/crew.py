@@ -81,7 +81,6 @@ def outside_storage(world, mine):
 
 
 def crafted(world):
-    """The planks that went into tools after a death, and the tables, of which each may have left two planks as sticks."""
     bags = [stack for path in (world.folder / "players/data").glob("*.dat") for stack in tags(gzip.decompress(path.read_bytes())).get("Inventory", [])]
     count = lambda end: sum(stack.get("count", 1) for stack in bags if stack["id"].endswith(end))
     return count("_planks") + 4 * count("crafting_table") + 5 * count("wooden_axe"), count("crafting_table")

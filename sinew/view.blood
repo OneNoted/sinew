@@ -1,23 +1,17 @@
 namespace sinew
 
-/// What the view is doing: how fast it turns, and how much of the turn is left when nobody wishes anything else.
 @derive(Copy)
 priv struct Gaze {
     yaw: f32 = 0.0
     pitch: f32 = 0.0
     left_yaw: f32 = 0.0
     left_pitch: f32 = 0.0
-    /// Eighths of a turn between the view and the way the body walks.
     aside: i32 = 0
 }
 
-/// How much faster or slower the view may get in one tick, in degrees.
 const EASE: f32 = 6.0
-/// A place that is closer than this is reached without turning to it.
 const CLOSE: f64 = 2.5
 
-/// The part of a turn that a calm head makes in this tick. It speeds up, slows down in time and comes to rest at the end.
-/// When nothing is left to turn it slows down as well, instead of stopping dead.
 priv fn glide(yaw: f32, pitch: f32, was: Gaze, most: f32, ease: f32 = EASE) -> (f32, f32) {
     let far = std.f32.hypot(yaw, pitch)
     let brake = (std.f32.sqrt(ease * ease + 8.0 * ease * far) - ease) / 2.0
@@ -36,7 +30,6 @@ fn Bot.faces(mut bot: Bot, yaw: f64, drop: f64) {
     bot.tick.steady = true
 }
 
-/// True when the view rests, so that a click in this tick hits what the crosshair is on now. A view that still turns could carry it to the next block.
 priv fn calm(bot: Bot) -> bool { bot.kit.gaze.yaw == 0.0 && bot.kit.gaze.pitch == 0.0 }
 
 /// Turns the wish to look at a point into a calm turn, and the wish to walk to that point into the keys that fit the view.
@@ -83,8 +76,6 @@ priv fn turn_head(mut bot: Bot) -> (f32, f32) {
     (dy, dp)
 }
 
-/// Where the head turns while the body walks to a point, and how far off it may be before it moves at all.
-/// It follows a long straight, but not every corner: in front of a corner it only turns when the way leads elsewhere behind it.
 priv fn on_the_way(bot: Bot, point: marrow.Vec3d, yaw: f32, pitch: f32) -> (f32, f32, f32) {
     let tilt = if bot.tick.now.in_water { pitch } else { pitch - std.num.clamp(pitch, -8.0, 8.0) }
     if flat(bot.tick.now.feet, point) >= CLOSE { return (yaw, tilt, 3.0) }
@@ -97,13 +88,11 @@ priv fn on_the_way(bot: Bot, point: marrow.Vec3d, yaw: f32, pitch: f32) -> (f32,
     (onward, slope - std.num.clamp(slope, -8.0, 8.0), 40.0)
 }
 
-/// The nearest eighth of a turn, from -4 to 4. The last one stays until another one fits clearly better.
 priv fn eighths(yaw: f32, was: i32) -> i32 {
     if std.f32.abs(yaw - 45.0 * was.to_f32()) < 30.0 { return was }
     std.f32.round(yaw / 45.0).to_i32()
 }
 
-/// The keys that walk this many eighths of a turn beside the view, to the right when it is more than 0.
 priv fn keys_beside(aside: i32) -> u32 {
     let n = std.i32.abs(aside)
     let keys: u32 = if n <= 1 { 1u32 << marrow.ACTION_FORWARD } else if n >= 3 { 1u32 << marrow.ACTION_BACK } else { 0 }
@@ -111,7 +100,6 @@ priv fn keys_beside(aside: i32) -> u32 {
     keys | 1u32 << (if aside > 0 { marrow.ACTION_RIGHT } else { marrow.ACTION_LEFT })
 }
 
-/// A point the eye looks at after this turn. The guard reads the direction of the next step from it, so it never lies straight above or below.
 priv fn ahead(bot: Bot, dy: f32, dp: f32) -> marrow.Vec3d {
     let radians: f64 = std.f64.PI / 180.0
     let (sin, cos) = std.f64.sin_cos((bot.tick.now.yaw + dy).to_f64() * radians)

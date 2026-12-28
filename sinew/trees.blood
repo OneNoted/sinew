@@ -1,40 +1,30 @@
 namespace sinew
 
-/// The tree that is being cut.
 struct Tree {
     foot: Option<Pos> = .None
-    /// Everything that stood on the foot in the beginning, and what of it is still there.
     all: Vec<Pos> = []
     logs: Vec<Pos> = []
     edition: u64 = 0
-    /// Logs that vanished under the axe. One that shows up again was put back by the server.
     cut: Vec<Pos> = []
-    /// Logs nobody can get at.
     left: Vec<Pos> = []
-    /// Where a column of own blocks goes up, and how many it needs.
     tower: Option<Pos> = .None
     rise: i32 = 0
-    /// Set while the logs on the ground are picked up, because they are needed to go up.
     sweeps: bool = false
-    /// The body has been as close to the foot as it gets.
     came: bool = false
     swept: bool = false
     why: str = ""
 }
 
-/// How far the logs of a tree are looked for around its foot.
 const CROWN: i32 = 8
 const TALLEST: i32 = 34
 
 priv fn around_of(c: Pos, k: i32) -> Pos { c.plus(k % 3 - 1, k / 9 - 1, k / 3 % 3 - 1) }
 
-/// True when a log rests on something that is not part of a tree.
 priv fn rests(mut bot: Bot, log: Pos) -> bool needs { Body } {
     let below = log.down()
     !is_mine(bot, below) && stuff_at(mut bot, below) is .Solid | .Made
 }
 
-/// The logs of the same kind that touch each other, from one of them on.
 priv fn trunk_of(mut bot: Bot, from: Pos) -> Vec<Pos> needs { Body } {
     let wood = block_name(bot, from)
     let out: Vec<Pos> = [from]
@@ -60,8 +50,6 @@ priv fn is_earth(name: str) -> bool {
     false
 }
 
-/// True when logs grew there: nothing built touches them, and they do not stand on rock. Without leaves they are a stump or a fallen
-/// trunk, which is low and touches no rock at all.
 priv fn is_tree(mut bot: Bot, logs: [Pos]) -> bool needs { Body } {
     let (leaves, low, high): (u32, i32, i32) = (0, std.i32.MAX, std.i32.MIN)
     let (foot, rock) = (false, false)
@@ -83,7 +71,6 @@ priv fn is_tree(mut bot: Bot, logs: [Pos]) -> bool needs { Body } {
 const ACROSS: i32 = 17
 const GRID: u64 = 10_982
 
-/// Where a cell is in the small box around the foot of a tree.
 priv fn grid_slot(foot: Pos, c: Pos) -> Option<u64> {
     let (x, y, z) = (c.x - foot.x + CROWN, c.y - foot.y + 4, c.z - foot.z + CROWN)
     if x < 0 || y < 0 || z < 0 || x >= ACROSS || y >= TALLEST + 4 || z >= ACROSS { .None } else { .Some(((y * ACROSS + z) * ACROSS + x).to_u64()) }
@@ -94,9 +81,6 @@ priv fn log_in(grid: [u16], foot: Pos, c: Pos) -> Option<u64> {
     if grid[i] == 0 { .None } else { .Some(grid[i].to_u64() - 1) }
 }
 
-/// The logs that belong to a tree: what stands on its foot, and what hangs in the air around it.
-/// Where two trees touch, a log belongs to the foot it is closer to. The foot may be gone already.
-/// With `thick` the trunks right beside the foot belong to it too, as in a dark oak.
 fn tree_at(mut bot: Bot, foot: Pos, wood: u64, thick: bool) -> Vec<Pos> needs { Body } {
     let (logs, owner): (Vec<Pos>, Vec<u8>) = ([], [])
     let grid: Vec<u16> = Vec.filled(GRID, 0)
@@ -132,7 +116,6 @@ fn tree_at(mut bot: Bot, foot: Pos, wood: u64, thick: bool) -> Vec<Pos> needs { 
     [logs[i] for i in 0..logs.len() if owner[i] != 2]
 }
 
-/// Gives every log that touches one with an owner the same owner, step by step.
 priv fn spread_owner(foot: Pos, logs: [Pos], grid: [u16], mut owner: Vec<u8>, mut queue: Vec<u64>) {
     let at: u64 = 0
     while at < queue.len() {
@@ -146,7 +129,6 @@ priv fn spread_owner(foot: Pos, logs: [Pos], grid: [u16], mut owner: Vec<u8>, mu
     queue.clear()
 }
 
-/// The feet of the nearest trees among some logs. Trunks that stand together count once.
 fn feet_of(mut bot: Bot, logs: [Block]) -> Vec<Block> needs { Body } {
     let out: Vec<Block> = []
     for b in logs {
@@ -159,7 +141,6 @@ fn feet_of(mut bot: Bot, logs: [Block]) -> Vec<Block> needs { Body } {
     out
 }
 
-/// The ticks that one needed log of a tree costs, with the way to it, or nothing when it is no tree.
 fn price(mut bot: Bot, b: Block, need: u32) -> Option<f64> needs { Body } {
     let tree = tree_at(mut bot, b.at, hash_of(b.name), true)
     if !bot.rules.break_builds && !is_tree(mut bot, tree) { return .None }
@@ -171,7 +152,6 @@ fn price(mut bot: Bot, b: Block, need: u32) -> Option<f64> needs { Body } {
     .Some(ticks / gain)
 }
 
-/// Cuts a tree from its foot to its last log, also when more logs come together than asked for, so nothing hangs in the air.
 fn Bot.cut_tree(mut bot: Bot, foot: Block) needs { Body } fails { Stop } {
     let wood = hash_of(foot.name)
     let _ = bot.work<u32>("cut the tree at ${foot.at.text()}", 6000) { bot =>
@@ -254,7 +234,6 @@ priv fn fell(mut bot: Bot, foot: Pos, wood: u64, name: str, only: [Pos]) -> Step
     }
 }
 
-/// Tries the next place, and gives up on the rest of the tree when many did not work.
 priv fn elsewhere(mut bot: Bot, why: str) -> Step<u32> {
     if bot.kit.hands.stand is .Some(s) { bot.kit.hands.avoid.push(s.at) } else { bot.kit.hands.avoid.push(stands(bot)) }
     bot.kit.hands.stand = .None
@@ -272,7 +251,6 @@ priv fn give_up_rest(mut bot: Bot, why: str) {
     bot.kit.hands.avoid.clear()
 }
 
-/// The log that costs the least turning and cutting from here. The one that was begun comes first.
 priv fn best_aim(mut bot: Bot, blocks: Vec<Pos>, most: u32) -> Option<Aim> needs { Body } {
     let eye = eye_of(bot.tick.now.feet)
     if bot.kit.hands.aim is .Some(old) && blocks.contains(old.to) && aim_at(mut bot, eye, old.to, most) is .Some(a) { return .Some(a) }
@@ -286,7 +264,6 @@ priv fn best_aim(mut bot: Bot, blocks: Vec<Pos>, most: u32) -> Option<Aim> needs
     best
 }
 
-/// Decides what to do about logs that cannot be reached from any place around: go up on own blocks or leave them.
 priv fn no_stand(mut bot: Bot, foot: Pos, todo: [Pos], name: str) -> Step<u32> needs { Body } {
     if bot.kit.hands.tree.logs.is_empty() { give_up_tower(mut bot); return .More { why: "leaving my own blocks" } }
     if !bot.kit.hands.tree.came {
@@ -315,13 +292,11 @@ priv fn no_stand(mut bot: Bot, foot: Pos, todo: [Pos], name: str) -> Step<u32> n
     .More { why: "leaving the rest" }
 }
 
-/// Own blocks that cannot be taken back stay in the memory of `clean_up`.
 priv fn give_up_tower(mut bot: Bot) {
     for i in 0..bot.kit.hands.placed.len() { bot.kit.hands.placed[i].tower = false }
     bot.note("could not take back all of my own blocks")
 }
 
-/// The column from which a log can be reached with the fewest own blocks. The lowest log that has one comes first.
 priv fn plan_tower(mut bot: Bot, todo: [Pos]) -> Option<(Pos, i32)> needs { Body } {
     let logs = [c for c in todo]
     logs.sort_by { a, b => if a.y < b.y { .Less } else if a.y > b.y { .Greater } else { .Equal } }
@@ -349,7 +324,6 @@ priv fn column_to(mut bot: Bot, around: Vec<(Pos, u32)>, log: Pos) -> Option<(Po
 
 const FILLERS: [str; 8] = ["dirt", "cobblestone", "cobbled_deepslate", "netherrack", "andesite", "granite", "diorite", "tuff"]
 
-/// The slot of blocks that may be used to go up, when there are enough of them.
 priv fn material(mut bot: Bot, name: str, need: u32) -> Option<u32> needs { Body } {
     if bag_count(hash_of(name)) >= need { return slot_with(hash_of(name)) }
     for filler in FILLERS { if bag_count(hash_of(filler)) >= need { return slot_with(hash_of(filler)) } }
@@ -368,7 +342,6 @@ priv fn to_the_tower(mut bot: Bot, base: Pos, here: Pos, name: str) -> Step<u32>
     }
 }
 
-/// Goes one block up on an own block: jump, and put it under the feet.
 priv fn go_up(mut bot: Bot, name: str) -> Step<u32> needs { Body } {
     let slot = material(mut bot, name, 1)
     if slot is .None && bot.kit.hands.fill is .None { bot.kit.hands.tree.tower = .None; return .More { why: "no more blocks to stand on" } }

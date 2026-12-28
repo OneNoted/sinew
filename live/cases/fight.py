@@ -15,7 +15,6 @@ def night(g):
 
 
 def forest_of_one(g):
-    """A tree and a chest at night, and a woodcutter who has just begun."""
     night(g)
     g.tell("setblock -3 151 0 chest", "setblock 0 150 6 dirt", "fill 0 151 6 0 154 6 oak_log",
            "fill -2 153 4 2 155 8 oak_leaves keep")

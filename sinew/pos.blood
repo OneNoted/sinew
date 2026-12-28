@@ -50,7 +50,6 @@ pub struct Now {
     pub target: Option<Pos> = .None
     priv swimming: bool = false
     priv bumps: bool = false
-    /// False when the bag is empty.
     priv carries: bool = false
     priv vel: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }
 }
@@ -58,17 +57,11 @@ pub struct Now {
 /// Where a walk should end. A goal is a question about a place, so arriving anywhere that fits is arriving.
 @derive(Copy, Eq, Show, std.Json)
 pub enum Goal {
-    /// Stand on this block position.
     On { to: Pos }
-    /// Be at most `within` blocks away.
     Near { to: Pos, within: u32 }
-    /// Stand where the hand reaches this block and the eye sees it.
     Reach { to: Pos }
-    /// Follow this entity up to `within` blocks.
     Beside { who: u64, within: u32 }
-    /// Any height at this column.
     Column { x: i32, z: i32 }
-    /// Get at least this far away.
     AwayFrom { from: Pos, blocks: u32 }
 }
 

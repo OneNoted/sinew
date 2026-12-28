@@ -3,7 +3,6 @@ namespace sinew
 const ROOT2: f64 = 1.4142135623730951
 /// Ticks for one block of a way over land, jump after jump. A sprint alone takes 3.56.
 const SPRINT: f64 = 3.0
-/// Extra ticks for a step up. A step down costs nothing, because a jump over it goes that much further.
 const JUMP: f64 = 2.6
 
 fn Goal.text(g: Goal) -> str {
@@ -17,7 +16,6 @@ fn Goal.text(g: Goal) -> str {
     }
 }
 
-/// The one place the goal is about, when it has one.
 fn Goal.spot(g: Goal) -> Option<Pos> {
     match g {
         .On { to } | .Reach { to } => .Some(to),
@@ -26,7 +24,6 @@ fn Goal.spot(g: Goal) -> Option<Pos> {
     }
 }
 
-/// True when standing in `c` is arriving.
 fn Goal.met(g: Goal, ground: Ground, c: Pos) -> bool {
     match g {
         .On { to } => c == to,

@@ -13,7 +13,6 @@ OUT = WORK / "release"
 
 
 def alone(name):
-    """The registry builds a mod only when it needs no other one, so the mod brings the library along as a folder of its own."""
     folder = stage([name] if name != "sinew" else [], OUT / "stage")
     if name != "sinew":
         (folder / "sinew/marrow.blood").unlink()

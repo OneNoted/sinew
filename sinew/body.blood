@@ -36,7 +36,6 @@ pub service Body {
     priv fn mods_mask() -> u8
     priv fn mouse_buttons() -> u32
     priv fn mouse_pos() -> (f32, f32)
-    /// Nanoseconds of a clock that never goes back, for the time a tick may take.
     priv fn now_ns() -> u64
     priv fn player_dim(player_id: u32) -> i32
     priv fn player_item_details(player_id: u32, slot: u16) -> Option<marrow.ItemDetails>

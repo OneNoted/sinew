@@ -1,6 +1,5 @@
 namespace sinew
 
-/// An item on the ground, and the tick from which it can be picked up.
 @derive(Copy)
 priv struct Drop { id: ai.EntityId, item: u64, at: marrow.Vec3d, from: u64 }
 
@@ -25,7 +24,6 @@ pub struct Stage {
     priv crates: Vec<Crate> = []
     priv grid: Vec<marrow.StackHandle> = []
     priv table: bool = false
-    /// The box whose screen is open.
     priv open: Option<u64> = .None
     priv repairs: Vec<Repair> = []
     priv slides: Vec<Slide> = []
@@ -72,7 +70,6 @@ pub fn Stage.put(mut g: Stage, name: str, at: Pos) {
     provide { marrow.SimHost(g.sim) } { marrow.WorldWrite.set_block(0, at.x, at.y, at.z, state) }
 }
 
-/// Fills a box with a block. Both corners belong to it. "air" makes it empty.
 fn Stage.build(mut g: Stage, name: str, low: Pos, high: Pos) {
     let state = if name == "air" { 0 } else { g.state(name) }
     provide { marrow.SimHost(g.sim) } {
@@ -88,7 +85,6 @@ pub fn Stage.give(mut g: Stage, slot: u32, item: str, count: u32) {
     g.sim.with_mutex { st => st.players[0].inv[slot.to_u64()] = marrow.StackHandle { key, amount: count.to_i64(), aux_val: 0 } }
 }
 
-/// Lays an item on the ground.
 fn Stage.lay(mut g: Stage, item: str, at: Pos) { let _ = g.state(item); provide { marrow.SimHost(g.sim) } { g.drop(hash_of(item), marrow.Vec3d { y: at.y.to_f64() + 0.1, ..at.middle() }) } }
 
 /// Sets the food bar.
@@ -142,7 +138,6 @@ fn Stage.state(mut g: Stage, name: str) -> u32 {
     id
 }
 
-/// A click with a bucket. The game does this before it moves the body. The stage knows only the look straight down.
 priv fn Stage.pours(mut g: Stage, pitch: f64) needs { marrow.WorldRead, marrow.WorldWrite } {
     let slot = g.slot.to_u64()
     let item = g.sim.with_mutex { st => st.players[0].inv[slot].key.bits }
@@ -159,7 +154,6 @@ priv fn Stage.pours(mut g: Stage, pitch: f64) needs { marrow.WorldRead, marrow.W
     g.sim.with_mutex { st => st.players[0].inv[slot] = marrow.StackHandle { key: resource.ResourceKey { bits: hash_of(if full { "bucket" } else { "water_bucket" }) }, amount: 1, aux_val: 0 } }
 }
 
-/// The thin box of a ladder at the side of the wall that carries it.
 priv fn rungs(name: str) -> Vec<f32> {
     if name.contains("north") { return [0.0, 0.0, 0.8125, 1.0, 1.0, 1.0] }
     if name.contains("south") { return [0.0, 0.0, 0.0, 1.0, 1.0, 0.1875] }
@@ -167,7 +161,6 @@ priv fn rungs(name: str) -> Vec<f32> {
     [0.0, 0.0, 0.0, 0.1875, 1.0, 1.0]
 }
 
-/// Lets an item fall from a place until something stops it. One that falls out of the world is gone.
 fn Stage.drop(mut g: Stage, item: u64, at: marrow.Vec3d) needs { marrow.WorldWrite } {
     let spot = at
     for _ in 0..40 {

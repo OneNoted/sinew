@@ -33,7 +33,6 @@ pub struct Play {
 @derive(Copy, Eq, std.Json)
 priv enum Mode {
     Off
-    /// Somebody else's server. The key has to be pressed a second time.
     Asking
     Running
     Paused
@@ -44,37 +43,27 @@ priv struct Run {
     key: u32 = 0
     mode: Mode = .Off
     note: str = ""
-    /// True when the job ended without doing its work.
     failed: bool = false
-    /// Ticks until the question for the second press is over.
     patience: u32 = 0
     heard: u64 = 0
     ticks: u64 = 0
-    /// The view the bot asked for, and how far the real one drifted from it.
     view: Option<(f32, f32)> = .None
     pull: f32 = 0.0
-    /// The tick of the last line in chat, 0 before the first one.
     spoke: u64 = 0
     cost: Cost = Cost {}
     recovery: Recovery = Recovery {}
 }
 
-/// The time the ticks of a job took, without the first second.
 priv struct Cost {
-    /// Ticks since the start or the last reload.
     ticks: u32 = 0
-    /// How many ticks took this many times 50 microseconds.
     counts: Vec<u32> = []
     slowest: u64 = 0
-    /// What the slowest tick was doing.
     during: str = ""
 }
 
-/// A turn that the next frames still have to make, in even parts.
 @derive(Copy)
 priv struct Turn { yaw: f32 = 0.0, pitch: f32 = 0.0, frames: u32 = 0 }
 
-/// What the verbs of the library know about the world and the body. None of it is saved.
 struct Kit {
     dim: i32 = 0
     ground: Ground = Ground {}
@@ -100,10 +89,8 @@ struct Kit {
     drift: f64 = 0.0
     off: f64 = 0.0
     held: u32 = 0
-    /// The part of the turn that the frames of this tick still have to make.
     turn: Turn = Turn {}
     frames: u32 = 0
-    /// The frames of the tick before that.
     frames_before: u32 = 0
     gaze: Gaze = Gaze {}
     splash: Splash = Splash {}
@@ -113,24 +100,17 @@ struct Kit {
     sure: u32 = SURE
 }
 
-/// What the bot did to the screen and the hotbar itself. Everything else there was the player.
 @derive(Copy)
 priv struct Hand {
-    /// False until the first look. What is open and in the hand then was there before.
     seen: bool = false
-    /// Ticks since a container opened, 0 when none is open.
     open: u32 = 0
-    /// The block whose screen the bot opened.
     box: Option<Pos> = .None
-    /// True while any screen is open, and whether the bot was the one who opened it.
     shown: bool = false
     own: bool = false
     cursor: [f32; 2] = [0.0; 2]
     slot: Option<u32> = .None
-    /// Ticks since the bot pressed a key that opens something and since it changed the slot.
     used: u32 = 1000
     slotted: u32 = 1000
-    /// True when the bot itself closed the container.
     closes: bool = false
 }
 
@@ -160,7 +140,6 @@ pub fn Bot.advance(mut bot: Bot, name: str, o: Play, script: (mut Bot) -> Result
     bot.speak()
 }
 
-/// Notes the time of one tick: looking at the world, the script, and moving the body.
 priv fn Bot.clock(mut bot: Bot, world: u64, script: u64, body: u64) {
     let took = world + script + body
     if bot.run.mode != .Running { return }
@@ -174,7 +153,6 @@ priv fn Bot.clock(mut bot: Bot, world: u64, script: u64, body: u64) {
     }
 }
 
-/// The time of the ticks as a line for the log.
 priv fn Cost.text(c: Cost) -> str {
     let (all, half, slow, seen): (u32, u64, u32, u32) = (0, 0, 0, 0)
     for n in c.counts { all += n }
@@ -266,8 +244,6 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
     true
 }
 
-/// True when the key is meant for this script. While the player has a screen open his keys belong to that, so a K in a name starts nothing.
-/// Of two scripts with the same key only the first one gets it.
 priv fn Bot.listens(mut bot: Bot, name: str, key: u32, mine: bool) -> bool needs { Body } {
     let his = bot.kit.hand.own || bot.kit.hand.box.is_some()
     if Body.gui_screen_open() && !(mine && his && Body.menu_info().is_some()) { return false }
@@ -281,7 +257,6 @@ priv fn Bot.listens(mut bot: Bot, name: str, key: u32, mine: bool) -> bool needs
     true
 }
 
-/// Starts a script. On somebody else's server the first press only asks, because many servers forbid this.
 priv fn Bot.begin(mut bot: Bot, name: str, o: Play) needs { Body } {
     let where = server()
     if where != "" && !bot.agreed.contains(where) {
@@ -298,7 +273,6 @@ priv fn Bot.begin(mut bot: Bot, name: str, o: Play) needs { Body } {
     Body.log(.Info, "$name started")
 }
 
-/// Forgets the job. What stays are the big arrays, the servers the player agreed to and the blocks `clean_up` has to take back.
 fn Bot.starts_over(mut bot: Bot, move run: Run) {
     let Bot { agreed, keys, kit, .. } = std.mem.replace(mut bot, Bot {})
     let Kit { ground, plan, book, hands, sure, .. } = move kit
@@ -309,18 +283,14 @@ fn Bot.starts_over(mut bot: Bot, move run: Run) {
     bot.kit.plan.forget()
 }
 
-/// Room for the block states of the game. A mod may add more, then the list grows.
 const STATES: u64 = 32_768
-/// Sections of the planner that are made before the first walk.
 const PAGES: u64 = 64
 
-/// Makes the big arrays while nothing runs, one in a tick, so the start does not stutter.
 priv fn Bot.warm(mut bot: Bot) {
     if bot.kit.ground.land.shapes.all.is_empty() { bot.kit.ground.land.shapes.all = Vec.filled(STATES, Shape {}); return }
     if bot.kit.plan.nodes.len() < PAGES { bot.kit.plan.nodes.push(Vec.filled(NODE_PAGE, Node {})) }
 }
 
-/// The address of the server when it is somebody else's, and nothing in single player or on this machine.
 priv fn server() -> str needs { Body } {
     let raw: [u8; 512] = [0; 512]
     let n = std.num.min(Body.server_address(mut raw).to_u64(), 512)
@@ -352,7 +322,6 @@ fn Bot.stop_for(mut bot: Bot, why: str, failed: bool) needs { Body } {
     bot.starts_over(Run { name: bot.run.name.clone(), note: why.clone(), failed })
 }
 
-/// Lets go of every key. The step that was running starts again when it gets the body back.
 fn Bot.rest(mut bot: Bot) needs { Body } {
     for action in 0..=marrow.ACTION_USE { Body.action_set_held(action, false) }
     bot.kit.held = 0
@@ -383,7 +352,6 @@ priv fn Bot.settle(mut bot: Bot, end: Result<(), Stop>) needs { Body } {
     }
 }
 
-/// Guards the wishes of this tick and hands them to the game. This is the only place that writes input.
 priv fn Bot.send(mut bot: Bot) needs { Body } {
     breathe(mut bot)
     if bot.rules.defends { lower_eyes(mut bot) }
@@ -408,9 +376,6 @@ priv fn Bot.send(mut bot: Bot) needs { Body } {
     pose(mut bot)
 }
 
-/// Reads the player into `bot.tick.now` and clears the wishes. Answers false when there is no player.
-/// Whoever is moved by the game, into a bed or by a command, may look elsewhere then. That is no hand of the player.
-/// On some servers the dead come back at once. Then he is elsewhere in good health and has lost what he had.
 priv fn sense(mut bot: Bot) -> bool needs { Body } {
     let .Some(v) = Body.player_vitals(ME) else { return false }
     let feet = if Body.player_pose(ME) is .Some(p) { p.0 } else { Body.player_pos(ME) }
@@ -452,7 +417,6 @@ priv fn carries_something() -> bool needs { Body } {
     false
 }
 
-/// True in the tick in which the player opened a screen. One that comes up within five seconds after the bot used something is the bot's.
 priv fn Bot.opened(mut bot: Bot) -> bool needs { Body } {
     let open = Body.gui_screen_open()
     if std.mem.replace(mut bot.kit.hand.shown, open) || !open { return false }
@@ -460,7 +424,6 @@ priv fn Bot.opened(mut bot: Bot) -> bool needs { Body } {
     !bot.kit.hand.own
 }
 
-/// True when the player touched something and has control again. A held key of the bot does not count.
 priv fn Bot.touched(mut bot: Bot) -> bool needs { Body } {
     bot.kit.hand.used += 1
     bot.kit.hand.slotted += 1
@@ -486,7 +449,6 @@ priv fn Bot.touched(mut bot: Bot) -> bool needs { Body } {
     bot.run.pull > 4.0
 }
 
-/// In front of an open container every key, every click and every move of the mouse is the player.
 priv fn Bot.touched_screen(mut bot: Bot) -> bool needs { Body } {
     let (x, y) = Body.mouse_pos()
     let was = std.mem.replace(mut bot.kit.hand.cursor, [x, y])
@@ -496,7 +458,6 @@ priv fn Bot.touched_screen(mut bot: Bot) -> bool needs { Body } {
     any_key(bot.run.key)
 }
 
-/// True when the player just pressed a key of the keyboard, other than the one of the script and shift.
 priv fn any_key(own: u32) -> bool needs { Body } {
     for key in 32..349u32 { if key != own && key != marrow.KEY_LEFT_SHIFT && key != marrow.KEY_RIGHT_SHIFT && Body.key_just_pressed(key) { return true } }
     false
@@ -506,7 +467,6 @@ priv fn typing() -> bool needs { Body } { Body.gui_screen_open() && Body.menu_in
 
 priv fn here_of(bot: Bot) -> Pos { pos_of(bot.tick.now.feet) }
 
-/// True when it is safe to change plans: on the ground or in water, not in the middle of a jump.
 priv fn settled(bot: Bot) -> bool { bot.tick.now.on_ground || bot.tick.now.in_water || bot.kit.ground.holds(here_of(bot)) && std.f64.abs(bot.tick.now.vel.y) < 0.1 }
 
 priv fn turn_to(bot: Bot, to: marrow.Vec3d) -> (f32, f32) {
@@ -523,7 +483,6 @@ fn Bot.note(mut bot: Bot, line: str) { bot.notes.push(line.clone()) }
 @derive(std.Json)
 priv struct Saved { name: str, key: u32, mode: Mode, note: str, heard: u64, ticks: u64, job: Lane, shunned: Vec<Pos>, box: Option<Pos>, placed: Vec<Placed>, agreed: Vec<str>, top: f64 = -1.0e9, splash: Splash = Splash {}, trail: Vec<Pos> = [] }
 
-/// Most bytes that Marrow carries over a reload, with a little room.
 const LUGGAGE: u64 = 65_000
 
 /// Call it from `on_state_save`. A script then goes on after a hot reload, also when it was edited.

@@ -8,7 +8,6 @@ MINUTES = 15
 
 
 def pauses(g):
-    """Every time he did nothing for a second or longer: the seconds, and what the log says about it."""
     found, still, before, why, since = [], 0, None, "", 0
     for mod, line in list(g.me.entries):
         if mod != "eyes":

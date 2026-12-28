@@ -1,6 +1,5 @@
 namespace live
 
-/// One leg of a course: keys as a mask, the view, and where or when the leg ends.
 @derive(Copy)
 priv struct Leg { keys: u32, yaw: f32 = 0.0, pitch: f32 = 0.0, z: f64 = 1.0e9, ticks: u32 = 400, beat: u32 = 0 }
 

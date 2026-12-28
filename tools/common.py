@@ -65,7 +65,6 @@ def marrow(*args):
 
 
 def release():
-    """What `tools/sdk` fetched: the version of Marrow and the Minecraft and Blood it belongs to."""
     file = MARROW / "release.json"
     if not file.exists() or not (SDK / "from.txt").exists():
         stop("Marrow is missing. Run tools/sdk.")
@@ -73,7 +72,6 @@ def release():
 
 
 def run(command, gigabytes=0, **more):
-    """Runs a command. One that needs memory waits for its turn with SINEW_ROOM, unless this program had its turn already."""
     env = environment()
     if gigabytes and not env.get("SINEW_HAS_ROOM"):
         room = shlex.split(setting("SINEW_ROOM"))
@@ -91,7 +89,6 @@ def packages():
 
 
 def versions():
-    """Marrow moves on every day. When it is for another Minecraft, this names the files to change."""
     marrow, found = release(), []
     for name, folder in packages().items():
         if f'mc: ["{marrow["mc"]}"]' not in (folder / "marrow.blood").read_text():
@@ -100,9 +97,6 @@ def versions():
 
 
 def stage(names, folder, edits=(), alone=False):
-    """Copies the library and the mods into one folder without tests, the way `marrow fuse` wants them.
-
-    A name with a dot, such as `cookbook.echo`, is a single script from any file of that folder. It gets the frame of the lumberjack."""
     shutil.rmtree(folder, ignore_errors=True)
     known = packages()
     for name in ["sinew", *names]:
@@ -130,14 +124,12 @@ def stage(names, folder, edits=(), alone=False):
 
 
 def only(names):
-    """Two mods do not know of each other, so two scripts in two mods would both move the player."""
     if len(names) > 1:
         stop("one pack holds one mod. To have several scripts in the game, give each its own line and key in hooks.blood, see the readme.")
     return names
 
 
 def frame(folder, name):
-    """Makes a new mod with everything a script needs around it. The lumberjack is the pattern."""
     shutil.copytree(ROOT / "lumberjack", folder, ignore=shutil.ignore_patterns("*tests.blood"))
     for path in folder.glob("*.blood"):
         path.write_text(path.read_text().replace("lumberjack", name).replace("Lumberjack", title(name)))
@@ -179,7 +171,6 @@ def fuse(folder, out):
 
 
 def reload(folder, game):
-    """Compiles a folder of mods and loads it into a running game."""
     return run(marrow("dev", folder, "--game-dir", Path(game).absolute(), "--sdk", SDK, "--db", WORK / "fuse", "--once"), capture_output=True, cwd=WORK)
 
 

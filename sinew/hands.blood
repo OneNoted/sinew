@@ -1,61 +1,45 @@
 namespace sinew
 
-/// What the hand remembers. The first part belongs to the running step, the rest to the whole job.
 struct Hands {
     gone: u32 = 0
-    /// Something fell into the place of the broken block.
     slides: bool = false
-    /// The tick in which a walk has taken too long.
     until: u64 = 0
-    /// Every time a broken block came back, and the tick until which the hand waits for the server.
     back: Vec<Pos> = []
     hold: u64 = 0
     wrong: u32 = 0
     busy: u32 = 0
     spent: u32 = 0
-    /// The block that is being broken, and the crosshair point for it.
     work: Option<Pos> = .None
     aim: Option<Aim> = .None
     stand: Option<Stand> = .None
-    /// The next tick in which a better place to stand is looked for.
     again: u64 = 0
-    /// Places that did not work out, and items that nobody can get at.
     avoid: Vec<Pos> = []
     lost: Vec<u64> = []
-    /// The item that is being picked up, and the cell to pick it up from.
     item: u64 = 0
     path: Option<Pos> = .None
-    /// Leaves that carry an item. Without them it falls down.
     under: Option<Pos> = .None
-    /// The way through the leaves that is being cut, how many leaves there were, and whether that is the way to go now.
     lane: Vec<Pos> = []
     leads: Pos = Pos { x: 0, y: -999, z: 0 }
     lane_ticks: u32 = 0
     leaf: Option<Pos> = .None
     thicket: u32 = 0
     hacks: bool = false
-    /// The free cells around when that began. Many more mean that the body is through.
     room: u64 = 0
-    /// Where the last walk found no way, and how often that was.
     lost_at: Pos = Pos { x: 0, y: -999, z: 0 }
     losses: u32 = 0
-    /// The trees that are compared, and the best one so far.
     found: Vec<Block> = []
     best: Option<Block> = .None
     least: f64 = 0.0
     tree: Tree = Tree {}
-    /// The cell under the feet that the next own block goes into.
     fill: Option<Pos> = .None
     kinds: Vec<Stuff> = []
     placed: Vec<Placed> = []
     pressed: Option<Press> = .None
-    /// The newest line of the game when the use key was pressed.
     heard: u64 = 0
     crowd: u32 = 0
     mines: bool = false
 }
 
-/// Forgets the last step and keeps what the whole job needs.
 fn Hands.start(mut h: Hands) {
     let fresh = Hands {}
     std.mem.swap(mut fresh.kinds, mut h.kinds)
@@ -81,7 +65,6 @@ pub struct Gather {
     pub height: u32 = 160
 }
 
-/// What one round of `collect` brought. `left` items around `at` lie where he could not get them.
 @derive(Copy, std.Json)
 priv struct Catch { got: i64 = 0, left: u32 = 0, tried: bool = true, at: Pos = Pos { x: 0, y: 0, z: 0 } }
 
@@ -148,7 +131,6 @@ priv fn Bot.work_at(mut bot: Bot, block: Block, item: str) -> u32 needs { Body }
     bot.pick(item, block.at)?
 }
 
-/// Picks the block that is the quickest to get at. Of trees it takes the one that gives the most for the time.
 priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) -> Block needs { Body } fails { Stop } {
     bot.drive<Block>("find $source", 800) { bot =>
         if bot.fresh { bot.kit.hands.start() }
@@ -193,7 +175,6 @@ priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) 
     }?
 }
 
-/// Looks at two more trees and answers with the cheapest one when all were looked at.
 priv fn Bot.compare(mut bot: Bot, item: str, count: u32, source: str, radius: u32) -> Step<Block> needs { Body } {
     let need = std.u32.saturating_sub(count, bot.items(item).count())
     for _ in 0..2 {
@@ -208,7 +189,6 @@ priv fn Bot.compare(mut bot: Bot, item: str, count: u32, source: str, radius: u3
     .More { why: "comparing trees" }
 }
 
-/// True when air or a plant is on one side of a block.
 priv fn open_side(mut bot: Bot, c: Pos) -> bool needs { Body } {
     for side in sides(c) { if stuff_at(mut bot, side) is .Free | .Plant | .Leaves { return true } }
     false
@@ -228,7 +208,6 @@ priv fn Bot.shun(mut bot: Bot, at: Pos, why: str) fails { Stop } {
 /// Walks to the items that lie within 5 blocks of a place. One without a way to it is left.
 pub fn Bot.pick_up(mut bot: Bot, at: Pos, item: str = "*") needs { Body } fails { Stop } { let _ = bot.pick(item, at)? }
 
-/// Picks up one kind of item around a place, leaves the rest where it is and answers how many nobody can get at.
 fn Bot.pick(mut bot: Bot, item: str, at: Pos) -> u32 needs { Body } fails { Stop } {
     bot.work<u32>("pick up $item at ${at.text()}", 900) { bot =>
         if bot.fresh { bot.kit.hands.start() }
@@ -237,7 +216,6 @@ fn Bot.pick(mut bot: Bot, item: str, at: Pos) -> u32 needs { Body } fails { Stop
     }?
 }
 
-/// One tick of picking up what lies around a place. Answers how many nobody can get at.
 fn sweep(mut bot: Bot, at: Pos, want: Items) -> Step<u32> needs { Body } {
     let .Some(d) = drop_near(bot, at, want) else {
         bot.tick.phase += 1
@@ -302,7 +280,6 @@ fn sweep(mut bot: Bot, at: Pos, want: Items) -> Step<u32> needs { Body } {
     }
 }
 
-/// True when leaves close to an item may be what keeps him from it. A low branch leaves room for the item but not for him.
 priv fn leaves_by(mut bot: Bot, c: Pos) -> bool needs { Body } {
     for y in -1..3i32 { for z in -2..3i32 { for x in -2..3i32 { if stuff_at(mut bot, c.plus(x, y, z)) is .Leaves { return true } } } }
     false
@@ -339,7 +316,6 @@ priv fn food_slot() -> Option<u32> needs { Body } {
     .None
 }
 
-/// Says why a block must stay where it is.
 priv fn must_stay(mut bot: Bot, to: Pos, name: str, mining: bool) -> Option<(Kind, str)> needs { Body } {
     if is_mine(bot, to) { return .None }
     if !mining && !bot.rules.break_builds {
@@ -374,10 +350,8 @@ fn came_back(mut bot: Bot, c: Pos) -> bool {
     times > 2
 }
 
-/// Ticks a broken block has to stay away. The server needs a moment to say no.
 const SURE: u32 = 4
 
-/// True when something above an empty cell falls into it or is about to.
 priv fn comes_down(mut bot: Bot, to: Pos) -> bool needs { Body } {
     let above = bot.kit.ground.state(to.up()) ?? 0
     if bot.kit.hands.gone < 40 && bot.kit.ground.land.shapes.of(above).falls { return true }
@@ -420,10 +394,8 @@ priv fn no_tool(name: str) -> str {
     if first == 0 { "$name gives nothing without a $kind, and there is none in the bag" } else { "$name gives nothing without a ${TIERS[first]}_$kind or a better one" }
 }
 
-/// True when the body swims. Digging takes five times as long then, so a place on the ground is worth a walk.
 fn afloat(bot: Bot) -> bool { bot.tick.now.in_water && !bot.tick.now.on_ground }
 
-/// Breaks what the crosshair has to meet: first what is soft in front, then the block of `hands.aim`. Answers why when it cannot.
 fn strike(mut bot: Bot, mining: bool = false) -> Option<(Kind, str)> needs { Body } {
     let .Some(aim) = bot.kit.hands.aim else { return .None }
     let seen = bot.tick.now.target
@@ -465,7 +437,6 @@ fn strike(mut bot: Bot, mining: bool = false) -> Option<(Kind, str)> needs { Bod
     .None
 }
 
-/// One tick of cutting a leaf block close by. Answers false when the hand cannot get at it.
 fn cut_leaves(mut bot: Bot, c: Pos) -> bool needs { Body } {
     if bot.tick.now.target == .Some(c) { bot.tick.press(marrow.ACTION_ATTACK); return true }
     let .Some(a) = aim_at(mut bot, eye_of(bot.tick.now.feet), c, 0) else { return false }
@@ -473,13 +444,11 @@ fn cut_leaves(mut bot: Bot, c: Pos) -> bool needs { Body } {
     strike(mut bot).is_none()
 }
 
-/// Walks, and cuts the leaves that are in the way of the head.
 fn go(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
     if settled(bot) && stuff_at(mut bot, here_of(bot).up()) is .Leaves && cut_leaves(mut bot, here_of(bot).up()) { return .More { why: "cutting the leaves around my head" } }
     walk(mut bot, to)
 }
 
-/// Walks, and when no way leads there it cuts one through the leaves, such as those of the tree it just felled.
 fn go_through(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
     let here = stands(bot)
     let spot = match to { .Column { x, z } => at(x, here.y, z), .AwayFrom { from, .. } => at(here.x * 2 - from.x, here.y, here.z * 2 - from.z), _ => to.spot() ?? here }
@@ -507,13 +476,11 @@ fn go_through(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
     .More { why: "cutting a way through the leaves" }
 }
 
-/// True when leaves are what ends some of the ways to go.
 priv fn among_leaves(mut bot: Bot, around: Vec<(Pos, u32)>) -> bool needs { Body } {
     for (c, _) in around { for (dx, dz) in SIDES[0..4] { for y in 0..2i32 { if stuff_at(mut bot, c.plus(dx, y, dz)) is .Leaves { return true } } } }
     false
 }
 
-/// Why the hand has to wait: the body is in the air, or the world around was not read yet.
 fn not_yet(mut bot: Bot) -> Option<str> needs { Body } {
     if !settled(bot) {
         if bot.kit.legs.ran + 1 < bot.run.ticks { return .Some("landing") }
@@ -523,7 +490,6 @@ fn not_yet(mut bot: Bot) -> Option<str> needs { Body } {
     if bot.tick.ticks < 60 && !bot.kit.ground.knows(here_of(bot), 6) { .Some("looking around") } else { .None }
 }
 
-/// Walks until the hand can work on a block. Answers nothing when it can, and `hands.aim` then says how.
 fn come_close(mut bot: Bot, to: Pos, mining: bool = false) -> Option<Step<bool>> needs { Body } {
     if not_yet(mut bot) is .Some(why) { return .Some(.More { why }) }
     let here = stands(bot)
@@ -555,14 +521,12 @@ fn come_close(mut bot: Bot, to: Pos, mining: bool = false) -> Option<Step<bool>>
     .Some(.More { why: "stepping closer to ${to.text()}" })
 }
 
-/// Walks straight towards a point that is less than two blocks away. The view need not turn to it.
 fn nudge(mut bot: Bot, to: marrow.Vec3d) {
     if flat(bot.tick.now.feet, to) < 0.1 { return }
     bot.tick.look(marrow.Vec3d { y: bot.tick.now.feet.y + EYE - 0.4, ..to })
     bot.tick.press(marrow.ACTION_FORWARD)
 }
 
-/// An item on the ground.
 @derive(Copy)
 struct Dropped { id: u64, item: u64, pos: marrow.Vec3d, falls: bool }
 

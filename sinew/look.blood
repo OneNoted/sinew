@@ -59,36 +59,27 @@ pub fn Bot.health(mut bot: Bot) -> f32 fails { Stop } { bot.drive<f32>("health",
 /// Food now, 20 is full.
 pub fn Bot.food(mut bot: Bot) -> u32 fails { Stop } { bot.drive<u32>("food", 1) { bot => .Done { value: bot.tick.now.food } }? }
 
-/// The block state at a place. The piece of the world around the player comes first, so everything in one tick sees the same.
 fn state_at(bot: Bot, c: Pos) -> u32 needs { Body } { bot.kit.ground.state(c) ?? Body.get_block(bot.kit.dim, c.x, c.y, c.z) }
 
 priv fn block_name(bot: Bot, at: Pos) -> str needs { Body } { short(state_name(state_at(bot, at))) }
 
 priv fn nearer(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
 
-/// A search that looks at a few sections of the world in each tick, the nearest first.
 struct Scan {
     home: Pos = Pos { x: 0, y: 0, z: 0 }
-    /// The lowest cells of the sections that are left and how close they come, the nearest one at the end.
     left: Vec<(f64, Pos)> = []
-    /// The states that were met, and whether their name fits.
     known: Map<u32, str> = Map.new()
     hits: Vec<(f64, u32, Pos)> = []
     beyond: f64 = 1.0e9
 }
 
-/// Sections looked through in one tick.
 const PIECES: u32 = 20
 
-/// One tick of a search for blocks with one of these names. It begins with the step it belongs to. Answers when it is over.
-/// What is more than `beyond` blocks farther than the first hit is not waited for.
 priv fn search(mut bot: Bot, what: [str], o: Search, count: u32, beyond: f64 = 1.0e9) -> Option<Vec<Block>> needs { Body } {
     if bot.fresh { bot.kit.scan = Scan { home: here_of(bot), left: sections(here_of(bot), o), beyond } }
     if bot.kit.scan.work(bot.kit.ground, what, o, count, bot.kit.shunned, bot.tick.ticks < 60) { .Some(bot.kit.scan.blocks()) } else { .None }
 }
 
-/// Looks through some sections and answers whether the search is over. It is, too, when nothing nearer can be left.
-/// It waits for a section that is still to be read, and passes by one that is not loaded.
 fn Scan.work(mut s: Scan, g: Ground, what: [str], o: Search, count: u32, shunned: Vec<Pos>, waits: bool) -> bool needs { Body } {
     let most = count.to_u64()
     for _ in 0..PIECES {
@@ -113,7 +104,6 @@ fn Scan.work(mut s: Scan, g: Ground, what: [str], o: Search, count: u32, shunned
 
 fn Scan.blocks(s: Scan) -> Vec<Block> { [Block { at: h.2, name: s.known.get_cloned(h.1) ?? "" } for h in s.hits] }
 
-/// The sections that a search has to look through, the farthest first.
 priv fn sections(home: Pos, o: Search) -> Vec<(f64, Pos)> {
     let found: Vec<(f64, Pos)> = []
     let (r, h) = (o.radius.to_i32(), o.height.to_i32())
@@ -126,7 +116,6 @@ priv fn sections(home: Pos, o: Search) -> Vec<(f64, Pos)> {
     found
 }
 
-/// Blocks between a place and the sixteen that start at `low`, along one axis.
 priv fn beyond(at: i32, low: i32) -> i32 { std.num.max(std.num.max(low - at, at - low - SIDE + 1), 0) }
 
 priv fn look_through(g: Ground, mut s: Scan, low: Pos, what: [str], o: Search, shunned: Vec<Pos>) needs { Body } {

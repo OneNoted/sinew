@@ -69,7 +69,6 @@ def until(ready, seconds, what):
 
 
 def started(process, ready, what):
-    """Waits for the start of a program and ends one that hangs, because nobody else knows it yet."""
     try:
         until(lambda: ready() or process.poll() is not None, 240, what)
     except Broken:
@@ -78,8 +77,6 @@ def started(process, ready, what):
 
 
 class Server:
-    """An untouched Minecraft server on this machine."""
-
     def __init__(self, folder, more="", port=None, heap="2G"):
         self.folder, self.log = folder, folder / "log.txt"
         with socket.socket() as probe:
@@ -112,10 +109,6 @@ class Server:
 
 
 class Film:
-    """Sixty pictures for each second of game time, joined to one film.
-
-    Pictures take longer than a frame, so the ticks of the game run slower while the film is made. The film plays at the usual speed."""
-
     def __init__(self, game, path, rate):
         self.game, self.path, self.rate, self.over = game, path, rate, False
         self.taken, self.late, self.captions = 0, 0, []
@@ -130,7 +123,6 @@ class Film:
         return self
 
     def caption(self, text):
-        """Remembers a line for this moment of the film."""
         self.captions.append((self.taken / 60, text))
 
     def shoot(self):
@@ -163,8 +155,6 @@ class Film:
 
 
 class Client:
-    """A real game without a window. Keys and mouse go through the handlers of the game."""
-
     def __init__(self, folder, name, clot, server=None, world=None, blurs=False, address="127.0.0.1", wide=False):
         self.folder, self.name, self.game, self.log = folder, name, folder / "game", folder / "log.txt"
         self.entries, self.lost, self.next, self.quits = [], 0, 1, False
@@ -219,7 +209,6 @@ class Client:
         self.drive("chat", text)
 
     def blur(self):
-        """Lets the game lose the mouse without a screen, the way it does when somebody clicks into another window."""
         (self.folder / "blur").touch()
         until(lambda: "the game lost the mouse" in self.text(), 10, "losing the mouse")
 
@@ -240,15 +229,12 @@ class Client:
 
 
 class Game:
-    """What a case works with: the world, the player and the truth about both."""
-
     def __init__(self, what, folder, staged, single, place):
         self.case, self.folder, self.staged, self.single, self.place = what, folder, staged, single, place
         self.me, self.friend, self.server, self.world = None, None, None, None
         self.checks, self.notes, self.first, self.began, self.ended = [], {}, 0, 0, 0
 
     def open(self, clot):
-        """Starts the server and the games of a copy of the world."""
         if not self.single:
             shutil.copytree(the_world(), self.folder / "server/world")
             self.server = Server(self.folder / "server", self.case.more)
@@ -259,7 +245,6 @@ class Game:
             self.friend = Client(self.folder / self.case.friend, self.case.friend, clot, self.server)
 
     def tell(self, *lines):
-        """Runs commands with the rights of the server."""
         for line in lines:
             if self.server:
                 self.server.tell(line)
@@ -267,7 +252,6 @@ class Game:
                 self.me.act(type="cmd", text="/" + line)
 
     def ask(self, line, answer, seconds=20):
-        """Runs a command and waits for the answer that fits the pattern."""
         if not self.server:
             return until(lambda: re.search(answer, self.me.drive("cmd", "/" + line)), seconds, f"an answer to /{line}")
         before = len(self.server.text())
@@ -275,11 +259,9 @@ class Game:
         return until(lambda: re.search(answer, self.server.text()[before:]), seconds, f"an answer to /{line}")
 
     def where(self, who="Dev"):
-        """The place of a player as the server knows it."""
         return tuple(float(part) for part in self.ask(f"data get entity {who} Pos", rf"{who} has the following entity data: \[(\S+)d, (\S+)d, (\S+)d\]").groups())
 
     def bag(self, who="Dev"):
-        """What a player carries as the server knows it, as numbers by item name."""
         text = self.ask(f"data get entity {who} Inventory", rf"{who} has the following entity data: (\[.*\])").group(1)
         found = {}
         for one in re.split(r"(?=\{)", text):
@@ -289,11 +271,9 @@ class Game:
         return found
 
     def chat(self, who="Dev"):
-        """The lines a player wrote in chat, as the server saw them."""
         return re.findall(rf"\[Server thread/INFO\]: (?:\[Not Secure\] )?<{who}> (.*)", (self.server or self.me).text())
 
     def stand(self, x=None, z=None, who=None):
-        """Puts a player on the ground of a place, beside a tree and not on or in it, and waits until everything around it is loaded."""
         x, z = self.place if x is None else (x, z)
         one = who or self.me
         self.calm()
@@ -306,7 +286,6 @@ class Game:
         self.land(one, f"{top} run tp {one.name} ~ ~ ~")
 
     def flat(self, height=150, length=24, floor="stone"):
-        """Puts the player on a platform in the air. It reaches further to the east."""
         self.calm()
         self.hover(self.me, 0.5, height + 20, 0.5)
         self.tell(f"fill -12 {height} -12 {length} {height} 14 {floor}", f"fill -12 {height + 1} -12 {length} {height + 8} 14 air")
@@ -317,12 +296,10 @@ class Game:
         self.tell("difficulty peaceful", "gamerule spawn_mobs false", "gamerule advance_time false", "time set day", "weather clear")
 
     def hover(self, one, x, y, z):
-        """Holds a player in the air, where nothing can hurt him, until everything around the place is loaded."""
         self.tell(f"gamemode spectator {one.name}", f"tp {one.name} {x} {y} {z}")
         until(lambda: any(t.loaded == ALL_CHUNKS and math.dist((t.x, t.z), (x, z)) < 1 for t in one.ticks()[-3:]), 120, f"loading the chunks around {x} {z}")
 
     def land(self, one, command):
-        """Runs a command that puts a hovering player on the ground and waits until he stood there for a second."""
         self.tell(command, f"gamemode survival {one.name}")
         spot, since = self.where(one.name), one.ticks()[-1].n
 
@@ -333,18 +310,15 @@ class Game:
         until(ready, 60, f"{one.name} standing at {' '.join(f'{part:.1f}' for part in spot)}")
 
     def give(self, slot, item, number=1):
-        """Puts items into a hotbar slot, counted from 0."""
         self.tell(f"item replace entity Dev hotbar.{slot} with {item} {number}")
 
     def put(self, name, dx=0, dy=0, dz=0):
-        """Puts a block near the feet of the player and answers where."""
         x, y, z = self.where()
         spot = (math.floor(x) + dx, math.floor(y + 0.01) + dy, math.floor(z) + dz)
         self.tell(f"setblock {spot[0]} {spot[1]} {spot[2]} {name}")
         return spot
 
     def play(self, key="K"):
-        """Starts the script and the clock, after the last commands reached the game."""
         self.where()
         time.sleep(0.5)
         self.first, self.began = self.me.ticks()[-1].n, time.time()
@@ -352,32 +326,27 @@ class Game:
         self.wait_for("started", 10)
 
     def lines(self):
-        """What the script wrote into the log of the game."""
         return [line for mod, line in list(self.me.entries) if mod not in ("eyes", "sinew")]
 
     def wait_for(self, text, seconds):
-        """Waits for a line of the script and answers it, or answers nothing when the time is over."""
         try:
             return until(lambda: next((line for line in self.lines() if text in line), None), seconds, text)
         except Broken:
             return ""
 
     def wait_for_new(self, text, seconds, before):
-        """Waits for a line that comes after the first `before` ones."""
         try:
             return until(lambda: next((line for line in self.lines()[before:] if text in line), None), seconds, text)
         except Broken:
             return ""
 
     def finish(self, seconds):
-        """Waits for the end of the script and answers its last line."""
         name = common.title(self.case.script.split(".")[-1])
         said = self.wait_for(f"{name}: ", seconds)
         self.ended = time.time()
         return said or f"no end after {seconds} seconds"
 
     def edit(self, old, new):
-        """Changes the script and lets `marrow dev` load it into the running game."""
         folder = self.staged / self.case.script.split(".")[-1]
         common.change(next((path for path in folder.glob("*.blood") if old in path.read_text()), folder / "lib.blood"), old, new)
         done = common.reload(self.staged, self.me.game)
@@ -397,7 +366,6 @@ class Game:
         self.notes[what] = value
 
     def saved(self):
-        """Closes the game and the server and answers the world they wrote."""
         if not self.world:
             self.close()
             self.world = World(self.folder / ("Dev/game/saves/lab" if self.single else "server/world"))
@@ -411,7 +379,6 @@ class Game:
             self.server.stop()
 
     def measure(self):
-        """Numbers of the walk, from the start of the script to its end."""
         way = [t for t in self.me.ticks() if self.first and t.n >= self.first]
         steps = [(a, b) for a, b in zip(way, way[1:]) if b.n == a.n + 1 and math.dist(a[1:4], b[1:4]) < 2]
         far = sum(math.hypot(b.x - a.x, b.z - a.z) for a, b in steps)
@@ -439,17 +406,14 @@ class Game:
 
 
 def named(key):
-    """The name of a key the way Marrow wants it: K is KeyK and 3 is Digit3."""
     return f"Digit{key}" if key.isdigit() else f"Key{key}" if len(key) == 1 else key
 
 
 def held(tick):
-    """The keys that the script holds in this tick, without those of the player."""
     return [name for i, name in enumerate(NAMES) if (tick.held & ~tick.own) >> i & 1]
 
 
 def blur():
-    """The small program that takes the mouse from the game, because no command of Marrow can."""
     jar, home = common.WORK / "blur.jar", Path(common.setting("SINEW_JAVA", "java")).parent
     if not jar.exists():
         made = common.WORK / "blur"
@@ -461,7 +425,6 @@ def blur():
 
 
 def the_world():
-    """The world every run starts from. It is made once from one seed."""
     folder = common.WORK / "world"
     if not (folder / "level.dat").exists():
         made = common.WORK / "making"

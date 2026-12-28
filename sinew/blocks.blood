@@ -1,21 +1,13 @@
 namespace sinew
 
-/// What a block is to the hand.
 @derive(Copy, Eq, Show)
 enum Stuff {
-    /// Nobody asked yet.
     Unmet
-    /// Air, water and what the crosshair passes.
     Free
-    /// Grass, flowers and the like. They stop the crosshair, not the body, and may be cut.
     Plant
-    /// Leaves that grew there.
     Leaves
-    /// A log with its bark.
     Wood
-    /// Somebody built it.
     Made
-    /// Anything else.
     Solid
 }
 
@@ -39,7 +31,6 @@ const NATURE: [str; 33] = [
     "magma_block", "cobweb", "_stem", "sculk", "amethyst_block", "roots",
 ]
 
-/// A tool with this much life left is kept for later.
 const LAST_USES: u32 = 8
 
 fn is_torch(name: str) -> bool { name == "torch" || name == "wall_torch" }
@@ -73,7 +64,6 @@ priv fn stuff_named(name: str, room: Room) -> Stuff {
     if kind == "" && room is .Open { .Free } else { .Solid }
 }
 
-/// What stands at a place. The unknown counts as solid.
 fn stuff_at(mut bot: Bot, c: Pos) -> Stuff needs { Body } {
     let .Some(s) = bot.kit.ground.state(c) else { return .Solid }
     if s == 0 { return .Free }
@@ -92,7 +82,6 @@ priv fn facts_of(state: u32) -> marrow.BlockFacts needs { Body } {
 
 const TIERS: [str; 7] = ["wooden", "golden", "stone", "copper", "iron", "diamond", "netherite"]
 
-/// The kind of tool without which a block gives nothing, and the first tier of it that is enough.
 priv fn wants_tool(name: str) -> (str, u64) {
     if name == "snow" || name == "snow_block" { return ("shovel", 0) }
     if name == "cobweb" { return ("sword", 0) }
@@ -127,8 +116,6 @@ priv fn break_ticks(slot: u32, state: u32) -> i32 needs { Body } {
     out[0]
 }
 
-/// The tool for a block and the ticks it needs. A tool in the bag has to save more time than it takes to get it.
-/// Answers nothing when the block would give nothing without a tool that is not there.
 priv fn best_tool(state: u32, name: str, mining: bool = false) -> Option<(u32, i32)> needs { Body } {
     let strict = facts_of(state).flags & marrow.BLOCK_NEEDS_TOOL != 0
     let held = Body.player_selected_slot(0)

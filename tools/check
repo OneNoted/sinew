@@ -18,7 +18,6 @@ def tracked():
 
 
 def house_rules():
-    """What a reader of this project should never find in it."""
     found = []
     for path in tracked():
         for number, line in enumerate(path.read_text().splitlines(), 1):
@@ -39,7 +38,6 @@ def public_names():
 
 
 def compiler():
-    """Everything that needs the compiler, in one go because the machine may be busy."""
     own = sorted({"sinew", "cookbook", "live", "bench", "swarm", *packages()})
     tested = sorted({path.parent.name for path in ROOT.glob("*/*tests.blood")})
     good = True

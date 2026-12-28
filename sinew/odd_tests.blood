@@ -13,7 +13,6 @@ fn play_raises(mut stage: Stage, count: u64) needs { Body, marrow.Core, marrow.W
 @derive(Copy, Eq)
 enum Between { Player, Meal, Reload }
 
-/// Interrupts a small building job after some ticks. In the end everything has to be back in the bag.
 fn check_raises(ticks: u64, by: Between) {
     let stage = Stage.flat()
     defer stage.close()

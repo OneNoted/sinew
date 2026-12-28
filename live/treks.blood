@@ -1,6 +1,5 @@
 namespace live
 
-/// Places on the ground of six regions of the world of the live runs: hills, rivers, forests, a lake country, snow and a jungle.
 const TOURS: [[sinew.Pos; 6]; 6] = [
     [sinew.at(280, 63, 344), sinew.at(395, 65, 264), sinew.at(334, 63, 298), sinew.at(431, 65, 246), sinew.at(371, 65, 410), sinew.at(226, 64, 318)],
     [sinew.at(2792, 83, 1384), sinew.at(2701, 64, 1365), sinew.at(2788, 64, 1359), sinew.at(2853, 67, 1365), sinew.at(2875, 67, 1286), sinew.at(2943, 64, 1286)],

@@ -1,36 +1,28 @@
 namespace sinew
 
-/// Marks a free cell of the atlas in which a body can hold on: a ladder or a vine.
 const HOLD: u8 = 64
-/// Ticks for a block up and for a block down, and to get on or off.
 const UP: f64 = 8.6
 const DOWN: f64 = 6.7
 const GRAB: f64 = 5.0
 
-/// Marks a ladder. Its thin box closes the side of the cell where the wall is that carries it, one of the `WALLS`.
 const RAIL: u8 = 128
 const WALLS: [(str, i32, i32); 4] = [("facing=north", 0, 1), ("facing=south", 0, -1), ("facing=west", 1, 0), ("facing=east", -1, 0)]
 
-/// The byte of a ladder or a vine.
 fn hold_code(name: str, raw: str) -> u8 {
     if name == "ladder" { for i in 0..4u64 { if raw.contains(WALLS[i].0) { return FREE | HOLD | RAIL | (i << 3).to_u8() } } }
     FREE | HOLD
 }
 
-/// The side of a cell that its byte closes with a ladder, or nothing.
 fn wall_of(code: u8) -> Option<(i32, i32)> {
     if code & (RAIL | 7) != RAIL | FREE { return .None }
     let w = WALLS[(code >> 3 & 3).to_u64()]
     .Some((w.1, w.2))
 }
 
-/// True when the ladder of this byte is in the way of a step out of its cell.
 fn is_railed(code: u8, dx: i32, dz: i32) -> bool { wall_of(code) is .Some(w) && w.0 * dx + w.1 * dz > 0 }
 
-/// True when a body can hold on in a cell.
 fn Ground.holds(a: Ground, c: Pos) -> bool { a.near(c) & (HOLD | 7) == HOLD | FREE }
 
-/// Where a body gets from a place by holding on to something, with the ticks for it.
 priv fn Ground.climbs_from(g: Ground, at: Pos, mut out: Vec<(Pos, f64)>) {
     out.clear()
     let (foot, holds, roof) = (g.foot(at), g.holds(at), g.kind(at.up(2)) == FREE)
@@ -61,20 +53,17 @@ priv fn Ground.climbs_from(g: Ground, at: Pos, mut out: Vec<(Pos, f64)>) {
     }
 }
 
-/// True when a step of a route needs something to hold on to.
 fn Ground.is_climb(g: Ground, a: Pos, b: Pos) -> bool {
     if !g.holds(a) && !g.holds(b) { return false }
     a.x == b.x && a.z == b.z || g.holds(a) && g.foot(a).how is .No || g.holds(b) && g.foot(b).how is .No
 }
 
-/// Offers the climbs from a place.
 fn Planner.climb_off(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32, extra: f64) {
     let ways: Vec<(Pos, f64)> = []
     g.climbs_from(at, mut ways)
     for way in ways { p.offer(slot, way.0, base, way.1 + extra) }
 }
 
-/// Adds the places from which a climb ends at `c`.
 fn Planner.climbs_behind(mut p: Planner, g: Ground, c: Pos) {
     let ways: Vec<(Pos, f64)> = []
     for y in -1..4i32 { for (dx, dz) in [(0i32, 0i32), (1, 0), (-1, 0), (0, 1), (0, -1)] {
@@ -85,24 +74,19 @@ fn Planner.climbs_behind(mut p: Planner, g: Ground, c: Pos) {
     } }
 }
 
-/// The spot in a cell where a body slides down without rubbing on the ladder: a little away from the wall that carries it.
 priv fn Ground.clear_of_wall(g: Ground, c: Pos) -> marrow.Vec3d {
     let spot = c.middle()
     if wall_of(g.near(c)) is .Some(w) { spot.x -= w.0.to_f64() * 0.12; spot.z -= w.1.to_f64() * 0.12 }
     spot
 }
 
-/// True when a step of a route has to be followed exactly: on a ladder, on a vine or under water.
 fn Ground.is_narrow(g: Ground, a: Pos, b: Pos) -> bool { g.is_climb(a, b) || g.drowned(a) || g.drowned(b) }
 
-/// The place `to`, or the end of the first exact step on the way there that is not done yet. Only `threads` gets past one of those, also when
-/// the body is close to what comes after it.
 fn Legs.before_narrow(l: Legs, g: Ground, to: u64) -> u64 {
     for i in std.num.max(l.next, l.done)..to { if g.is_narrow(l.route[i - 1], l.route[i]) { return i } }
     std.num.max(to, std.num.min(l.done, l.route.len() - 1))
 }
 
-/// True when the body has done the step of the route that leads from `a` to `b`.
 priv fn has_done(bot: Bot, a: Pos, b: Pos) -> bool {
     let feet = bot.tick.now.feet
     let up = feet.y - b.y.to_f64()
@@ -111,7 +95,6 @@ priv fn has_done(bot: Bot, a: Pos, b: Pos) -> bool {
     flat(feet, b.middle()) < 0.5 && (if b.y > a.y { up > -0.01 } else { up > -0.6 && up < 0.5 }) && (bot.kit.ground.holds(b) || settled(bot))
 }
 
-/// One tick on a part of the way that has to be followed place by place. Answers nothing when the body is not on one.
 priv fn threads(mut bot: Bot, goal: Goal) -> Option<Step<bool>> {
     let feet = bot.tick.now.feet
     while bot.kit.legs.rung > 0 {
@@ -147,7 +130,6 @@ priv fn threads(mut bot: Bot, goal: Goal) -> Option<Step<bool>> {
     .Some(.More { why: "climbing to ${goal.text()}" })
 }
 
-/// The keys that bring a body on a ladder to a spot and keep it at least that high.
 fn Moving.grips(b: Moving, to: marrow.Vec3d, yaw: f64) -> u32 {
     let slides: f64 = if b.grounded { 2.2 } else { 6.0 }
     let ends = marrow.Vec3d { x: b.pos.x + b.vel.x * slides, y: b.pos.y, z: b.pos.z + b.vel.z * slides }

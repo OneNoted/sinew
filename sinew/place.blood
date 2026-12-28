@@ -1,22 +1,16 @@
 namespace sinew
 
-/// A block the script placed. `tower` ones are taken back at once, the others by `clean_up`.
-/// It is written down in the tick that presses the use key, because something else may have the body before he sees it.
 @derive(Copy, std.Json)
 struct Placed {
     at: Pos
     dim: i32
     item: u64
     tower: bool = false
-    /// The state that was there before.
     was: u32
-    /// What stands there now, 0 when nothing does.
     block: u64 = 0
-    /// Ticks until it is certain that the server lets it stand.
     patience: u32 = 40
 }
 
-/// A press of the use key on a block, so that an interruption does not press again.
 @derive(Copy)
 struct Press { to: Pos, before: u32, tick: u64 }
 
@@ -25,8 +19,6 @@ fn is_mine(bot: Bot, c: Pos) -> bool {
     false
 }
 
-/// Looks for the blocks that were placed a moment ago, also after the end of a job. One that does not show up or stay is forgotten,
-/// because what stands there later is somebody else's.
 priv fn watch_placed(mut bot: Bot) needs { Body } {
     for i in 0..bot.kit.hands.placed.len() {
         let p = bot.kit.hands.placed[i]
@@ -38,7 +30,6 @@ priv fn watch_placed(mut bot: Bot) needs { Body } {
     bot.kit.hands.placed.retain { p => p.patience > 0 || p.block != 0 }
 }
 
-/// Drops blocks from the memory that are no longer there.
 fn forget_gone(mut bot: Bot) needs { Body } {
     let i: u64 = 0
     while i < bot.kit.hands.placed.len() {
@@ -50,7 +41,6 @@ fn forget_gone(mut bot: Bot) needs { Body } {
 
 priv fn forget_at(mut bot: Bot, c: Pos) { let dim = bot.kit.dim; bot.kit.hands.placed.retain { p => p.at != c || p.dim != dim } }
 
-/// Presses the use key to put what is in the hand into a cell.
 priv fn puts(mut bot: Bot, at: Pos, tower: bool) needs { Body } {
     let (dim, was) = (bot.kit.dim, state_at(bot, at))
     bot.tick.tap(marrow.ACTION_USE)
@@ -58,7 +48,6 @@ priv fn puts(mut bot: Bot, at: Pos, tower: bool) needs { Body } {
     bot.kit.hands.placed.push(Placed { at, dim, item: Body.player_slot_get(ME, Body.player_selected_slot(0).to_u16()).key.bits, tower, was })
 }
 
-/// Jumps and puts a block under the feet. Done in the tick after it stands on it.
 fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
     let feet = bot.tick.now.feet
     let here = if tower && bot.tick.now.on_ground { stands(bot) } else { pos_of(feet) }
@@ -132,7 +121,6 @@ pub fn Bot.use_on<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
     let _ = bot.work<bool>("use ${to.text()}", 2400) { bot => press(mut bot, to) }?
 }
 
-/// True when the block at a place is what this item becomes, such as a torch on a wall.
 priv fn becomes(item: str, name: str) -> bool { name != "" && (name == item || name.replace("wall_", "") == item || name.replace("_wall", "") == item) }
 
 priv fn drops_down(item: str) -> bool { item == "gravel" || item == "dragon_egg" || item.ends_with("sand") || item.ends_with("concrete_powder") || item.ends_with("anvil") }
@@ -184,11 +172,9 @@ priv fn under_me(mut bot: Bot, item: str, cell: Pos) -> Step<bool> needs { Body 
     step_up(mut bot, slot ?? 0, false)
 }
 
-/// A side of a neighbour block that can be clicked so that the item lands in the cell beside it.
 @derive(Copy)
 priv struct Face { on: Pos, side: u8, point: marrow.Vec3d, sneak: bool }
 
-/// How high the top of a block is that something can be put against: on any side of a full one, and only on top of a slab.
 priv fn props(mut bot: Bot, on: Pos, to: Pos) -> Option<f64> needs { Body } {
     match bot.kit.ground.room(on) {
         .Floor => .Some(1.0),
@@ -200,7 +186,6 @@ priv fn props(mut bot: Bot, on: Pos, to: Pos) -> Option<f64> needs { Body } {
     }
 }
 
-/// The face to click from an eye, plain blocks before those that open, and the smallest turn first.
 priv fn face_for(mut bot: Bot, eye: marrow.Vec3d, to: Pos) -> Option<Face> needs { Body } {
     if stuff_at(mut bot, to) is .Plant && facts_of(state_at(bot, to)).flags & marrow.BLOCK_REPLACEABLE != 0 && aim_at(mut bot, eye, to, 1) is .Some(aim) {
         return .Some(Face { on: to, side: prim.FACE_UP, point: aim.point, sneak: false })
@@ -240,7 +225,6 @@ priv fn step_away(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     match go(mut bot, away_from(to, 2)) { .Failed { kind, why } => .Failed { kind, why }, _ => .More { why: "making room for the block" } }
 }
 
-/// Walks to the nearest place from which a side for the block can be clicked.
 priv fn go_beside(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     let propped = false
     for side in sides(to) { propped = propped || props(mut bot, side, to).is_some() }
@@ -301,7 +285,6 @@ priv fn press(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     .More { why: "using $name" }
 }
 
-/// The last line the game itself wrote after a certain one, such as why nobody can sleep now.
 priv fn newest_text(after: u64) -> str needs { Body } {
     let raw: [u8; 256] = [0; 256]
     let (at, out): (u64, str) = (after, "")

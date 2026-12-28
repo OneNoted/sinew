@@ -83,7 +83,6 @@ pub fn Bot.take(mut bot: Bot, item: str, count: u32, o: From = From {}) needs { 
 
 priv fn which(only: Option<Pos>) -> str { if only is .Some(p) { "the box at ${p.text()}" } else { "the chests around" } }
 
-/// Goes from container to container until `work` has nothing left to do. Answers how much is left.
 @inline
 priv fn Bot.at_boxes(mut bot: Bot, name: str, only: Option<Pos>, work: (mut Bot, Pos) -> Step<u32>) -> u32 needs { Body } fails { Stop } {
     let boxes: Vec<Pos> = if only is .Some(p) { [p] } else { bot.boxes()? }
@@ -105,7 +104,6 @@ priv fn Bot.at_boxes(mut bot: Bot, name: str, only: Option<Pos>, work: (mut Bot,
     left
 }
 
-/// The chests and barrels around, nearest first. A double chest counts once.
 priv fn Bot.boxes(mut bot: Bot) -> Vec<Pos> needs { Body } fails { Stop } {
     let around = Search { radius: 48, height: 32, count: 256 }
     bot.drive<Vec<Pos>>("find a chest", 200) { bot =>
@@ -142,7 +140,6 @@ pub fn Bot.open<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop } {
     }?
 }
 
-/// One tick towards the open screen of a container.
 priv fn open_at(mut bot: Bot, to: Pos) -> Step<bool> needs { Body } {
     if Body.menu_info() is .Some(m) {
         if bot.kit.hand.box != .Some(to) { shut(mut bot); return .More { why: "closing another screen" } }
@@ -167,7 +164,6 @@ priv fn why_shut(mut bot: Bot, to: Pos, name: str) -> str needs { Body } {
     "$name at ${to.text()} does not open"
 }
 
-/// Turns to the point of `hands.aim` and cuts plants in front of it. Answers true when the crosshair rests on the block.
 fn at_crosshair(mut bot: Bot) -> bool needs { Body } {
     let .Some(aim) = bot.kit.hands.aim else { return false }
     if bot.tick.now.target == .Some(aim.to) { bot.kit.hands.wrong = 0; bot.tick.look(aim.point); return calm(bot) }
@@ -195,7 +191,6 @@ pub fn Bot.close_screen(mut bot: Bot) needs { Body } fails { Stop } {
     }?
 }
 
-/// Closes the screen that is open when a step begins, so that the hands and legs are free. The step then begins again.
 fn Bot.shuts(mut bot: Bot) -> bool needs { Body } {
     if !bot.fresh || Body.menu_info().is_none() { return false }
     shut(mut bot)
@@ -203,7 +198,6 @@ fn Bot.shuts(mut bot: Bot) -> bool needs { Body } {
     true
 }
 
-/// Closes the open screen and writes down that it was not the player.
 fn shut(mut bot: Bot) needs { Body } {
     bot.kit.hand.closes = true
     let _ = Body.close_local_screen()
@@ -218,8 +212,6 @@ pub fn Bot.equip(mut bot: Bot, item: str) needs { Body } fails { Stop } {
     }?
 }
 
-/// One tick towards holding what lies in a slot of the bag. Answers nothing when it is in the hand and no screen is open.
-/// Something from deep in the bag changes places with a hotbar slot, in the open bag like a player does it.
 fn in_hand(mut bot: Bot, slot: u32) -> Option<str> needs { Body } {
     let menu = Body.menu_info()
     if slot < 9 {
@@ -234,7 +226,6 @@ fn in_hand(mut bot: Bot, slot: u32) -> Option<str> needs { Body } {
     .Some("taking it out of the bag")
 }
 
-/// Before the use key: an empty hand or a tool, so that nothing is placed by mistake.
 fn safe_hand(mut bot: Bot) -> Option<str> needs { Body } {
     let (held, tool): (u32, Option<u32>) = (Body.player_selected_slot(0), .None)
     for i in 0..10u32 {
@@ -245,7 +236,6 @@ fn safe_hand(mut bot: Bot) -> Option<str> needs { Body } {
     if tool is .Some(slot) { in_hand(mut bot, slot) } else { .None }
 }
 
-/// The same for a block that may not react. A hotbar full of blocks makes room, or one of them would be placed there.
 fn safer_hand(mut bot: Bot) -> Option<str> needs { Body } {
     if safe_hand(mut bot) is .Some(why) { return .Some(why) }
     let held = Body.player_selected_slot(0).to_u16()
@@ -254,7 +244,6 @@ fn safer_hand(mut bot: Bot) -> Option<str> needs { Body } {
     .None
 }
 
-/// The hotbar slot that can be given away: an empty one, or else the one in the hand.
 priv fn spare_slot() -> u32 needs { Body } {
     let held = Body.player_selected_slot(0)
     if Body.player_slot_get(ME, held.to_u16()).amount == 0 { return held }
@@ -262,7 +251,6 @@ priv fn spare_slot() -> u32 needs { Body } {
     held
 }
 
-/// The slot of the bag that holds an item, the hotbar first.
 fn slot_with(want: u64) -> Option<u32> needs { Body } { Items { key: want }.slot() }
 
 fn Items.slot(items: Items) -> Option<u32> needs { Body } {
@@ -284,7 +272,6 @@ fn Items.count(items: Items) -> u32 needs { Body } {
     sum.to_u32()
 }
 
-/// True when the bag can hold one more of an item.
 fn room_for(want: u64) -> bool needs { Body } { Items { key: want }.room() }
 
 fn Items.room(items: Items) -> bool needs { Body } {
@@ -297,7 +284,6 @@ fn Items.room(items: Items) -> bool needs { Body } {
     false
 }
 
-/// A slot of the open screen where a stack of an item can still grow, or an empty one.
 priv fn free_slot(slots: [marrow.StackHandle], from: u64, to: u64, want: u64) -> Option<u64> needs { Body } {
     for i in from..to {
         if slots[i].amount <= 0 || slots[i].key.bits != want { continue }
@@ -308,9 +294,6 @@ priv fn free_slot(slots: [marrow.StackHandle], from: u64, to: u64, want: u64) ->
     .None
 }
 
-/// One click towards the wanted number of an item in the bag: `goal` stay when it is put in, `goal` are there when it is taken out.
-/// Whole stacks move with one click, a part of a stack is counted out on the cursor. Answers how many could not be moved.
-/// When somebody closed the screen in between, it is opened again.
 priv fn shift(mut bot: Bot, box_at: Pos, item: str, goal: u32, into: bool) -> Step<u32> needs { Body } {
     if bot.fresh { bot.kit.hands.start(); bot.tick.count = -1 }
     let menu: Option<marrow.MenuInfo> = if bot.kit.hand.box == .Some(box_at) { Body.menu_info() } else { .None }

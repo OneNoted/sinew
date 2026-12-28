@@ -9,7 +9,6 @@ def last(g):
 
 
 def reach(g, what, seconds, ready):
-    """Waits until the last tick looks like this."""
     end = time.time() + seconds
     while time.time() < end:
         if any(ready(t) for t in g.me.ticks()[-3:]):
@@ -20,7 +19,6 @@ def reach(g, what, seconds, ready):
 
 
 def grab(g, what, touch, let_go=lambda: None):
-    """The player touches something. The script stops with a reason, holds no key, does nothing and goes on with K."""
     before, since = len(g.lines()), g.me.ticks()[-1].n
     touch()
     said = next((line for line in [g.wait_for_new("paused", 5, before)] if line), "")

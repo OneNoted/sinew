@@ -1,93 +1,61 @@
 namespace sinew
 
-/// One tick of a move: the keys and where the view points.
 @derive(Copy)
 struct Beat { keys: u32, yaw: f64 }
 
-/// A body together with its view, how fast that turns and how far it has turned altogether.
 @derive(Copy)
 struct Rider { body: Moving = Moving {}, yaw: f64 = 0.0, turn: f64 = 0.0, spun: f64 = 0.0 }
 
-/// A jump, a run or a fall: where the body wants to come down, where the view turns to before it leaves the ground and where to in the air,
-/// how many ticks it steps back and runs, and whether it jumps then.
 @derive(Copy)
 struct Move { to: marrow.Vec3d = ZERO, eyes: marrow.Vec3d = ZERO, then: marrow.Vec3d = ZERO, back: u32 = 0, run: u32 = 0, jumps: bool = false }
 
-/// Where some moves lead to.
 @derive(Copy)
 struct Reach {
     rider: Rider = Rider {}
-    /// The last move, and the spot from which it started.
     by: Move = Move {}
     from: u32 = NONE
-    /// Ticks since the first spot.
     ticks: u32 = 0
-    /// The place of the route that comes next.
     next: u64 = 1
-    /// Ticks to the end of the way when it goes on like this.
     rank: f64 = 0.0
-    /// Blocks of the way that are left.
     left: f64 = 0.0
-    /// It was looked at what can follow.
     spread: bool = false
-    /// Whether the body can stop there without harm, once somebody has looked.
     stops: Option<bool> = .None
 }
 
-/// Finds the fastest moves along a route. It grows a tree of jumps, runs and falls and plays each of them through with the look-ahead. The body only
-/// ever begins a move from which it can still get to a place where it can stop, so it may land on a block much too fast to stand there.
-/// While it is in the air the tree grows on from where it will land.
 struct Racer {
     spots: Vec<Reach> = []
-    /// The moves that were chosen, tick by tick, and the end of the first one.
     beats: Vec<Beat> = []
     beat: u64 = 0
     cut: u64 = 0
-    /// The tick in which the last beat was played, and the height below which the body has fallen off the way.
     played: u64 = 0
     low: f64 = 0.0
-    /// The moves to the spot that was looked at last, from the end to the start, and their beats.
     way: Vec<u64> = []
     draft: Vec<Beat> = []
-    /// The part of the route it may use, and the farthest place it can go to in a straight line.
     last: u64 = 0
     aim: u64 = 1
-    /// The keys to run with, the deepest fall that does no harm and the most degrees the view turns in one tick.
     run: u32 = RUN
     most: f64 = 0.0
     swift: f32 = CALM
-    /// It jumps also where a run would do. Somebody hungry does not.
     fresh: bool = true
-    /// The steps back before a run-up that are tried next, when nothing else got it over a gap.
     back: u32 = 0
 }
 
-/// Ticks a run-up takes at most, and how many steps back there may be before it.
 const RUN_UP: u32 = 14
 const STEP_BACK: u32 = 8
-/// Ticks a body stays in the air at most.
 const FLIGHT: u32 = 40
-/// Ticks the tree reaches ahead, and how many of its spots are looked at before the next move is chosen.
 const HORIZON: u32 = 44
 const ENOUGH: u32 = 40
-/// Places of the route it tries to come down on from each spot, and how many blocks they are away and apart.
 const GOALS: u32 = 7
 const WIDEST: f64 = 7.5
 const CLOSEST: f64 = 0.9
 const SPACED: f64 = 0.8
-/// Ticks that a spot is worse for each block of the way that is left, for each degree the view has turned, and better for the speed it has.
 const PACE: f64 = 3.3
 const TURN: f64 = 0.03
 const SWING: f64 = 10.0
-/// Blocks behind a place to which the view turns when the body is there.
 const AHEAD: f64 = 12.0
-/// Blocks the body may be beside the place where the look-ahead sees it.
 const SLACK: f64 = 0.01
-/// Ticks that a move may make the way longer for each block it goes. More of them lead nowhere.
 const IDLE: f64 = 1.5
-/// Blocks a body may be beside the way. Further off there could be a wall in between.
 const ASTRAY: f64 = 1.8
-/// Spots that are tested at most before a move begins. Most are tested while the body is still in the air.
 const TESTS: u32 = 30
 
 priv fn towards(from: marrow.Vec3d, to: marrow.Vec3d, far: f64) -> marrow.Vec3d {
@@ -95,13 +63,11 @@ priv fn towards(from: marrow.Vec3d, to: marrow.Vec3d, far: f64) -> marrow.Vec3d 
     marrow.Vec3d { x: from.x + (to.x - from.x) / d * far, y: from.y, z: from.z + (to.z - from.z) / d * far }
 }
 
-/// The keys that lead to a point from here, whatever the view does.
 priv fn keys_to(yaw: f64, from: marrow.Vec3d, to: marrow.Vec3d, run: u32) -> u32 {
     let aside = std.f32.round(off_course(yaw, from, to) / 45.0).to_i32()
     if std.i32.abs(aside) > 1 { keys_beside(aside) } else { run & ~WALKS | keys_beside(aside) }
 }
 
-/// Plays one tick of a move and answers its beat. On the ground the view turns to where the body wants to land. In the air it turns to where the way goes on.
 priv fn Rider.plays(mut r: Rider, m: Move, t: u32, swift: f32, run: u32, mut g: Ground, mut near: Vec<Cube>) -> Beat {
     let air = !r.body.grounded
     let (from, to) = if air { (m.to, m.then) } else { (r.body.pos, m.eyes) }
@@ -120,7 +86,6 @@ priv fn Rider.plays(mut r: Rider, m: Move, t: u32, swift: f32, run: u32, mut g: 
     Beat { keys, yaw: r.yaw }
 }
 
-/// The keys in the air that bring the body down at a point: towards it, or against the flight when it would come down behind it.
 priv fn Rider.steers(r: Rider, to: marrow.Vec3d, run: u32) -> u32 {
     let (y, vy, glides) = (r.body.pos.y, r.body.vel.y, 0.0f64)
     let much: f64 = 1.0
@@ -135,13 +100,11 @@ priv fn Rider.steers(r: Rider, to: marrow.Vec3d, run: u32) -> u32 {
     if flat(ends, to) < 0.012 * glides + 0.01 { 0 } else { keys_to(r.yaw, ends, to, run) }
 }
 
-/// Begins a new tree. The moves that were chosen stay, in case it finds none that are better.
 fn Racer.begin(mut r: Racer, rider: Rider, next: u64) {
     r.spots.clear()
     r.spots.push(Reach { rider, next })
 }
 
-/// Lets the tree grow until the time is over or it is large enough. True when there is nothing left to look at.
 priv fn Racer.grows(mut r: Racer, l: Legs, mut g: Ground, mut near: Vec<Cube>) -> bool needs { Body } {
     while r.back > 0 && r.back <= STEP_BACK {
         r.spreads(l, 0, r.back, mut g, mut near)
@@ -162,7 +125,6 @@ priv fn Racer.grows(mut r: Racer, l: Legs, mut g: Ground, mut near: Vec<Cube>) -
     true
 }
 
-/// Tries what can follow on a spot: to several places of the route, each after run-ups of different length with some steps back before them.
 priv fn Racer.spreads(mut r: Racer, l: Legs, i: u64, back: u32, mut g: Ground, mut near: Vec<Cube>) {
     let s = r.spots[i]
     let here = s.rider.body.pos
@@ -186,13 +148,11 @@ priv fn Racer.spreads(mut r: Racer, l: Legs, i: u64, back: u32, mut g: Ground, m
     if r.aim > s.next + 2 { let to = l.route[r.aim].middle(); r.tries(l, i, Move { to, eyes: to, then: l.onward_from(r.aim), back }, r.fresh, mut g, mut near) }
 }
 
-/// A point of the route a few blocks behind one of its places, or the landing when the next step is a leap.
 priv fn Legs.onward_from(l: Legs, k: u64) -> marrow.Vec3d {
     for i in k + 1..l.route.len() { if flat(l.route[k].middle(), l.route[i].middle()) > AHEAD || is_leap(l.route[i - 1], l.route[i]) { return l.route[i].middle() } }
     l.route[l.route.len() - 1].middle()
 }
 
-/// Runs towards a place and, with `hops`, jumps off after each tick of it. Every flight that ends well is a new spot.
 priv fn Racer.tries(mut r: Racer, l: Legs, i: u64, m: Move, hops: bool, mut g: Ground, mut near: Vec<Cube>) {
     let rider = r.spots[i].rider
     if !rider.body.grounded { r.flies(l, i, m, rider, 0, mut g, mut near); return }
@@ -209,7 +169,6 @@ priv fn Racer.tries(mut r: Racer, l: Legs, i: u64, m: Move, hops: bool, mut g: G
     }
 }
 
-/// Plays the rest of a move until the body stands on something.
 priv fn Racer.flies(mut r: Racer, l: Legs, i: u64, m: Move, from: Rider, ticks: u32, mut g: Ground, mut near: Vec<Cube>) {
     let (rider, t, low) = (from, ticks, l.lowest(r.spots[i].next) - 1.3)
     for _ in 0..FLIGHT {
@@ -220,7 +179,6 @@ priv fn Racer.flies(mut r: Racer, l: Legs, i: u64, m: Move, from: Rider, ticks: 
     }
 }
 
-/// Adds a spot to the tree, unless one that is just as good is there already.
 priv fn Racer.offers(mut r: Racer, l: Legs, i: u64, m: Move, rider: Rider, t: u32, g: Ground) {
     let (b, was) = (rider.body, r.spots[i])
     if g.on_field(b) { return }
@@ -234,7 +192,6 @@ priv fn Racer.offers(mut r: Racer, l: Legs, i: u64, m: Move, rider: Rider, t: u3
     if spot.rank < r.spots[i].rank + 14.0 { r.spots.push(spot) }
 }
 
-/// Works out where on the route a spot is and how good it is.
 priv fn Racer.ranks(r: Racer, l: Legs, mut s: Reach) {
     let p = s.rider.body.pos
     let (far, off) = l.along(p, s.next, r.last)
@@ -247,7 +204,6 @@ priv fn Racer.ranks(r: Racer, l: Legs, mut s: Reach) {
     s.rank = s.ticks.to_f64() + s.left * PACE - pace * SWING + s.rider.spun * TURN
 }
 
-/// The best spot, or 0. With `over` it has to be on the other side of a gap. Otherwise a spot is none when it makes the way longer than its blocks are worth.
 priv fn Racer.best(r: Racer, over: bool) -> u64 {
     let (to, least, start): (u64, f64, Reach) = (0, 1.0e9, r.spots[0])
     for i in 1..r.spots.len() {
@@ -259,8 +215,6 @@ priv fn Racer.best(r: Racer, over: bool) -> u64 {
     to
 }
 
-/// Plays all moves up to a spot through from the first one, and answers whether the body can stop there, also when it is not quite where it should be.
-/// The beats are in `draft` then. A spot that is no good is not looked at again.
 priv fn Racer.proves(mut r: Racer, l: Legs, to: u64, mut g: Ground, mut near: Vec<Cube>) -> bool {
     r.way.clear()
     r.way.push(to)
@@ -283,7 +237,6 @@ priv fn Racer.proves(mut r: Racer, l: Legs, to: u64, mut g: Ground, mut near: Ve
     true
 }
 
-/// Makes the moves up to the best spot the ones the body does, and goes on with the tree behind the first of them. Answers false when there is none.
 priv fn Racer.chooses(mut r: Racer, l: Legs, over: bool, mut g: Ground, mut near: Vec<Cube>) -> bool {
     let found = false
     for _ in 0..TESTS {
@@ -303,7 +256,6 @@ priv fn Racer.chooses(mut r: Racer, l: Legs, over: bool, mut g: Ground, mut near
     true
 }
 
-/// Makes a spot the first one of the tree and forgets everything that does not come after it.
 priv fn Racer.keeps(mut r: Racer, first: u64) {
     let (old, base, now) = (r.spots.clone(), r.spots[first].ticks, Vec.filled(r.spots.len(), NONE))
     r.spots.clear()
@@ -315,7 +267,6 @@ priv fn Racer.keeps(mut r: Racer, first: u64) {
     }
 }
 
-/// Plays some beats through in the world as it is now and lets go of all keys then. Answers whether the body comes to rest without harm.
 priv fn Racer.stops_well(r: Racer, beats: [Beat], first: u64, from: Moving, low: f64, mut g: Ground, mut near: Vec<Cube>) -> bool {
     let (b, yaw): (Moving, f64) = (from, 0.0)
     for i in first..beats.len() + 80 {
@@ -328,7 +279,6 @@ priv fn Racer.stops_well(r: Racer, beats: [Beat], first: u64, from: Moving, low:
     false
 }
 
-/// Where the body on the ground comes to rest when nothing is pressed any more, or nothing when that would hurt it.
 fn coasts(mut bot: Bot) -> Option<marrow.Vec3d> {
     let (b, low) = (bot.kit.body, bot.tick.now.feet.y - bot.rules.most_fall.to_f64() - 0.4)
     for _ in 0..80 {
@@ -339,16 +289,13 @@ fn coasts(mut bot: Bot) -> Option<marrow.Vec3d> {
     .Some(b.pos)
 }
 
-/// The keys against the way the body slides.
 fn brakes(bot: Bot) -> u32 {
     let (feet, vel) = (bot.tick.now.feet, bot.tick.now.vel)
     keys_to(bot.tick.now.yaw.to_f64(), feet, marrow.Vec3d { x: feet.x - vel.x, y: feet.y, z: feet.z - vel.z }, WALKS)
 }
 
-/// True when the body stands on a field.
 priv fn Ground.on_field(g: Ground, b: Moving) -> bool { b.grounded && g.kind(pos_of(b.pos).down()) == FIELD }
 
-/// The last place of the route up to which it is dry and nothing has to be opened.
 priv fn Legs.dry_end(l: Legs, g: Ground, next: u64) -> u64 {
     for i in next..std.num.min(next + 40, l.route.len()) {
         let foot = g.foot(l.route[i])
@@ -357,10 +304,8 @@ priv fn Legs.dry_end(l: Legs, g: Ground, next: u64) -> u64 {
     std.num.min(next + 39, l.route.len() - 1)
 }
 
-/// The height of the floor of a place.
 priv fn Ground.height(g: Ground, c: Pos) -> f64 { let foot = g.foot(c); if foot.how is .Dry { foot.high.to_f64() / 16.0 } else { c.y.to_f64() } }
 
-/// Takes over what the route looks like now and ranks all spots again.
 priv fn learns(mut bot: Bot) {
     if bot.kit.racer.spots.is_empty() { return }
     let first = bot.kit.racer.spots[0]
@@ -374,12 +319,10 @@ priv fn learns(mut bot: Bot) {
     }
 }
 
-/// True when the body can stop after the beats that are left up to `end`, from where it really is and in the world as it is now.
 priv fn still_fits(mut bot: Bot, end: u64) -> bool {
     bot.kit.racer.stops_well(bot.kit.racer.beats.view_of()[..end], bot.kit.racer.beat, bot.kit.body, bot.kit.racer.low, mut bot.kit.ground, mut bot.kit.near)
 }
 
-/// Goes on with the move that was chosen, up to its end. True when it has given the keys for this tick.
 fn races_on(mut bot: Bot) -> bool needs { Body } {
     if bot.kit.racer.beat >= bot.kit.racer.beats.len() { return false }
     if !still_fits(mut bot, bot.kit.racer.beats.len()) {
@@ -394,7 +337,6 @@ fn races_on(mut bot: Bot) -> bool needs { Body } {
     true
 }
 
-/// Lets the tree grow and tests its best spots while the body does the move before.
 fn looks_ahead(mut bot: Bot) needs { Body } {
     if bot.kit.legs.route.is_empty() { bot.kit.racer.spots.clear() }
     if bot.kit.racer.spots.is_empty() || !bot.kit.racer.grows(bot.kit.legs, mut bot.kit.ground, mut bot.kit.near) { return }
@@ -405,8 +347,6 @@ fn looks_ahead(mut bot: Bot) needs { Body } {
     }
 }
 
-/// Does all the moves that were chosen, to the place where the body can stop, when nobody has found better keys for this tick.
-/// A landing in between may be much too fast to stand there.
 fn finishes(mut bot: Bot) -> bool {
     if bot.kit.racer.played == bot.run.ticks || bot.kit.racer.beat >= bot.kit.racer.beats.len() { return false }
     bot.kit.racer.spots.clear()
@@ -426,10 +366,8 @@ priv fn plays_beat(mut bot: Bot) {
     bot.kit.legs.sure = bot.run.ticks
 }
 
-/// How near the body has to be to a brink before it waits there for a leap.
 const NEAR: f64 = 0.9
 
-/// Chooses the next move when there is a gap ahead or enough dry way to run. True when it has given the keys for this tick.
 priv fn races(mut bot: Bot, next: u64) -> bool needs { Body } {
     let now = bot.tick.now
     let end = bot.kit.legs.end

@@ -1,6 +1,5 @@
 namespace sinew
 
-/// A tower of stone from z 10 to 16, with something to climb on the side of the player.
 priv fn tower(mut stage: Stage, high: i32, hold: str) {
     stage.build("stone", at(-3, 64, 10), at(3, 63 + high, 16))
     stage.build(hold, at(0, 64, 9), at(0, 63 + high, 9))

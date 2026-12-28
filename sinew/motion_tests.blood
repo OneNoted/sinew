@@ -9,7 +9,6 @@ const LAND_KEYS: [str; 28] = [
     "616 1 0 0", "640 81 0 0", "696 65 0 0", "766 0 0 0",
 ]
 
-/// Where the player of the real game was every 20 ticks.
 const LAND_WAY: [str; 40] = [
     "0 0.5000 151.0000 0.5000", "20 0.5000 151.0000 2.8309", "40 0.5000 151.0000 7.5887", "60 0.5000 151.0000 11.2881", "80 -0.8260 151.0000 14.1641",
     "100 3.6578 151.1213 16.4071", "120 4.2174 152.1768 23.1091", "140 4.2549 152.0013 30.2694", "160 4.2568 151.0000 33.7000", "180 4.2568 151.0000 33.7000",
@@ -30,7 +29,6 @@ const WATER_KEYS: [str; 25] = [
     "849 0 0 0",
 ]
 
-/// Where the player of the real game was every 20 ticks.
 const WATER_WAY: [str; 44] = [
     "0 0.5000 151.0000 0.5000", "20 0.5000 151.0000 3.2497", "40 0.5000 149.3171 7.7018", "60 0.5000 146.9675 10.5109", "80 0.5000 146.9400 14.2959",
     "100 0.5000 148.1680 18.1994", "120 0.5000 147.3437 22.1174", "140 -0.4290 148.7655 25.8312", "160 -0.8012 149.7857 29.4208", "180 0.0581 149.6473 31.9259",
@@ -82,7 +80,6 @@ test "a body that sneaks stays on the edge and one that walks does not" {
     }
 }
 
-/// Presses the recorded keys and answers how far the body ever was from the place where the game had it. Nothing is corrected on the way.
 fn drift(keys: [str], way: [str]) -> f64 needs { Body } {
     let (g, near): (Ground, Vec<Cube>) = (Ground {}, [])
     let first = numbers(way[0])

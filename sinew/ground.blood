@@ -1,46 +1,30 @@
 namespace sinew
 
-/// What a cell means to a body that wants to go through it or stand on it.
 @derive(Copy, Eq, Show)
 enum Room {
-    /// Free to walk through.
     Open
-    /// A full floor. It can be stood on and it stops the body.
     Floor
-    /// Low enough to walk onto without a jump, such as a slab or a carpet.
     Low
     Water
-    /// Hurts: lava, fire, cactus, magma and the like.
     Harm
-    /// Stops the body and is no good floor: fences, closed gates, doors, chests.
     Wall
-    /// Not loaded.
     Unknown
 }
 
-/// What the bot knows about one block state. It is asked for once and kept.
 @derive(Copy)
 struct Shape {
     room: Room = .Unknown
     known: bool = false
-    /// Hash of the name without its properties.
     name: u64 = 0
     first_box: u32 = 0
     boxes: u32 = 0
     falls: bool = false
-    /// Height of its highest box.
     top: f32 = 0.0
-    /// Height of the water in the block, 0 when there is none.
     water: f32 = 0.0
-    /// How much a foot slips on it. Most blocks have 0.6.
     slip: f32 = 0.6
-    /// How much of its speed a body keeps on it.
     drag: f32 = 1.0
-    /// A vine or a ladder. It slows a body down and holds it.
     climbs: bool = false
-    /// It takes water in instead of carrying it on top, like leaves and chests do.
     soaks: bool = false
-    /// What the planner needs to know of it, see `code_of`.
     code: u8 = UNREAD
 }
 
@@ -49,10 +33,8 @@ priv fn harms(name: str) -> bool {
     false
 }
 
-/// Every block state the bot has met.
 struct Shapes {
     all: Vec<Shape> = []
-    /// Six numbers for each collision box, copied from the game.
     boxes: Vec<f32> = []
 }
 
@@ -124,13 +106,11 @@ priv fn code_of(k: Shape, name: str, raw: str) -> u8 {
     }
 }
 
-/// Water that falls or stands is nearly as high as its block. Water that flows gets lower with each block.
 priv fn water_height(raw: str) -> f32 {
     for level in 1..8u32 { if raw.starts_with("minecraft:water[") && raw.contains("level=$level]") { return (8 - level).to_f32() / 9.0 } }
     FULL_WATER.to_f32()
 }
 
-/// What is known about a state that was read before.
 fn Shapes.known(k: Shapes, state: u32) -> Shape {
     if state == 0 { return Shape { room: .Open, known: true, code: FREE } }
     let i = state.to_u64()
@@ -288,7 +268,6 @@ fn Ground.reads(mut g: Ground, c: Pos) -> Read needs { Body } {
 
 const CLOSE_BY: i32 = 144
 
-/// The sections that are always read: 6 by 4 by 6 of them around a body.
 fn close_by(here: Pos, n: i32) -> Pos { corner(here.plus(8, 8, 8)).plus((n % 6 - 3) * SIDE, (n / 36 - 2) * SIDE, (n / 6 % 6 - 3) * SIDE) }
 
 fn Ground.holds_section(g: Ground, low: Pos) -> bool { g.covers(low) && g.held[sheet(low)] == .Some(low) }
@@ -331,11 +310,9 @@ fn Ground.knows(g: Ground, here: Pos, reach: i32) -> bool {
     !(g.room(here) is .Unknown)
 }
 
-/// How a body can be in this cell: not at all, standing, or swimming with the head out of the water.
 @derive(Copy, Eq, Show)
 enum Footing { No, Dry, Wet }
 
-/// The rooms around a cell as text, for the log.
 fn Ground.draw(g: Ground, c: Pos) -> str {
     let out = "around ${c.text()}:"
     for y in -1..3i32 {

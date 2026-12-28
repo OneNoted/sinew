@@ -3,27 +3,16 @@ namespace sinew
 /// Why a step gave up.
 @derive(Copy, Eq, Show, std.Json)
 pub enum Kind {
-    /// No way leads there.
     NoPath
-    /// The body stopped making progress and other ways did not help.
     Stuck
-    /// Something else is in front of the target.
     Blocked
-    /// Something is not there: a block, a tool, an item, a player.
     Missing
-    /// No room for one more item.
     Full
-    /// The server took it back, or the game did not do it.
     Refused
-    /// The rules forbid it.
     NotAllowed
-    /// It would hurt the player.
     Danger
-    /// The step ran longer than it may.
     TimeUp
-    /// The script itself gave up.
     GaveUp
-    /// The script took another way than its finished steps say.
     Changed
 }
 
@@ -32,7 +21,6 @@ pub enum Kind {
 pub enum Stop {
     /// The step needs another tick. Never handle this one, write `_ => ?`.
     Later
-    /// The step ended without doing its work. `why` is a sentence for the player.
     Trouble { kind: Kind, why: str }
 }
 
@@ -53,7 +41,6 @@ pub struct Tick {
     priv hold: u32 = 0
     priv click: u32 = 0
     priv look: Option<marrow.Vec3d> = .None
-    /// True when the step has worked out a calm turn itself. Then the view and the keys stay as it wants them.
     priv steady: bool = false
 }
 
@@ -66,28 +53,22 @@ pub fn Tick.tap(mut t: Tick, action: u32) { t.click |= 1u32 << action }
 /// Turns the view towards a point.
 pub fn Tick.look(mut t: Tick, to: marrow.Vec3d) { t.look = .Some(to) }
 
-/// One finished step.
 @derive(std.Json)
 priv struct Mark { name: str, bad: Option<Kind> = .None, value: str = "", fact: bool = false }
 
-/// The finished steps of the script or of one side job.
 @derive(std.Json)
 priv struct Lane {
     name: str = ""
     marks: Vec<Mark> = []
     at: u64 = 0
-    /// The running step and the ticks it had the body.
     step: str = ""
     spent: u32 = 0
 }
 
-/// An alarm that had its turn. While it stays true it has to wait until the tick `until`, so the script gets on in between.
 priv struct Rest { name: str, until: u64 }
 
-/// Ticks between two turns of an alarm that stays true.
 const BREAK: u64 = 200
 
-/// Steps in a row before the job ends. A finished step costs about 0.1 microseconds a tick.
 const MOST_MARKS: u64 = 5_000
 
 /// The body, and the memory of the script that moves it.
@@ -101,15 +82,12 @@ pub struct Bot {
     priv status: str = ""
     priv groups: Vec<str> = []
     priv rests: Vec<Rest> = []
-    /// Lines for the game log that were not written yet.
     priv notes: Vec<str> = []
     priv tick: Tick = Tick {}
     priv run: Run = Run {}
     priv rules: Rules = Rules {}
     priv kit: Kit = Kit {}
-    /// Servers of others on which the player pressed the key a second time.
     priv agreed: Vec<str> = []
-    /// Which script listens to which key.
     priv keys: Vec<(u32, str)> = []
 }
 
@@ -190,10 +168,8 @@ fn Bot.drive<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -
     }
 }
 
-/// Ticks without a key, a turn or a move after which a step that has to get on with something ends.
 const LISTLESS: u32 = 440
 
-/// The same as `drive` for a step that never waits for long. When nothing happens any more it ends, because waiting longer would not help.
 @inline
 fn Bot.attend<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -> Step<T>) -> T fails { Stop } {
     bot.drive<T>(name, limit) { bot =>
@@ -205,7 +181,6 @@ fn Bot.attend<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) 
     }?
 }
 
-/// The same as `attend` for a step that needs the hands and legs. It closes the screen that a step before it left open.
 @inline
 fn Bot.work<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -> Step<T>) -> T needs { Body } fails { Stop } {
     bot.attend<T>(name, limit) { bot => if bot.shuts() { .More { why: "closing the screen" } } else { body(mut bot) } }?
@@ -225,8 +200,6 @@ priv fn Bot.pause_here(mut bot: Bot, why: str) -> Stop {
     .Later
 }
 
-/// Answers the next finished step if it is `name`. After an edit the steps from the first difference on are done again,
-/// because every verb looks at the world first. A kept fact cannot be looked up again, so losing one ends the job.
 priv fn Bot.past(mut bot: Bot, name: str) -> Option<Mark> fails { Stop } {
     if bot.later { fail .Later }
     let (lane, at) = (bot.lane, bot.lanes[bot.lane].at)
@@ -320,7 +293,6 @@ priv fn Bot.breaks_in(mut bot: Bot, name: str, alarm: bool) -> Option<u64> fails
     .Some(back)
 }
 
-/// Ends an alarm that gave up. One that only needs another tick stays.
 priv fn Bot.breaks_off(mut bot: Bot, back: u64) { if !bot.later { bot.breaks_out(back) } }
 
 priv fn Bot.breaks_out(mut bot: Bot, back: u64) {

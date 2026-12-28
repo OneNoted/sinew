@@ -1,6 +1,5 @@
 namespace sinew
 
-/// One entry of the open list: what the way through a place costs at least, and the place. The cheapest one is the greatest number and comes out first.
 priv fn entry(ticks: u32, slot: u32) -> u64 { (NONE - ticks).to_u64() << 32 | slot.to_u64() }
 
 @derive(Copy, Eq, Show)
@@ -8,39 +7,30 @@ enum Hunt {
     Idle
     Busy
     Found
-    /// The target is outside the known world. The route leads to the best place at its edge.
     Partly
-    /// The body already stands at the edge of the known world.
     Unseen
     Hopeless
 }
 
-/// A route that failed before. It costs extra until `until`, so the next plan tries another way.
 @derive(Copy, Eq, Show, std.Json)
 struct Grudge { at: Pos, until: u64 }
 
-/// What the search knows of one cell. `mark` tells in which search that was, and whether the cell is finished.
 @derive(Copy)
 priv struct Node { cost: u32 = 0, from: u32 = NONE, mark: u32 = 0 }
 
-/// Looks for the cheapest way, a little in each tick. All costs are game ticks.
 struct Planner {
     /// Too hungry to sprint. Then it leaps over four blocks only when it lands two lower.
     tired: bool = false
-    /// The deepest fall into the own water, 0 when there is none.
     plunges: i32 = 0
     air: Air = .Plenty
-    /// Ticks for a bend under water. They depend on how fast the view may turn.
     bend: f64 = 9.0
     state: Hunt = .Idle
     goal: Goal = .Column { x: 0, z: 0 }
-    /// Where the atlas was when the search began.
     lo: Pos = Pos { x: 0, y: 0, z: 0 }
     start: Pos = Pos { x: 0, y: 0, z: 0 }
     seen: u32 = 0
     route: Vec<Pos> = []
     cost: f64 = 0.0
-    /// What the way will cost in all, with a guess for the part nobody has seen.
     guess: f64 = 0.0
     nodes: Vec<Vec<Node>> = []
     leaf: Vec<u32> = []
@@ -48,48 +38,34 @@ struct Planner {
     used: u32 = 0
     round: u32 = 0
     open: std.BinaryHeap<u64> = std.BinaryHeap.new<u64>()
-    /// The place the search looked at last. The way there is the best guess so far.
     hope: Pos = Pos { x: 0, y: 0, z: 0 }
     edge: Option<Pos> = .None
     edge_rank: f64 = 1.0e9
-    /// Places from which the goal can be reached, found from the goal backwards. When there are only a few and the body is not among them, no way leads there.
     behind: Vec<Pos> = []
     known: Set<Pos> = Set.new()
     tested: u64 = 0
-    /// True when the search from the goal has said all it can say.
     open_goal: bool = false
-    /// It gave up because the goal is closed off.
     shut: bool = false
-    /// What earlier walks learned about squares of 16 blocks: how many ticks more than the straight line the way from there takes.
     learned: Map<Pos, f64> = Map.new()
 }
 
 const NONE: u32 = 0xFFFF_FFFF
-/// Costs are kept in hundredths of a tick.
 const FINE: f64 = 100.0
-/// Places a search looks at before it gives up.
 const MOST: u32 = 150_000
-/// Ticks for a block of swimming, of wading, of a dive and of climbing out.
 const SWIM: f64 = 5.2
 const WADE: f64 = 8.0
 const DIVE: f64 = 6.0
-/// Ticks that leaps wait, and the mark of a place whose leaps wait.
 const LATE: f64 = 6.0
 const LEAPING: u32 = 0x8000_0000
 const LEAVE: f64 = 5.0
-/// Ticks to stop at a door, open it and walk on.
 const KNOCK: f64 = 14.0
-/// Nobody walks over a field when a way around it is shorter than this for each cell.
 const TRAMPLE: f64 = 20.0
 
-/// Places behind a goal that prove that it is not closed off.
 const CLOSED: u64 = 4000
-/// How many of them are looked at in one tick.
 const BACK: u32 = 60
 
 priv fn square(c: Pos) -> Pos { at(c.x >> 4, 0, c.z >> 4) }
 
-/// Starts the search from the goal backwards again.
 priv fn Planner.look_behind(mut p: Planner) {
     p.known = Set.new()
     p.behind.clear()
@@ -97,7 +73,6 @@ priv fn Planner.look_behind(mut p: Planner) {
     p.open_goal = false
 }
 
-/// Forgets what an earlier walk learned. The world may have changed since then.
 fn Planner.forget(mut p: Planner) {
     p.state = .Idle
     p.learned = Map.new()
@@ -128,7 +103,6 @@ fn Planner.begin(mut p: Planner, g: Ground, start: Pos, goal: Goal) {
     if p.state is .Busy { p.offer(NONE, start, 0, 0.0) }
 }
 
-/// Where the knowledge about a cell is kept.
 fn Planner.place(mut p: Planner, slot: u32) -> (u64, u64) {
     let s = slot.to_u64() / NODE_PAGE
     if p.leaf_round[s] != p.round {
@@ -140,7 +114,6 @@ fn Planner.place(mut p: Planner, slot: u32) -> (u64, u64) {
     (p.leaf[s].to_u64(), slot.to_u64() % NODE_PAGE)
 }
 
-/// What the search has to pay for a place so far.
 fn Planner.cost_of(mut p: Planner, at: Pos) -> u32 {
     let (page, i) = p.place(number(at))
     let node = p.nodes[page][i]
@@ -163,7 +136,6 @@ fn Planner.offer_with(mut p: Planner, from: u32, at: Pos, base: u32, ticks: f64,
     p.open.push(entry(total + (left * FINE).to_u32(), slot))
 }
 
-/// True when both cells are free, so a body can pass there.
 priv fn passes(g: Ground, c: Pos) -> bool {
     let (feet, head) = (g.near(c), g.kind(c.up()))
     let kind = feet & 7
@@ -172,7 +144,6 @@ priv fn passes(g: Ground, c: Pos) -> bool {
 
 priv const SIDES: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
 
-/// Ticks for one step from a place, or nothing when there is no way. The place below or above is found here too.
 priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(Pos, f64)> {
     let to = from.plus(dx, 0, dz)
     let slant = dx != 0 && dz != 0
@@ -208,7 +179,6 @@ priv fn step_to(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(P
     .None
 }
 
-/// A jump past a corner: one side is a wall and the other has no floor but room for the body.
 priv fn around_corner(g: Ground, from: Pos, foot: Foot, dx: i32, dz: i32) -> Option<(Pos, f64)> {
     let (a, b) = (from.plus(dx, 0, 0), from.plus(0, 0, dz))
     let side = if passes(g, a) { a } else if passes(g, b) { b } else { return .None }
@@ -231,7 +201,6 @@ priv fn cost_of(g: Ground, foot: Foot, to: Pos, next: Foot, far: f64) -> f64 {
     SPRINT * far + field + (if next.gate & SHUT != 0 { KNOCK } else if next.gate != 0 { 1.0 } else { 0.0 }) + (if foot.how is .Wet { LEAVE } else { 0.0 })
 }
 
-/// Ticks that a place costs more because the body got nowhere there before.
 priv fn grudge_of(grudges: [Grudge], at: Pos) -> f64 {
     let out: f64 = 0.0
     for old in grudges { if old.at == at { out += 80.0 } }
@@ -272,8 +241,6 @@ priv fn Planner.spread(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32,
     for side in SIDES[0..4] { if is_brink(g, at, side) { p.open.push(entry(base + ((p.left(at) + LATE) * FINE).to_u32(), slot | LEAPING)); return } }
 }
 
-/// Offers the leaps from a place. They come `LATE`, when the ways on foot have become that much longer than the guess, because looking for them is dear
-/// and hardly any way needs one.
 priv fn Planner.leap_off(mut p: Planner, g: Ground, slot: u32, grudges: [Grudge]) {
     let (page, i) = p.place(slot)
     let (base, at) = (p.nodes[page][i].cost, numbered(p.lo, slot))
@@ -289,7 +256,6 @@ priv fn Planner.leap_off(mut p: Planner, g: Ground, slot: u32, grudges: [Grudge]
     }
 }
 
-/// Reads what a step from this cell can touch. `Later` means the reading has to go on in the next tick.
 priv fn touches(mut g: Ground, c: Pos) -> bool needs { Body } {
     let (x0, x1) = (if c.x & 15 == 0 { -1 } else { 0i32 }, if c.x & 15 == 15 { 1 } else { 0i32 })
     let (z0, z1) = (if c.z & 15 == 0 { -1 } else { 0i32 }, if c.z & 15 == 15 { 1 } else { 0i32 })
@@ -298,13 +264,11 @@ priv fn touches(mut g: Ground, c: Pos) -> bool needs { Body } {
     true
 }
 
-/// The same for a leap, which goes much further.
 priv fn leaps_over(mut g: Ground, c: Pos) -> bool needs { Body } {
     for x in [-5i32, 5] { for z in [-5i32, 5] { for y in [-3i32, 4] { if g.reads(c.plus(x, y, z)) is .Later { return false } } } }
     true
 }
 
-/// Goes backwards from the goal for a few places. Answers true when the goal is closed off and the start is not inside.
 priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
     let .Some(spot) = p.goal.spot() else { p.open_goal = true; return false }
     if p.behind.is_empty() {
@@ -342,7 +306,6 @@ priv fn Planner.closed(mut p: Planner, mut g: Ground) -> bool needs { Body } {
     false
 }
 
-/// Adds the places from which a leap ends at `c`.
 priv fn Planner.leaps_behind(mut p: Planner, g: Ground, c: Pos) {
     for side in SIDES[0..4] {
         if !is_gap(g, c.plus(- side.0, 0, - side.1)) { continue }
@@ -355,7 +318,6 @@ priv fn Planner.leaps_behind(mut p: Planner, g: Ground, c: Pos) {
     }
 }
 
-/// Looks at up to `budget` more places, as long as `Ground.until` allows. Call it once a tick until the state is no longer `.Busy`.
 fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -> Hunt needs { Body } {
     if !(p.state is .Busy) { return p.state }
     if !p.open_goal && !(p.air is .Nearest) && p.closed(mut g) { p.shut = true; p.state = .Hopeless; return .Hopeless }
@@ -392,12 +354,9 @@ fn Planner.work(mut p: Planner, mut g: Ground, grudges: [Grudge], budget: u32) -
 
 fn Planner.learned_of(p: Planner, at: Pos) -> f64 { p.learned.get_cloned(square(at)) ?? 0.0 }
 
-/// Remembers that the way from here is longer than it looks. Without this a walk could go back and forth between two edges for ever.
 fn Planner.regret(mut p: Planner, at: Pos, ticks: f64) { if ticks > p.learned_of(at) { p.learned.insert(square(at), ticks) }
 }
 
-/// Answers with the way to the most promising place while the search is not over, so nobody has to stand and wait for it.
-/// It ends before the first step that cannot be taken back. When that leaves only a few steps the search goes on.
 fn Planner.guess_now(mut p: Planner) -> Hunt {
     p.finish(p.hope)
     for i in 1..p.route.len() { if p.route[i].y < p.route[i - 1].y - 1 { p.route.truncate(i); break } }
@@ -407,7 +366,6 @@ fn Planner.guess_now(mut p: Planner) -> Hunt {
     .Partly
 }
 
-/// Ends a search that did not reach its goal: at the best edge of the known world, or without a way.
 priv fn Planner.give_in(mut p: Planner, g: Ground) -> Hunt {
     let .Some(edge) = p.edge else { p.state = .Hopeless; return .Hopeless }
     p.state = if edge == p.start { .Unseen } else { .Partly }

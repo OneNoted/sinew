@@ -63,20 +63,17 @@ fn alarms(mut bot: Bot) needs { Body } fails { Stop } {
 
 fn rounds(mut bot: Bot) needs { Body } fails { Stop } { bot.forever { bot => bot.wait(1)? }? }
 
-/// Catches everything, also the failure that only means "in the next tick".
 fn careless(mut bot: Bot) needs { Body } fails { Stop } {
     let _ = try bot.goto(at(4, 64, 0))
     let _ = try bot.say("there")
 }
 
-/// An alarm that cannot do its work, and a script that does not mind.
 fn deaf(mut bot: Bot) needs { Body } fails { Stop } {
     let _ = try bot.whenever("thirsty", { now => now.air < 100 }) { bot => bot.wait(2)?; fail trouble("no air here") }
     bot.wait(20)?
     bot.say("end")?
 }
 
-/// An alarm that cannot do its work and says so itself.
 fn honest(mut bot: Bot) needs { Body } fails { Stop } {
     bot.whenever("thirsty", { now => now.air < 100 }) { bot =>
         let _ = bot.find("gold_block") catch { Stop.Trouble { why, .. } => { bot.say(why)?; return }, _ => ? }
@@ -118,7 +115,6 @@ fn stores(mut bot: Bot) needs { Body } fails { Stop } { bot.say("old")?; bot.ope
 
 fn stores_on(mut bot: Bot) needs { Body } fails { Stop } { bot.say("new")?; bot.store("bread")?; bot.say("stored")? }
 
-/// Plays `old` for some ticks, changes the script to `new` in the middle and plays that to its end.
 fn edits(mut stage: Stage, old: str, ticks: u64, new: str) {
     provide { marrow.SimHost(stage.sim), Body.Live } {
         stage.tap('T')

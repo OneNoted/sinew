@@ -1,25 +1,19 @@
 namespace sinew
 
-/// How far the hand reaches, a little less than the game allows.
 const ARM: f64 = 4.4
-/// What it costs to work without ground under the feet.
 const WET_TICKS: u32 = 120
-/// Ticks to cut one soft block and turn to the next.
 const SOFT_TICKS: u32 = 11
 
-/// A point on a block that the crosshair can meet.
 @derive(Copy)
 struct Aim {
     to: Pos
     point: marrow.Vec3d
-    /// Plants and leaves in front of it, and the first of them.
     soft: u32 = 0
     first: Pos
 }
 
 priv fn eye_of(feet: marrow.Vec3d) -> marrow.Vec3d { marrow.Vec3d { y: feet.y + EYE, ..feet } }
 
-/// Where the eye is when the body stands in a cell. A slab under the feet lifts it.
 fn Ground.eye(g: Ground, c: Pos) -> marrow.Vec3d {
     let foot = g.foot(c)
     eye_of(marrow.Vec3d { y: if foot.how is .Dry { foot.high.to_f64() / 16.0 } else { c.y.to_f64() }, ..c.middle() })
@@ -59,8 +53,6 @@ fn line(mut bot: Bot, eye: marrow.Vec3d, end: marrow.Vec3d, to: Pos, wood: bool,
     .None
 }
 
-/// The first solid part of a block, as two corners from 0 to 1. A chest is a bit smaller than its cell, a door is thin.
-/// Torches and plants have no solid part, the crosshair meets them around their middle.
 priv fn body_of(mut bot: Bot, to: Pos) -> ([f64; 3], [f64; 3]) needs { Body } {
     let (lo, hi): ([f64; 3], [f64; 3]) = ([0.0; 3], [1.0; 3])
     let s = bot.kit.ground.state(to) ?? 0
@@ -79,7 +71,6 @@ priv fn body_of(mut bot: Bot, to: Pos) -> ([f64; 3], [f64; 3]) needs { Body } {
 
 const SPREAD: [(f64, f64); 9] = [(0.5, 0.5), (0.2, 0.5), (0.8, 0.5), (0.5, 0.2), (0.5, 0.8), (0.2, 0.2), (0.8, 0.8), (0.2, 0.8), (0.8, 0.2)]
 
-/// The point of a block that costs the least turning and cutting from here, or nothing when the hand cannot get at it.
 fn aim_at(mut bot: Bot, eye: marrow.Vec3d, to: Pos, most: u32) -> Option<Aim> needs { Body } {
     if apart(eye, to.middle()) > ARM + 0.9 { return .None }
     let (lo, hi) = body_of(mut bot, to)
@@ -108,7 +99,6 @@ fn aim_at(mut bot: Bot, eye: marrow.Vec3d, to: Pos, most: u32) -> Option<Aim> ne
     best
 }
 
-/// How many soft blocks are in front of a block for an eye somewhere, or nothing when the hand cannot get at it from there.
 fn soft_before(mut bot: Bot, eye: marrow.Vec3d, to: Pos, wood: bool) -> Option<u32> needs { Body } {
     let (lo, hi) = body_of(mut bot, to)
     let (base, from) = ([to.x.to_f64(), to.y.to_f64(), to.z.to_f64()], [eye.x, eye.y, eye.z])
@@ -126,11 +116,9 @@ fn soft_before(mut bot: Bot, eye: marrow.Vec3d, to: Pos, wood: bool) -> Option<u
     best
 }
 
-/// Where to stand to get at some blocks, seen from everything the body can walk to.
 @derive(Copy)
 struct Stand { at: Pos, to: Pos, ticks: u32 }
 
-/// Cells the body can walk to from here, nearest first, with the ticks it takes. All steps are the ones of the planner.
 fn Ground.walks(g: Ground, from: Pos, most: u64) -> Vec<(Pos, u32)> {
     let out: Vec<(Pos, u32)> = [(from, 0)]
     let met: Set<Pos> = Set.new<Pos>()
@@ -148,10 +136,8 @@ fn Ground.walks(g: Ground, from: Pos, most: u64) -> Vec<(Pos, u32)> {
     out
 }
 
-/// Cells that are looked at for a way back. An area as large as this has one.
 const LARGE: u64 = 1200
 
-/// True when the body gets back from a place. Nobody jumps into a pit for a log and stays there.
 fn Ground.comes_back(g: Ground, from: Pos, back: Pos) -> bool {
     if from.y >= back.y - 1 { return true }
     let around = g.walks(from, LARGE)
@@ -160,7 +146,6 @@ fn Ground.comes_back(g: Ground, from: Pos, back: Pos) -> bool {
     false
 }
 
-/// The place from which the hand gets at the most of some blocks for the least walking and cutting, and from which he gets back.
 fn best_stand(mut bot: Bot, blocks: [Pos], wood: bool, avoid: Vec<Pos>) -> Option<Stand> needs { Body } {
     let (here, pits) = (stands(bot), avoid.clone())
     for _ in 0..3 {

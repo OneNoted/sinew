@@ -3,7 +3,6 @@ namespace sinew
 /// The course of `tools/live parkour`: single blocks in the air, each `(ahead, up, aside)` from the one before.
 const LIVE_RUN: [(i32, i32, i32); 25] = [(3, 0, 0), (3, 0, 1), (4, 0, 0), (2, 1, 1), (3, -1, -2), (1, 0, 4), (0, 1, 3), (-2, 0, 3), (-3, 1, 0), (-4, 0, 0), (-3, 0, -1), (-4, -1, 2), (0, -2, 5), (0, 0, 4), (3, 1, 1), (2, 1, 2), (4, -1, 0), (4, 0, -1), (5, -2, 0), (3, 0, 2), (0, 1, 4), (0, 1, 4), (2, 0, 3), (4, 1, 0), (3, 0, 2)]
 
-/// A kind of ground that he crosses, and the ticks he may take. The motion of the game allows hardly less.
 priv enum Course { Flat, Hills, Islands, StairsDown, StairsUp, Tunnel, Trenches, Wood }
 
 priv fn Course.build(c: Course, mut stage: Stage) {
@@ -32,7 +31,6 @@ test "he is about as fast as the game allows on every ground" {
     assert slow == ""
 }
 
-/// The next number of a row that is the same in every run, below `n`.
 @overflow(wrap)
 priv fn roll(mut s: u64, n: u64) -> u64 {
     s += 0x9E37_79B9_7F4A_7C15
@@ -41,7 +39,6 @@ priv fn roll(mut s: u64, n: u64) -> u64 {
     (z ^ z >> 31) % n
 }
 
-/// Hills with trunks, low roofs, pits, ice and soul sand, and with lava, magma and cactus in between. The start and the end are clean.
 priv fn wilds(mut stage: Stage, mut s: u64) {
     stage.build("air", at(-24, 63, -24), at(24, 63, 24))
     stage.build("stone", at(-6, 50, -20), at(62, 60, 20))
@@ -94,7 +91,6 @@ test "he never falls on the way from block to block" {
     assert bad == ""
 }
 
-/// Sends him to a goal and calls `change` once, in the first tick in which `now` is true.
 @inline
 priv fn travel_until(mut stage: Stage, to: Goal, ticks: u32, now: (Stage) -> bool, change: (mut Stage) -> ()) -> bool {
     let done = false
@@ -106,7 +102,6 @@ priv fn travel_until(mut stage: Stage, to: Goal, ticks: u32, now: (Stage) -> boo
     done
 }
 
-/// True in the way down of a jump.
 priv fn falls_now(stage: Stage) -> bool { stage.body.pos.y > 64.5 && stage.body.vel.y < 0.0 }
 
 test "he does the moves he began when there are no better ones at the landing" {

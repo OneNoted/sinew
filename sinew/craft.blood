@@ -5,7 +5,6 @@ const LESSON: u32 = 60
 
 priv fn is_wooden_tool(item: str) -> bool { item is "wooden_axe" | "wooden_pickaxe" | "wooden_shovel" | "wooden_sword" | "wooden_hoe" }
 
-/// The recipe book of the player, sorted by what comes out. It is read again only when it changed.
 struct Book {
     revision: u64 = 0
     by_item: Map<u64, Vec<marrow.RecipeInfo>> = Map.new<u64, Vec<marrow.RecipeInfo>>()
@@ -56,11 +55,9 @@ priv fn ingredient(item: u64) -> str needs { Body } {
     "ingredient"
 }
 
-/// One click on the result: the recipe, what it gives, whether it needs a table, and what goes into the grid.
 @derive(std.Json)
 priv struct Batch { id: u32, result: u64, amount: u32, table: bool, paid: Vec<u64> }
 
-/// What the bag would hold after some steps, and what they cost.
 priv struct Bill {
     bag: Map<u64, u32> = Map.new<u64, u32>()
     steps: Vec<Batch> = []
@@ -93,7 +90,6 @@ priv fn Bill.take(mut b: Bill, item: u64) {
     b.spent += 1
 }
 
-/// A search for a way to make something. `left` recipes may still be looked at, and `path` keeps it from going round in circles.
 priv struct Order {
     path: Vec<u64> = []
     missing: u64 = 0
@@ -101,7 +97,6 @@ priv struct Order {
     left: u32 = 4000
 }
 
-/// All the cheap ways to make one batch of an item from a bag.
 priv fn Order.make(mut o: Order, mut book: Book, bill: Bill, item: u64) -> Vec<Bill> needs { Body } {
     if o.left == 0 || o.path.contains(item) || o.path.len() >= 16 { return [] }
     let .Some(recipes) = book.by_item.get_cloned(item) else { return [] }
@@ -152,8 +147,6 @@ priv fn Order.make(mut o: Order, mut book: Book, bill: Bill, item: u64) -> Vec<B
     out
 }
 
-/// Of all items that fit into a cell the one the bag has most of and the one it has least of, or those that have to be made when it has none.
-/// Six kinds of planks would otherwise be tried in every cell.
 priv fn Bill.pick_two(b: Bill, cell: Vec<u64>) -> Vec<u64> {
     let (most, least): (Option<(u64, u32)>, Option<(u64, u32)>) = (.None, .None)
     for key in cell {
@@ -166,7 +159,6 @@ priv fn Bill.pick_two(b: Bill, cell: Vec<u64>) -> Vec<u64> {
     if m.0 == l.0 { [m.0] } else { [m.0, l.0] }
 }
 
-/// The sixteen cheapest ways that leave different bags.
 priv fn shortlist(move ways: Vec<Bill>) -> Vec<Bill> {
     if ways.len() < 2 { return move ways }
     ways.sort_by { a, b => nearer(a.spent.to_f64(), b.spent.to_f64()) }
@@ -188,7 +180,6 @@ priv fn cheapest(ways: Vec<Bill>) -> Option<Bill> {
     if best is .Some(i) { .Some(ways[i].clone()) } else { .None }
 }
 
-/// The game opens some recipes only when the player has held something made of wood. This makes that first.
 priv fn unlock(mut book: Book, bag: Bill, item: str) -> Option<Bill> needs { Body } {
     let stick = hash_of("stick")
     if item != "stick" && !is_wooden_tool(item) && (!item.starts_with("wooden_") || ingredient(hash_of(item)) == "ingredient") { return .None }
@@ -208,7 +199,6 @@ priv fn unlock(mut book: Book, bag: Bill, item: str) -> Option<Bill> needs { Bod
     .None
 }
 
-/// The steps that lead to `count` of an item, or what is missing for them.
 priv fn order(mut book: Book, item: str, count: u32, table: bool) -> Step<Vec<Batch>> needs { Body } {
     let want = hash_of(item)
     let bill = stock(table)
@@ -296,7 +286,6 @@ pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
     }?
 }
 
-/// Puts up a table or a furnace close by and answers where.
 fn Bot.set_station(mut bot: Bot, name: str) -> Pos needs { Body } fails { Stop } {
     let spot = bot.work<Pos>("room for $name", 100) { bot =>
         if not_yet(mut bot) is .Some(why) { return .More { why } }
@@ -315,7 +304,6 @@ fn Bot.set_station(mut bot: Bot, name: str) -> Pos needs { Body } fails { Stop }
     spot
 }
 
-/// Digs it up again and makes sure that it is back in the bag.
 fn Bot.take_station(mut bot: Bot, name: str, p: Pos) needs { Body } fails { Stop } {
     bot.wait(SURE)?
     let before = bot.count(name)?
@@ -336,7 +324,6 @@ priv fn fits_batch(job: Batch) -> bool needs { Body } {
     room >= job.amount.to_i64()
 }
 
-/// One tick towards the next batch: open the grid, let the book fill it, check it and take the result.
 priv fn assemble(mut bot: Bot, job: Batch, table: Option<Pos>, goal: u32) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
     let menu = Body.menu_info()
@@ -377,7 +364,6 @@ priv fn assemble(mut bot: Bot, job: Batch, table: Option<Pos>, goal: u32) -> Ste
     .More { why: "crafting" }
 }
 
-/// The book may take other wood than the plan. Then this changes it cell by cell. True when the grid is right.
 priv fn correct_grid(mut bot: Bot, menu: i32, slots: [marrow.StackHandle], grid: [u64], job: Batch) -> bool needs { Body } {
     let first: u64 = if job.table { 10 } else { 9 }
     let actual = [slots[k].key.bits for k in grid]
@@ -400,7 +386,6 @@ priv fn correct_grid(mut bot: Bot, menu: i32, slots: [marrow.StackHandle], grid:
     false
 }
 
-/// Puts one piece of a stack into a slot and the rest back.
 priv fn put_one(menu: i32, slots: [marrow.StackHandle], from: u64, to: i32) needs { Body } {
     if !Body.menu_click(menu, from.to_i32(), 0, marrow.MENU_CLICK_PICKUP) { return }
     let placed = Body.menu_click(menu, to, 1, marrow.MENU_CLICK_PICKUP)

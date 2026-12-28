@@ -1,6 +1,5 @@
 namespace sinew
 
-/// A cliff of stone that ends in front of z 6, with the player on top of it.
 priv fn cliff(mut stage: Stage, high: i32) {
     stage.build("stone", at(-24, 64, -24), at(24, 63 + high, 5))
     stage.build("stone", at(-24, 60, 6), at(24, 63, 24))

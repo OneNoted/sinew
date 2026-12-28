@@ -1,13 +1,10 @@
 namespace sinew
 
-/// A chest or barrel of the stage. Two halves of a double chest share the first one.
 struct Crate { at: Pos, slots: Vec<marrow.StackHandle> }
 
-/// A block that is set again some ticks later, the way a server undoes what it does not allow.
 @derive(Copy)
 struct Repair { at: Pos, state: u32, tick: u64, drops: u64 = 0, slides: bool = false }
 
-/// Sand or gravel on its way down: the entity it is as long as it falls, and where it lands.
 @derive(Copy)
 struct Slide { id: ai.EntityId, state: u32, to: Pos, tick: u64 }
 
@@ -80,7 +77,6 @@ fn Stage.mend(mut g: Stage) needs { marrow.WorldRead, marrow.WorldWrite } {
     g.repairs.retain { r => r.tick > now }
 }
 
-/// Lets sand or gravel fall that has nothing under it any more, and what lies on it a moment later.
 fn Stage.loosen(mut g: Stage, c: Pos) needs { marrow.WorldRead, marrow.WorldWrite } {
     if !drops_down(g.block(c)) || g.solid(c.down()) { return }
     let state = marrow.WorldRead.get_block(0, c.x, c.y, c.z)
@@ -92,7 +88,6 @@ fn Stage.loosen(mut g: Stage, c: Pos) needs { marrow.WorldRead, marrow.WorldWrit
     g.repairs.push(Repair { at: c.up(), state: 0, tick: g.ticks + 2, slides: true })
 }
 
-/// Lets what has fallen far enough become a block again.
 fn Stage.slide(mut g: Stage) needs { marrow.WorldWrite } {
     let now = g.ticks
     for s in g.slides {
@@ -105,7 +100,6 @@ fn Stage.slide(mut g: Stage) needs { marrow.WorldWrite } {
     g.slides.retain { s => s.tick > now }
 }
 
-/// What a click with the use key does: open a box, move a door, or put down the block in the hand.
 fn Stage.use_at(mut g: Stage, on: Pos, face: u8, feet: marrow.Vec3d, sneaks: bool) needs { marrow.WorldRead, marrow.WorldWrite } {
     let state = marrow.WorldRead.get_block(0, on.x, on.y, on.z)
     let name = g.names[state.to_u64() - 1].clone()
@@ -149,7 +143,6 @@ priv fn is_food(item: u64) -> bool {
     false
 }
 
-/// Items of which only sixteen fit on one stack.
 const FEW: [str; 4] = ["ender_pearl", "snowball", "egg", "bucket"]
 
 priv fn most_of(item: u64) -> i64 {
@@ -157,7 +150,6 @@ priv fn most_of(item: u64) -> i64 {
     64
 }
 
-/// Tells the simulator how large the small stacks in the bag and in the open screen get.
 fn Stage.sizes(mut g: Stage) {
     let known = false
     for name in FEW { known = known || g.names.contains(name) }
@@ -171,7 +163,6 @@ priv fn sixteen() -> marrow.SimItemDetails { marrow.sim_item_details_new(16, 0, 
 
 priv fn less(s: marrow.StackHandle, n: i64) -> marrow.StackHandle { if s.amount <= n { marrow.stack_handle_empty() } else { marrow.StackHandle { amount: s.amount - n, ..s } } }
 
-/// Lays items onto stacks and into empty slots. Answers how many found no place.
 fn stack_up(mut slots: Vec<marrow.StackHandle>, item: u64, count: i64) -> i64 {
     let left = count
     for round in 0..2u32 {
@@ -186,7 +177,6 @@ fn stack_up(mut slots: Vec<marrow.StackHandle>, item: u64, count: i64) -> i64 {
     left
 }
 
-/// Puts one item into the bag of the player. Answers false when it is full.
 fn take_in(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, item: u64) -> bool {
     sim.with_mutex { st =>
         let bag: Vec<marrow.StackHandle> = [st.players[0].inv[i] for i in 0..36u64]
@@ -212,8 +202,6 @@ priv fn open_box(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, id: i32)
     }
 }
 
-/// Does what the clicks of the last tick ask for in the open screen and lays out its slots again.
-/// When the screen was closed, what was on the cursor goes back into the bag.
 fn Stage.menu(mut g: Stage) {
     let box: Vec<marrow.StackHandle> = []
     let first: u64 = if g.table { 10 } else { 9 }

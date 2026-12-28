@@ -1,83 +1,50 @@
 namespace sinew
 
-/// The memory of one walk. It is thrown away when something else had the body.
 struct Legs {
     goal: Option<Goal> = .None
     route: Vec<Pos> = []
-    /// Blocks from each place of the route to its end.
     rest: Vec<f64> = []
-    /// The place of the route the body walks to now, and the one it looks at.
     next: u64 = 1
     aim: u64 = 1
-    /// The route ends at the edge of the known world and not at the goal.
     partial: bool = false
-    /// The place of the route from which the planner looks for a better rest, while the body walks on.
     ahead: Option<u64> = .None
     planned: u64 = 0
-    /// The end of the last way that was written into the log.
     told: Pos = Pos { x: 0, y: -999, z: 0 }
     edition: u64 = 0
-    /// The least that was left of the route so far, and the tick in which it got less.
     best: f64 = 1.0e9
     since: u64 = 0
-    /// Ticks in a row in which the body did not move.
     still: u32 = 0
     tries: u32 = 0
-    /// Where it made no progress the last time.
     trouble: Pos = Pos { x: 0, y: 0, z: 0 }
-    /// Ticks in which it stood at the edge of the loaded world.
     dark: u32 = 0
-    /// Ways it found without getting anywhere.
     plans: u32 = 0
     planned_at: Pos = Pos { x: 0, y: 0, z: 0 }
-    /// The tick in which the walker followed its keys to a safe end, so the guard need not.
     sure: u64 = 0
-    /// Until this tick it goes from place to place without shortcuts, because one did not work.
     careful: u64 = 0
-    /// It went off before the search was over. It does that once in a walk.
     hasty: bool = false
-    /// The body can go straight to the next place it heads for, and nothing holds it back.
     plain: bool = true
-    /// The last tick in which it had the body. Other work may come in between.
     ran: u64 = 0
-    /// It found no way once and looked again.
     doubt: bool = false
-    /// The door it used the last time, in which tick, and how often it did without an answer.
     door: Pos = Pos { x: 0, y: -999, z: 0 }
     knocked: u64 = 0
     knocks: u32 = 0
-    /// The last place of the route the body can walk to: its end, or the brink of the next gap.
     end: u64 = 1
-    /// The last tick in which the hand needed the water bucket for the next step.
     wets: u64 = 0
-    /// The number of the step after the last exact one it has done. It does not go back before that one.
     done: u64 = 1
-    /// Ticks it has waited for air before this dive.
     breath: u32 = 0
-    /// The place of the route it climbs or dives to now, or 0.
     rung: u64 = 0
-    /// It goes to the middle of the block and turns to the landing first, because the leap does not work from where it stood.
     centers: bool = false
 }
 
-/// Ticks without progress before the walk tries another way.
 const PATIENCE: u64 = 40
 const TRIES: u32 = 6
-/// Ticks without any movement before it does the same.
 const STILL: u32 = 10
-/// Ticks after which it walks to the most promising place and searches on the way.
 const HURRY: u64 = 5
-/// Places the planner looks at in one tick.
 const BUDGET: u32 = 1500
-/// Nanoseconds a walk may spend on searching and reading in one tick.
 const HASTE: u64 = 800_000
-/// Ticks the walker looks ahead before it chooses its keys.
 const FORESIGHT: u32 = 14
-/// Most degrees the walker turns in one tick.
 const CALM: f32 = 22.0
-/// How much faster or slower it turns from one tick to the next, in degrees.
 const BRISK: f32 = 10.0
-/// Blocks on the way that the view is ahead of the body.
 const OUTLOOK: f64 = 7.0
 const RUN: u32 = 0b100_0001
 const WALKS: u32 = 0b000_0001
@@ -85,7 +52,6 @@ const BACKS: u32 = 0b000_0010
 const LEAP: u32 = 0b001_0000
 const SINK: u32 = 0b010_0000
 
-/// The place the body really stands at, also when its middle is over an edge.
 priv fn stands(bot: Bot) -> Pos {
     let (feet, here) = (bot.tick.now.feet, here_of(bot))
     let (best, near): (Pos, f64) = (here, 1.0e9)
@@ -106,7 +72,6 @@ priv fn blames(mut bot: Bot, at: Pos) {
     if bot.kit.grudges.len() < 64 { bot.kit.grudges.push(Grudge { at, until: now + 12000 }) }
 }
 
-/// One tick of a walk. Other verbs use it too when their target is out of reach.
 priv fn walk(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
     let .Some(goal) = settle_goal(bot, to) else { return .Failed { kind: .Missing, why: "it is gone" } }
     if bot.fresh || bot.kit.legs.goal != .Some(goal) {
@@ -134,7 +99,6 @@ priv fn walk(mut bot: Bot, to: Goal) -> Step<bool> needs { Body } {
     if step is .More { .. } && finishes(mut bot) { .More { why: "running to ${goal.text()}" } } else { step }
 }
 
-/// The same for a body that has no move to finish.
 priv fn walk_on(mut bot: Bot, goal: Goal) -> Step<bool> needs { Body } {
     if !touches(mut bot.kit.ground, here_of(bot)) { return .More { why: "looking around" } }
     let here = stands(bot)
@@ -149,7 +113,6 @@ priv fn walk_on(mut bot: Bot, goal: Goal) -> Step<bool> needs { Body } {
     follow_route(mut bot, here, goal)
 }
 
-/// Begins a search with what the body can do now.
 priv fn begins(mut bot: Bot, from: Pos, goal: Goal) needs { Body } {
     bot.kit.plan.tired = bot.tick.now.food <= 6
     bot.kit.plan.plunges = plunges(bot)
@@ -158,7 +121,6 @@ priv fn begins(mut bot: Bot, from: Pos, goal: Goal) needs { Body } {
     bot.kit.plan.begin(bot.kit.ground, from, goal)
 }
 
-/// Looks for a way while the body stands.
 priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } {
     if bot.tick.now.in_water { bot.tick.press(marrow.ACTION_JUMP) }
     if !(bot.kit.plan.state is .Busy) || bot.kit.plan.goal != goal || bot.kit.plan.start.distance(here) > 1.8 { begins(mut bot, here, goal) }
@@ -212,7 +174,6 @@ priv fn think(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { Body } 
     .More { why: "found a way" }
 }
 
-/// Writes down what a finished search says about the way.
 priv fn take_over(mut bot: Bot, found: Hunt, goal: Goal) {
     bot.kit.legs.partial = found is .Partly
     bot.kit.legs.planned = bot.run.ticks
@@ -229,7 +190,6 @@ priv fn take_over(mut bot: Bot, found: Hunt, goal: Goal) {
     bot.note("way to ${goal.text()}: ${bot.kit.legs.route.len()} steps, ${bot.kit.plan.guess.to_i64()} ticks, looked at ${bot.kit.plan.seen} places$edge")
 }
 
-/// Looks for the rest of an unfinished way while the body walks, so it never has to stop at the end of a stretch.
 priv fn think_ahead(mut bot: Bot, goal: Goal) needs { Body } {
     let (next, last) = (bot.kit.legs.next, bot.kit.legs.route.len() - 1)
     let .Some(k) = bot.kit.legs.ahead else {
@@ -258,7 +218,6 @@ priv fn think_ahead(mut bot: Bot, goal: Goal) needs { Body } {
     take_over(mut bot, found, goal)
 }
 
-/// Works out how long the rest of the route is from each of its places.
 priv fn Legs.measure(mut l: Legs) {
     l.rest = Vec.filled(l.route.len(), 0.0)
     for back in 1..l.route.len() {
@@ -267,10 +226,8 @@ priv fn Legs.measure(mut l: Legs) {
     }
 }
 
-/// What a height counts that the body still has to climb.
 priv fn climb(from: f64, to: Pos) -> f64 { std.num.max(to.y.to_f64() - from, 0.0) * 0.7 }
 
-/// Blocks that are left from a point: straight to the place the body looks at, or along the route when that is shorter.
 fn Legs.left(l: Legs, p: marrow.Vec3d, near: u64, last: u64, aim: u64) -> f64 {
     let (far, off) = l.along(p, near, last)
     let i = std.num.min(far.to_u64(), l.route.len() - 1)
@@ -279,7 +236,6 @@ fn Legs.left(l: Legs, p: marrow.Vec3d, near: u64, last: u64, aim: u64) -> f64 {
     std.num.min(flat(p, l.route[aim].middle()) + climb(p.y, l.route[aim]) + l.rest[aim], along)
 }
 
-/// How far along the route a point is, and how far beside it. It looks around the place `near`.
 fn Legs.along(l: Legs, p: marrow.Vec3d, near: u64, last: u64) -> (f64, f64) {
     let (at, off, best): (f64, f64, f64) = (near.to_f64(), 1.0e9, 1.0e9)
     for i in std.num.max(near, 3) - 2..std.num.min(near + 9, last + 1) {
@@ -297,8 +253,6 @@ fn Legs.along(l: Legs, p: marrow.Vec3d, near: u64, last: u64) -> (f64, f64) {
     (at, off)
 }
 
-/// True when the body can go straight from a point to a place of the route. It may step up and down by a block on the way,
-/// and through water or over a field when the route does so too.
 fn straight(g: Ground, from: marrow.Vec3d, to: Pos, wet: bool, field: bool) -> bool {
     let end = to.middle()
     let far = flat(from, end)
@@ -328,13 +282,11 @@ fn straight(g: Ground, from: marrow.Vec3d, to: Pos, wet: bool, field: bool) -> b
     std.i32.abs(high - to.y * 16) < 16
 }
 
-/// True when there is room for a jump above a body.
 priv fn roof(g: Ground, spot: (f64, f64), high: i32) -> bool {
     for (ox, oz) in [(0.3f64, 0.3f64), (0.3, -0.3), (-0.3, 0.3), (-0.3, -0.3)] { if g.kind(cell(spot.0 + ox, (high.to_f64() + 1.0) / 16.0 + 2.0, spot.1 + oz)) != FREE { return false } }
     true
 }
 
-/// The floor of a column that a body at this height can go to without a real jump or fall: a block up or down at most.
 priv fn level_near(g: Ground, c: Pos, high: i32) -> Foot {
     for y in [c.y, c.y + 1, c.y - 1] {
         let foot = g.foot(Pos { y, ..c })
@@ -344,11 +296,8 @@ priv fn level_near(g: Ground, c: Pos, high: i32) -> Foot {
     Foot {}
 }
 
-/// Degrees between a view and the way to a point.
 priv fn off_course(yaw: f64, from: marrow.Vec3d, to: marrow.Vec3d) -> f32 { turn_between(yaw.to_f32(), (std.f64.atan2(from.x - to.x, to.z - from.z) * 180.0 / std.f64.PI).to_f32()) }
 
-/// The keys that lead straight to a point also while the view still turns to it: to one side or backwards.
-/// `aside` is the direction beside the view in eighths of a turn, it is kept from tick to tick.
 priv fn headed(keys: u32, mut aside: i32, yaw: f64, from: marrow.Vec3d, to: marrow.Vec3d) -> u32 {
     if keys & WALKS == 0 || flat(from, to) < 0.3 { return keys }
     aside = eighths(off_course(yaw, from, to), aside)
@@ -356,12 +305,9 @@ priv fn headed(keys: u32, mut aside: i32, yaw: f64, from: marrow.Vec3d, to: marr
     if std.i32.abs(aside) > 1 { out & ~(1u32 << marrow.ACTION_SPRINT) } else { out }
 }
 
-/// What some keys lead to.
 @derive(Copy)
 priv struct Trial { left: f64 = 1.0e9, off: f64 = 0.0, fall: f64 = 0.0, hurt: bool = false, sinks: bool = false, bumps: bool = false, end: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 } }
 
-/// The place to head for after `to`: the next one when the body is there already. It does not turn to a climb before it has a foothold,
-/// and over a hole it does not turn to a place that is only open from below. When a wall holds it back it goes to the very middle first.
 priv fn Legs.onward(l: Legs, g: Ground, to: u64, b: Moving) -> u64 {
     let (i, close): (u64, f64) = (to, if b.bumped { 0.25 } else { 0.9 })
     while i < l.end && flat(b.pos, l.route[i].middle()) < close {
@@ -372,15 +318,10 @@ priv fn Legs.onward(l: Legs, g: Ground, to: u64, b: Moving) -> u64 {
     i
 }
 
-/// Most degrees the view turns in one tick of a walk.
 priv fn swift(bot: Bot) -> f32 { std.num.min(CALM, bot.rules.turn) }
 
-/// Degrees for a turn now and the one after it to where the way goes on.
 priv fn both_turns(now: f32, far: f32) -> f32 { std.f32.abs(now) + std.f32.abs(turn_between(now, far)) }
 
-/// Degrees to turn in this tick on the way to a place of the route, after `was` degrees in the last one. A tiny error is left alone.
-/// A short bend needs no turn when the keys can lead the body aside and the way goes on where the view is already. The last step needs none either.
-/// In water and for a jump past a corner the view leads the body.
 priv fn Legs.steer(l: Legs, yaw: f64, was: f64, swift: f32, from: marrow.Vec3d, to: u64, wet: bool, held: bool) -> f64 {
     let (i, spot) = (to, l.route[to].middle())
     while !wet && l.plain && i < l.route.len() - 1 && flat(from, l.route[i].middle()) < OUTLOOK { i += 1 }
@@ -393,8 +334,6 @@ priv fn Legs.steer(l: Legs, yaw: f64, was: f64, swift: f32, from: marrow.Vec3d, 
     glide(d, 0.0, Gaze { yaw: was.to_f32() }, swift, BRISK).0.to_f64()
 }
 
-/// Plays some keys through with the look-ahead while the view follows the route. `first` is pressed in the first tick only.
-/// With `lets_go` nothing is pressed any more once the feet have left the ground.
 priv fn try_out(mut bot: Bot, keys: u32, first: u32 = 0, lets_go: bool = false) -> Trial {
     let (b, yaw, turn) = (bot.kit.body, bot.tick.now.yaw.to_f64(), bot.kit.gaze.yaw.to_f64())
     let last = bot.kit.legs.end
@@ -426,14 +365,12 @@ priv fn try_out(mut bot: Bot, keys: u32, first: u32 = 0, lets_go: bool = false) 
     out
 }
 
-/// The lowest place on the next part of the route.
 fn Legs.lowest(l: Legs, near: u64) -> f64 {
     let low = l.route[std.num.min(near, l.route.len() - 1)].y
     for i in near - 1..std.num.min(near + 10, l.route.len()) { low = std.num.min(low, l.route[i].y) }
     low.to_f64()
 }
 
-/// Writes down how good a place is that some keys lead to, when it is the best one so far.
 priv fn Legs.rate(l: Legs, mut t: Trial, p: marrow.Vec3d, from: marrow.Vec3d) {
     let left = l.left(p, l.next, l.end, l.aim)
     if left >= t.left { return }
@@ -442,7 +379,6 @@ priv fn Legs.rate(l: Legs, mut t: Trial, p: marrow.Vec3d, from: marrow.Vec3d) {
     t.off = std.num.min(off, beside(p, from, l.route[l.aim].middle()))
 }
 
-/// How far a point is beside the line between two others.
 fn beside(p: marrow.Vec3d, a: marrow.Vec3d, b: marrow.Vec3d) -> f64 {
     let (dx, dz) = (b.x - a.x, b.z - a.z)
     let size = dx * dx + dz * dz
@@ -518,7 +454,6 @@ priv fn follow_route(mut bot: Bot, here: Pos, goal: Goal) -> Step<bool> needs { 
     .More { why: "walking to ${goal.text()}, ${last - next} left" }
 }
 
-/// Gives up the way, because the body gets no further on it. Another one has to do without the place it was at.
 priv fn tries_again(mut bot: Bot, here: Pos, next: u64, goal: Goal) -> Step<bool> {
     let spot = bot.kit.legs.route[next]
     bot.kit.legs.tries = if spot.distance(bot.kit.legs.trouble) < 12.0 { bot.kit.legs.tries + 1 } else { 1 }
@@ -533,7 +468,6 @@ priv fn tries_again(mut bot: Bot, here: Pos, next: u64, goal: Goal) -> Step<bool
     return .More { why: "tries another way" }
 }
 
-/// True when the way ends a step or two away on level ground all along and not in front of the eyes. Then the body steps aside and the view stays where it is.
 priv fn is_beside(bot: Bot, last: u64) -> bool {
     let (now, end) = (bot.tick.now, bot.kit.legs.route[last])
     if bot.kit.legs.partial || !now.on_ground || now.in_water || std.f64.abs(end.y.to_f64() - now.feet.y) > 0.6 || flat(now.feet, end.middle()) >= CLOSE { return false }
@@ -541,8 +475,6 @@ priv fn is_beside(bot: Bot, last: u64) -> bool {
     std.f32.abs(turn_to(bot, end.middle()).0) > 40.0 && straight(bot.kit.ground, now.feet, end, false, false)
 }
 
-/// Looks at the farthest place of the route that can be reached in a straight line. That keeps the view calm and cuts corners.
-/// Answers false when not even the next place can be reached like that.
 priv fn take_aim(mut bot: Bot, next: u64, last: u64) -> bool {
     let (from, wet) = (bot.tick.now.feet, bot.tick.now.in_water)
     if wet || !bot.tick.now.on_ground {
@@ -558,8 +490,6 @@ priv fn take_aim(mut bot: Bot, next: u64, last: u64) -> bool {
     sure
 }
 
-/// The farthest place of the route that can be reached in a straight line from a point. It begins at the one from the last time.
-/// Answers the next place and false when there is none.
 fn Legs.farthest(l: Legs, g: Ground, from: marrow.Vec3d, next: u64, last: u64, was: u64, wet: bool, most: u64) -> (u64, bool) {
     let aim = std.num.min(std.num.clamp(was, next, last), next + most)
     let (dry, clean) = (last + 1, last + 1)
@@ -580,7 +510,6 @@ fn Legs.farthest(l: Legs, g: Ground, from: marrow.Vec3d, next: u64, last: u64, w
     (aim, sure)
 }
 
-/// Keys for a body on land or in the air, and whether they end well: run, jump when that is the only way up, and stop at the end.
 priv fn runs(mut bot: Bot, next: u64, last: u64) -> (u32, bool) needs { Body } {
     let now = bot.tick.now
     let run = if now.food > 6 { RUN } else { WALKS }
@@ -617,7 +546,6 @@ priv fn runs(mut bot: Bot, next: u64, last: u64) -> (u32, bool) needs { Body } {
     if try_out(mut bot, 0).fine(most) { (0, true) } else { (SINK, false) }
 }
 
-/// Keys for a body in water. Over a longer way it dives, lies flat and swims just under the surface with its eyes above it.
 priv fn swims(mut bot: Bot, next: u64, last: u64) -> u32 needs { Body } {
     let now = bot.tick.now
     let top = pos_of(now.feet)
@@ -672,7 +600,6 @@ pub fn Bot.follow(mut bot: Bot, who: Entity, ticks: u32 = 0) needs { Body } fail
     }?
 }
 
-/// Turns "beside somebody" into a place. The old place is kept while that somebody stays near it.
 priv fn settle_goal(bot: Bot, to: Goal) -> Option<Goal> needs { Body } {
     let .Beside { who, within } = to else { return .Some(to) }
     let .Some(e) = Body.entity_get(ai.EntityId { bits: who }) else { return .None }

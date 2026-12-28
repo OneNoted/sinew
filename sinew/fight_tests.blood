@@ -167,7 +167,6 @@ test "fight takes the target the script chose before a nearby enemy" {
     }
 }
 
-/// Takes health from the player as a hit does.
 fn hurts_by(mut g: Stage, much: f32) { g.sim.with_mutex { st => { let v = st.local_player_vitals ?? marrow.player_vitals_empty(); v.health -= much; st.local_player_vitals = .Some(v) } } }
 
 test "somebody peaceful who hits him gets hit back, and one who does not is left alone" {

@@ -2,7 +2,6 @@ namespace sinew
 
 const LEAF: str = "oak_leaves[distance=1,persistent=false,waterlogged=false]"
 
-/// Lets a script run on the stage and answers the last line it left in the log.
 @inline
 fn plays(mut stage: Stage, ticks: u64, script: (mut Bot) -> Result<(), Stop>) -> str needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
     stage.tap('T')
@@ -13,7 +12,6 @@ fn plays(mut stage: Stage, ticks: u64, script: (mut Bot) -> Result<(), Stop>) ->
     last
 }
 
-/// A tree as it grows: a trunk, leaves around its upper part and nothing else.
 fn plant(mut stage: Stage, foot: Pos, height: i32) {
     stage.put("dirt", foot.down())
     for y in height - 3..height + 1 {
@@ -29,7 +27,6 @@ fn logs_around(stage: Stage, c: Pos) -> u32 {
     n
 }
 
-/// Logs on the stage that no chain of logs connects to the ground.
 fn in_the_air(stage: Stage) -> u64 {
     let logs: Vec<Pos> = []
     for y in 64..90i32 { for z in -16..17i32 { for x in -16..17i32 { if stage.block(at(x, y, z)) == "oak_log" { logs.push(at(x, y, z)) } } } }
@@ -200,7 +197,6 @@ test "an item in a bush is picked up" {
     assert stage.carries("oak_log") == 1
 }
 
-/// The lowest leaves of a spruce, with an item under them, as they were at a village of the live world.
 test "an item under a low branch is picked up" {
     let stage = Stage.flat()
     defer stage.close()

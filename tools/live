@@ -21,14 +21,12 @@ AGAIN = [sys.executable, ROOT / "tools/live"]
 
 
 def prepare(scripts):
-    """Packs the scripts and makes the world, which needs the compiler and a server."""
     for script in scripts:
         fuse(WORK / "stage" / f"live-{script}", WORK / f"live-{script}.clot")
     rig.the_world()
 
 
 def play(name, single, place, label):
-    """One run in this process."""
     what, folder = rig.CASES[name], RUNS / label
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     shutil.rmtree(folder, ignore_errors=True)

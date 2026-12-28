@@ -1,11 +1,9 @@
 namespace sinew
 
-/// What a walk on the stage was like. `trod` are the ticks on a field, `swung` are the degrees that the view turned back again within half a second.
 priv struct Trip { ticks: u32 = 0, blocks: f64 = 0.0, turned: f64 = 0.0, swung: f64 = 0.0, fell: f64 = 0.0, still: u32 = 0, trod: u32 = 0, burnt: bool = false, end: marrow.Vec3d = marrow.Vec3d { x: 0.0, y: 0.0, z: 0.0 }, said: str = "", spots: Vec<Pos> = [] }
 
 fn goes(mut bot: Bot, to: Goal) needs { Body } fails { Stop } { bot.goto(to)? }
 
-/// Sends the player to a goal and measures the way until the script ends. With `wobble` the body never moves quite the way the look-ahead says.
 fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200, rules: Rules = Rules {}, wobble: f64 = 0.0) -> Trip {
     let trip = Trip {}
     provide { marrow.SimHost(stage.sim), Body.Live } {
@@ -41,7 +39,6 @@ fn travel(mut stage: Stage, to: Goal, limit: u32 = 1200, rules: Rules = Rules {}
     trip
 }
 
-/// The ground of a small country of hills, with a trunk here and there.
 priv fn hills(mut stage: Stage, seed: i32) {
     for x in -24..80i32 { for z in -24..24i32 {
         let (a, b) = ((x + seed * 37).to_f64(), (z + seed * 11).to_f64())
@@ -348,7 +345,6 @@ test "it tries again when somebody has opened the wall" {
     assert stage.said[0].contains("closed off") && stage.said[1] == "inside"
 }
 
-/// Puts single blocks into empty air, each `(ahead, up, aside)` from the one before, and answers the last place to stand on.
 priv fn parkour(mut stage: Stage, steps: [(i32, i32, i32)]) -> Pos {
     stage.build("air", at(-24, 63, -24), at(24, 63, 24))
     let here = at(0, 64, 0)
@@ -380,7 +376,6 @@ test "the body can do every leap of the planner from a single block" {
     assert std.text.join(bad, ", ") == ""
 }
 
-/// A wall across the whole stage with one opening of a block in it, two blocks high.
 priv fn wall_with(mut stage: Stage, door: str) {
     stage.build("stone", at(5, 64, -24), at(5, 66, 24))
     stage.put("$door[facing=west,half=lower,open=false]", at(5, 64, 2))
@@ -488,7 +483,6 @@ test "he lands beside lava and not with a shoulder in it" {
     assert !trip.burnt
 }
 
-/// A leap of four blocks to a place that is `low` blocks lower, and a bridge around it that is much longer.
 priv fn bridge(mut stage: Stage, low: i32) -> Pos {
     let end = parkour(mut stage, [(4, - low, 0)])
     stage.build("stone", at(-2, 63, 0), at(0, 63, 0))
@@ -598,7 +592,6 @@ test "he dives through a hole in the wall under water and comes up behind it" {
     assert trip.ticks < 230
 }
 
-/// Swims through a flooded tunnel to the other side and answers the least air he had, 300 when he did not go.
 fn dives_through(mut stage: Stage, to: Goal, food: u32, turn: f32 = 30.0) -> (str, i32) {
     let (least, said): (i32, str) = (300, "")
     provide { marrow.SimHost(stage.sim), Body.Live } {
@@ -614,7 +607,6 @@ fn dives_through(mut stage: Stage, to: Goal, food: u32, turn: f32 = 30.0) -> (st
     (said, least)
 }
 
-/// A pool, a tunnel that ends in another pool, and ground around both. The tunnel makes `bends` detours of two blocks.
 priv fn siphon(mut stage: Stage, long: i32, bends: i32) {
     stage.build("stone", at(-24, 54, -4), at(24, 72, 20 + long))
     stage.build("air", at(-3, 64, -3), at(3, 68, 10))

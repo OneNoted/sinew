@@ -20,7 +20,6 @@ fn play_chores(mut stage: Stage, count: u64) needs { Body, marrow.Core, marrow.W
     stage.run(count) { => play("chores", key: 'T') { bot => try chores(mut bot) } }
 }
 
-/// Plays the chores until `ready` is true for the first time.
 @inline
 fn until_it(mut stage: Stage, what: str, ready: SimLook -> bool) needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
     for _ in 0..600 {
@@ -37,7 +36,6 @@ fn until_done(mut stage: Stage) needs { Body, marrow.Core, marrow.WorldRead, mar
     assert false
 }
 
-/// What a test wants to know about the stage.
 @derive(Copy)
 struct SimLook { held: u32, open: bool, food: u32 }
 
@@ -53,7 +51,6 @@ fn home_with_chores() -> Stage {
 
 fn last(stage: Stage) -> str { let log = stage.log(); log[log.len() - 1].clone() }
 
-/// The player takes over with `touch`, nothing is held in the same tick and nothing moves until he presses the key again.
 @inline
 fn check_grab(mut stage: Stage, touch: (mut Stage) -> (), let_go: (mut Stage) -> ()) needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
     touch(mut stage)
@@ -166,7 +163,6 @@ test "the mouse wheel takes over" {
     }
 }
 
-/// Plays a script tick by tick and answers how the view turned in each tick.
 @inline
 fn watch(mut stage: Stage, count: u64, script: (mut Bot) -> Result<(), Stop>) -> Vec<f32> needs { Body, marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
     let seen: Vec<f32> = []
@@ -362,7 +358,6 @@ test "a long sentence on the sign is broken between two words" {
     }
 }
 
-/// The lines on the sign in the next frame.
 fn signs(mut stage: Stage) -> Vec<str> needs { marrow.Core, marrow.InputWrite, marrow.Ui } {
     stage.sim.with_mutex { st => st.glyphs.clear() }
     frame()

@@ -27,7 +27,6 @@ def home(account):
 
 
 def prepare(folder, account, java, flags, memory, size):
-    """Writes a PrismLauncher folder with one instance. The accounts stay in the file of the owner's own launcher."""
     base = home(account)
     accounts = common.need("SINEW_ACCOUNTS", "the accounts.json of PrismLauncher", "~/.local/share/PrismLauncher/accounts.json")
     linked(base / "accounts.json", accounts)

@@ -1,9 +1,7 @@
 namespace sinew
 
-/// A country of 256 by 256 blocks for the planner, without a game behind it.
 priv enum Country { Flat, Hills, Maze, Cell }
 
-/// The lowest free cell of a column.
 priv fn Country.floor(l: Country, x: i32, z: i32) -> i32 {
     match l {
         .Hills => 64 + (std.f64.sin(x.to_f64() / 9.0) * 5.0 + std.f64.cos(z.to_f64() / 7.0) * 4.0 + std.f64.sin((x + z).to_f64() / 23.0) * 6.0).to_i32(),
@@ -50,7 +48,6 @@ priv fn Country.ground(l: Country) -> Ground needs { Body } {
     g
 }
 
-/// Searches a way from the middle to a goal, over and over. Answers the ticks of the way and the places it looked at.
 priv fn seeks(mut b: std.perf.Bencher, land: Country, goal: Goal) -> u64 {
     let (p, sim) = (Planner {}, marrow.sim_new())
     let from = at(0, land.floor(0, 0), 0)
@@ -95,7 +92,6 @@ pub fn bench_step_between_walls(mut b: std.perf.Bencher) -> u64 {
     runs_on(mut b, mut stage)
 }
 
-/// Plans a batch of sticks from six kinds of planks, the dearest thing the bag can ask for.
 pub fn bench_craft_sticks(mut b: std.perf.Bencher) -> u64 {
     let (stage, any, n): (Stage, Vec<u64>, u64) = (Stage.flat(), [], 0)
     defer stage.close()

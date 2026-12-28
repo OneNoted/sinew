@@ -54,8 +54,6 @@ def short(name):
 
 
 class World:
-    """A saved world, read from its files after the game closed it."""
-
     def __init__(self, folder):
         self.folder, self.chunks = Path(folder), {}
 
@@ -105,7 +103,6 @@ class World:
         return part[(y & 15) << 8 | (z & 15) << 4 | (x & 15)] if part else "unsaved" if chunk is None else "air"
 
     def find(self, end, middle, reach):
-        """Every block around a place whose name ends like this."""
         found = []
         for cx in range((middle[0] - reach) >> 4, ((middle[0] + reach) >> 4) + 1):
             for cz in range((middle[2] - reach) >> 4, ((middle[2] + reach) >> 4) + 1):
@@ -120,7 +117,6 @@ class World:
         return found
 
     def items(self, spot):
-        """What the container at a place holds, as numbers by item name."""
         chunk = self.chunk(spot[0] >> 4, spot[2] >> 4) or {}
         for entity in chunk.get("block_entities", []):
             if (entity["x"], entity["y"], entity["z"]) == tuple(spot):

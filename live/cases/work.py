@@ -10,7 +10,6 @@ WOODS = {(1200, -1500): "birch_log", (224, -224): "spruce_log", (496, -1628): "s
 
 
 def hanging(world, middle, reach=20):
-    """Logs that no chain of logs connects to the ground."""
     logs = set(world.find("_log", middle, reach + 12))
     seen = [spot for spot in logs if not world.block(spot[0], spot[1] - 1, spot[2]).endswith(NATURAL)]
     held = set(seen)
@@ -27,7 +26,6 @@ def hanging(world, middle, reach=20):
 
 
 def chest_beside(g):
-    """Puts a chest on the ground near the player, where it can be opened."""
     x, y, z = (math.floor(part + 0.01) for part in g.where())
     for dx, dz in ((2, 0), (-2, 0), (0, 2), (0, -2), (2, 2), (-2, -2), (3, 0), (-3, 0), (0, 3), (0, -3)):
         spot = (x + dx, y, z + dz)
@@ -72,8 +70,6 @@ def wood(g):
 
 
 class Chores:
-    """Small jobs one after the other on one platform. A coloured block beside the player says which one."""
-
     flag, name = "wool", "Chore"
 
     def __init__(self, g):
@@ -81,7 +77,6 @@ class Chores:
         g.flat()
 
     def ask(self, colour, *commands):
-        """Clears the platform, runs commands, starts the script and answers its last line."""
         g = self.g
         g.tell("fill -12 151 -12 24 166 14 air", "fill -12 150 -12 24 150 14 stone", "kill @e[type=item]", "clear Dev")
         g.tell("tp Dev 0.5 151 0.5 0 0", f"setblock 0 151 -1 {colour}_{self.flag}", *commands)
@@ -100,7 +95,6 @@ class Chores:
         self.g.check(what, re.fullmatch(f"{self.name}: {pattern}", said), said)
 
     def box(self, x, y, z):
-        """What a box holds as the server knows it."""
         text = self.g.ask(f"data get block {x} {y} {z} Items", rf"{x}, {y}, {z} has the following block data: (\[.*\])|Found no elements").group(1) or ""
         found = {}
         for one in re.split(r"(?=\{)", text):

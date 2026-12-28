@@ -1,22 +1,16 @@
 namespace sinew
 
-/// Ticks under water that one breath is enough for, with some to spare.
 const BREATH: f64 = 270.0
-/// How deep under the surface he looks for a way on.
 const DEEPEST: i32 = 24
 
-/// True when a body in this cell is under water.
 fn Ground.drowned(a: Ground, c: Pos) -> bool { a.is_wet(c) && a.foot(c).how is .No }
 
-/// True when a body that goes up from here comes to the air.
 fn Ground.airy(a: Ground, c: Pos) -> bool {
     let top = c
     while a.is_wet(top.up()) { top = top.up() }
     a.kind(top.up()) == FREE
 }
 
-/// Where a swimmer gets from a place without staying at the surface, with the ticks for it. From the surface he dives only for a way that begins
-/// below, and under water he goes back up before he crosses open water. Otherwise a search would look at every drop of a lake.
 priv fn Ground.swims_from(g: Ground, at: Pos, mut out: Vec<(Pos, f64)>) {
     out.clear()
     if !g.is_wet(at) { return }
@@ -43,7 +37,6 @@ priv fn Ground.swims_from(g: Ground, at: Pos, mut out: Vec<(Pos, f64)>) {
     }
 }
 
-/// Offers the ways under water from a place.
 fn Planner.swim_off(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32) {
     if !g.is_wet(at) { return }
     let ways: Vec<(Pos, f64)> = []
@@ -51,7 +44,6 @@ fn Planner.swim_off(mut p: Planner, g: Ground, slot: u32, at: Pos, base: u32) {
     for way in ways { if !(p.air is .Surface) || g.airy(way.0) { p.offer(slot, way.0, base, way.1) } }
 }
 
-/// Adds the places from which a way under water ends at `c`.
 fn Planner.swims_behind(mut p: Planner, g: Ground, c: Pos) {
     let ways: Vec<(Pos, f64)> = []
     let top = c
@@ -63,20 +55,14 @@ fn Planner.swims_behind(mut p: Planner, g: Ground, c: Pos) {
     }
 }
 
-/// What a search does about air.
 @derive(Copy, Eq, Show)
 enum Air {
-    /// Nothing, until it finds a way that takes longer than a breath.
     Plenty
-    /// It stays where a body can come up.
     Surface
-    /// It looks for the nearest air first, because the body is under a roof and its breath does not last to the goal.
     Nearest
-    /// There is none, so any way is better than to stay.
     Nowhere
 }
 
-/// What the next search has to do about air, when the way that was found does not leave enough of it. `left` are the ticks he still can hold his breath.
 fn Planner.lacks_air(p: Planner, g: Ground, left: i32, found: Hunt) -> Option<Air> {
     let caught = g.drowned(p.start) && !g.airy(p.start)
     match p.air {
@@ -87,7 +73,6 @@ fn Planner.lacks_air(p: Planner, g: Ground, left: i32, found: Hunt) -> Option<Ai
     }
 }
 
-/// True when the way leads further under water than the breath lasts.
 priv fn Planner.chokes(p: Planner, g: Ground, left: i32) -> bool {
     let (spent, was) = ((300 - left).to_f64(), p.start)
     for i in 1..p.route.len() {
@@ -102,29 +87,23 @@ priv fn Planner.chokes(p: Planner, g: Ground, left: i32) -> bool {
     false
 }
 
-/// The least that is left of the way. On the search for air nobody knows where that is.
 fn Planner.left(p: Planner, c: Pos) -> f64 { if p.air is .Nearest { 0.0 } else { p.goal.left(c) } }
 
 fn Planner.met(p: Planner, g: Ground, c: Pos) -> bool { if p.air is .Nearest { !g.drowned(c) } else { p.goal.met(g, c) } }
 
-/// True while his eyes are under water. Nothing that can wait may stop him then.
 fn Now.dives(n: Now) -> bool { n.in_water && n.air < 300 }
 
-/// True when the next step leads down from the surface and he should breathe before it. He waits eight seconds at most.
 fn wants_air(bot: Bot, from: Pos, next: Pos) -> bool {
     let waited = bot.kit.legs.breath
     bot.kit.ground.drowned(next) && (waited > 0 || !bot.kit.ground.drowned(from)) && bot.tick.now.air < 290 && waited <= 160
 }
 
-/// Goes up and fills the lungs. When he is not under the open sky any more he looks for a new way.
 fn fills_lungs(mut bot: Bot) {
     bot.kit.legs.breath += 1
     bot.kit.legs.since = bot.run.ticks
     if bot.kit.ground.airy(here_of(bot)) { bot.tick.press(marrow.ACTION_JUMP) } else { bot.kit.legs.route.clear() }
 }
 
-/// One tick of swimming to a place under water. Lying flat he goes where he looks, so the view leads him up and down.
-/// Under a roof he has to lie, and for that he sinks first. He cannot lie down while he presses against a wall, so he pushes himself off.
 priv fn dives(mut bot: Bot, to: Pos, yaw: f64, goal: Goal) -> Step<bool> {
     let (now, feet) = (bot.tick.now, bot.tick.now.feet)
     let rise = to.y.to_f64() + 0.2 - feet.y
