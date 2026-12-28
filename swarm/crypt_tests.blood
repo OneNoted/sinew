@@ -1,0 +1,34 @@
+namespace swarm
+
+priv fn count_up(from: u8, n: u64) -> Vec<u8> { [from + i.to_u8() for i in 0..n] }
+
+priv fn hex(s: str) -> Vec<u8> fails { std.Malformed } { let out: Vec<u8> = []; let _ = out.push_hex_decoded(s)?; out }
+
+test "the encrypted login gives the numbers of the game" {
+    let secret: [u8; 32] = [0; 32]
+    for i in 0..32u64 { secret[i] = 101 + i.to_u8() }
+    let key = WRAP[..].to_vec()
+    let server: [u8; 32] = [0; 32]
+    for i in 0..32u64 { server[i] = 1 + i.to_u8() }
+    for b in std.crypto.x25519_public(server) { key.push(b) }
+    for (online, proof, sealed) in [
+        (true, "c601e526359de6b0f7cdf9e3c961d6e61cf391d67707ff7bf522cca92a1247f2", "86980e04517994d413e08070e20f22f7e04d92b1aed532ed6416b4ac20b109170415294a5476b10e"),
+        (false, "217c0f75f905d728ea352f914086244bb32f0cba8a394b7d38de544e5ac3f42a", "0ac9d73aa4b5d2342cc545974a6204e8ecb8ab8e7aaf17f94eaab02bdf54d57f1582334c1d596dc9"),
+    ] {
+        let a = answer(Ask { salt: 0x0123456789abcdef, server: "srv", key: key.clone(), online }, "Dev", secret)?
+        assert a.digest == "VV8DL7T16I6PFUPU137VE3HQEGM22QJ3MHRAJ7V3" && a.proof[..] == hex(proof)?[..]
+        let data = count_up(0, 40)
+        run_stream(mut a.outbound, mut data, true)
+        assert data == hex(sealed)?
+    }
+}
+
+test "what one side seals the other side opens, in pieces of any size" {
+    let key: [u8; 16] = [7; 16]
+    let (out, back) = (Stream { aes: Aes.new(key), last: key }, Stream { aes: Aes.new(key), last: key })
+    let data = count_up(1, 200)
+    for (a, b) in [(0u64, 1u64), (1, 18), (18, 200)] { run_stream(mut out, mut data[a..b], true) }
+    assert data != count_up(1, 200)
+    for (a, b) in [(0u64, 77u64), (77, 200)] { run_stream(mut back, mut data[a..b], false) }
+    assert data == count_up(1, 200)
+}
