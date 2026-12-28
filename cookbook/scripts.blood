@@ -35,6 +35,18 @@ pub fn woodcutter(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } 
     }?
 }
 
+/// From bare hands to diamonds.
+pub fn diamonds(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.collect("*_log", 7)?
+    bot.craft("wooden_pickaxe")?
+    bot.collect("cobblestone", 11, from: "stone")?
+    bot.craft("stone_pickaxe")?
+    bot.collect("raw_iron", 3, from: "*iron_ore")?
+    bot.smelt("iron_ingot", 3)?
+    bot.craft("iron_pickaxe")?
+    bot.collect("diamond", 3, from: "*diamond_ore")?
+}
+
 /// Goes five blocks up on own blocks, looks around and leaves nothing behind.
 pub fn look_out(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
     let home = bot.here()?
