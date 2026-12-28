@@ -39,6 +39,7 @@ priv fn job_of(script: str, w: Wish) -> Option<Job> {
     if script is "craft" | "collect" && w.item.is_empty() { return .None }
     .Some(match script {
         "" => .Idle,
+        "own" => .Own,
         "lumber" => .Lumber { store: w.store },
         "goto" => .Goto { to: w.to ?? return .None },
         "spread" => .Spread { to: w.to ?? return .None },
@@ -167,7 +168,7 @@ priv fn tick(mut b: Bot, now: u64, w: World, mut brain: sinew.Bot, o: Options, m
             if !b.respawn { interact(mut b, w.facts, Controls { respawn: true }, .None)?; b.respawn = true }
         } else if !(job is .Idle) && (o.crew || b.hand.start > 0 || !o.wait || started(b.scene)) {
             if b.hand.start == 0 { b.hand.setup = b.corrections }
-            drive(w, mut b, mut brain, mut time, if o.crew { "order" } else { o.script }, job)?
+            drive(w, mut b, mut brain, mut time, if o.crew { "order" } else if job is .Own { TITLE } else { o.script }, job)?
             let state = brain.standing()
             if state.mode == "off" {
                 if !o.crew || o.wait { std.sys.Stdio.eprintln("result ${b.name} ${state.name}: ${state.doing} ticks ${b.tick - b.hand.start} at ${b.x} ${b.y} ${b.z} corrections ${b.corrections - b.hand.setup} ${b.report}") }

@@ -53,10 +53,10 @@ def environment():
     return env
 
 
-def blood(*args):
+def blood(*args, db="db"):
     own = setting("SINEW_BLOOD", "blood")
     if own == "blood":
-        own = shlex.join(["blood", "--no-color", "--db", str(WORK / "db")])
+        own = shlex.join(["blood", "--no-color", "--db", str(WORK / db)])
     return [*shlex.split(own), *args]
 
 

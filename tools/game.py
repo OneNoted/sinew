@@ -1,5 +1,6 @@
 import json
 import os
+import queue
 import signal
 import subprocess
 import sys
@@ -25,6 +26,27 @@ inactivityFpsLimit:"minimized"
 skipMultiplayerWarning:true
 joinedFirstServer:true
 """
+
+
+class Stop:
+    """Two signals in a row may interrupt each other in here. A queue bears that, an Event waits for itself forever."""
+
+    def __init__(self):
+        self.told = queue.SimpleQueue()
+
+    def set(self, *_):
+        self.told.put(True)
+
+    def is_set(self):
+        return not self.told.empty()
+
+    def wait(self, seconds=None):
+        try:
+            self.told.get(timeout=seconds)
+        except queue.Empty:
+            return False
+        self.told.put(True)
+        return True
 
 
 def start(command, folder, log, env=None, **more):

@@ -24,7 +24,7 @@ def home(account):
     return folder
 
 
-def prepare(folder, account, java, flags, memory, size):
+def prepare(folder, account, java, flags, memory, size, wrapper=()):
     base = home(account)
     accounts = common.need("SINEW_ACCOUNTS", "the accounts.json of PrismLauncher", "~/.local/share/PrismLauncher/accounts.json")
     linked(base / "accounts.json", accounts)
@@ -41,5 +41,6 @@ def prepare(folder, account, java, flags, memory, size):
     ini(instance / "instance.cfg", {
         "InstanceType": "OneSix", "name": "sinew", "OverrideJavaLocation": "true", "JavaPath": java, "IgnoreJavaCompatibility": "true",
         "OverrideMemory": "true", "MinMemAlloc": memory[0], "MaxMemAlloc": memory[1], "OverrideJavaArgs": "true", "JvmArgs": f'"{line}"',
-        "OverrideWindow": "true", "LaunchMaximized": "false", "MinecraftWinWidth": size[0], "MinecraftWinHeight": size[1]})
+        "OverrideWindow": "true", "LaunchMaximized": "false", "MinecraftWinWidth": size[0], "MinecraftWinHeight": size[1],
+        **({"OverrideCommands": "true", "WrapperCommand": shlex.join(map(str, wrapper))} if wrapper else {})})
     return [common.setting("SINEW_LAUNCHER", "prismlauncher"), "--dir", base, "--launch", "sinew", *(["--profile", account] if account else [])]

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import argparse
 import json
-import queue
 import re
 import signal
 import subprocess
@@ -15,28 +14,7 @@ import common
 import game
 
 
-class Stop:
-    """Two signals in a row may interrupt each other in here. A queue bears that, an Event waits for itself forever."""
-
-    def __init__(self):
-        self.told = queue.SimpleQueue()
-
-    def set(self, *_):
-        self.told.put(True)
-
-    def is_set(self):
-        return not self.told.empty()
-
-    def wait(self, seconds):
-        try:
-            self.told.get(timeout=seconds)
-        except queue.Empty:
-            return False
-        self.told.put(True)
-        return True
-
-
-stopping = Stop()
+stopping = game.Stop()
 
 
 def drive(folder, action, *words):

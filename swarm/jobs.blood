@@ -2,6 +2,7 @@ namespace swarm
 
 priv enum Job {
     Idle
+    Own
     Guard
     Climb
     Lumber { store: Option<sinew.Pos> }
@@ -36,6 +37,7 @@ priv fn started(scene: Scene) -> bool { scene.go }
 priv fn work(mut bot: sinew.Bot, j: Job, index: u64, floor: i32, mut layer: i32) needs { sinew.Body } fails { sinew.Stop } {
     match j {
         .Idle => (),
+        .Own => own(mut bot)?,
         .Guard => bot.wait(40)?,
         .Climb => bot.dig_out()?,
         .Lumber { store } => {

@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import address
+import common
+import game
+import launcher
+
+JOIN = "https://sessionserver.mojang.com/session/minecraft/join"
+FINAL = re.compile(r"result \S+ .+?: (done|gave up.*?) ticks ")
+
+
+def near_copy(old, new):
+    try:
+        os.link(old, new)
+    except OSError:
+        shutil.copy2(old, new)
+
+
+def build(script, folder):
+    common.stage([script], folder)
+    name = script.rpartition(".")[2]
+    shutil.copytree(common.ROOT / "swarm", folder / "swarm", ignore=shutil.ignore_patterns("*tests.blood"))
+    starts = re.search(r"try (\w+)\(mut bot\)", (folder / name / "hooks.blood").read_text())
+    if not starts:
+        common.stop(f"{script} has no line in hooks.blood that starts a script")
+    common.change(folder / "swarm/own.blood", 'bot.log("tools/light puts a script here")?', f"{name}.{starts[1]}(mut bot)?")
+    common.change(folder / "swarm/own.blood", 'TITLE: str = "own"', f'TITLE: str = "{common.title(name)}"')
+    common.change(folder / "swarm/package.blood", '        Dep { name: "sinew", caps: [] },\n', f'        Dep {{ name: "sinew", caps: [] }},\n        Dep {{ name: "{name}", caps: [] }},\n')
+    shared = [line for line in (common.ROOT / "workspace.blood").read_text().splitlines() if '"sdk/' in line]
+    for line in shared:
+        place = line.strip(' ",')
+        shutil.copytree(common.ROOT / place, folder / place, copy_function=near_copy)
+    (folder / "workspace.blood").write_text("\n".join(["Workspace {", "    members: [", f'        "sinew", "swarm", "{name}",', *shared, "    ]", "}", ""]))
+    binary = common.WORK / f"light-{script}"
+    if common.run(common.blood("build", "swarm.main", "-o", binary, db="light-db"), 4, cwd=folder).returncode:
+        common.stop("the script could not be built")
+    return binary
+
+
+def allowed(server, yes):
+    known = common.WORK / "allowed.txt"
+    said = known.read_text().splitlines() if known.exists() else []
+    if server in said:
+        return True
+    print(f"Many servers forbid bots, and some ban the account for it. {server} is not on this computer.")
+    if not yes and (not sys.stdin.isatty() or input("Are you allowed to run one there? [y/N] ").strip().lower() not in ("y", "yes")):
+        return False
+    known.write_text("\n".join([*said, server, ""]))
+    return True
+
+
+def read_session(lines):
+    found = {}
+    for line in lines:
+        key, _, value = line.rstrip("\n").partition(" ")
+        if key == "sessionId":
+            _, found["token"], found["id"] = value.split(":")
+        elif key == "userName":
+            found["name"] = value
+        elif key == "launch":
+            break
+    return found
+
+
+def join(session, digest):
+    body = json.dumps({"accessToken": session["token"], "selectedProfile": session["id"].replace("-", ""), "serverId": digest}).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(JOIN, body, {"Content-Type": "application/json"}), timeout=20):
+            return "ok"
+    except urllib.error.HTTPError as no:
+        return f"Mojang answered {no.code}"
+    except OSError:
+        return "Mojang does not answer"
+
+
+def play(order, session, write, stopping):
+    """Runs the bot until its script ends, and starts it again after a kick or a lost connection."""
+    delay = 5
+    while not stopping.is_set():
+        began, last = time.monotonic(), ""
+        name = ["--session", "--name", session["name"]] if session else ["--single", "--name", order["name"]]
+        bot = subprocess.Popen([*order["command"], *name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def answer():
+            for line in bot.stdout:
+                word, _, digest = line.strip().partition(" ")
+                if word == "join" and session:
+                    bot.stdin.write(join(session, digest) + "\n")
+                    bot.stdin.flush()
+
+        threading.Thread(target=answer, daemon=True).start()
+        threading.Thread(target=lambda: (stopping.wait(), bot.poll() is None and bot.send_signal(signal.SIGINT)), daemon=True).start()
+        for line in bot.stderr:
+            line = line.rstrip()
+            end = FINAL.match(line)
+            if end:
+                write(end[1])
+                bot.wait()
+                return 0 if end[1] == "done" else 1
+            if line.startswith("left "):
+                last = line.split(" ", 8)[-1]
+            elif not re.match(r"facts |ready |ticks |mean_ns |loaded |All connections|\d+ of \d+ jobs", line):
+                write(line)
+        bot.wait()
+        if stopping.is_set():
+            break
+        if any(word in last.lower() for word in ("banned", "whitelist", "white-list", "outdated", "incompatible", "duplicate_login", "refused", "requires")):
+            write(f"The server does not let me in: {last}")
+            return 1
+        delay = 5 if time.monotonic() - began > 300 else min(delay * 2, 300)
+        write(f"{last or 'The connection is gone.'} Trying again in {delay} seconds.")
+        stopping.wait(delay)
+    write("Stopped.")
+    return 0
+
+
+def hold(path):
+    """PrismLauncher starts this instead of the game and gives it the session."""
+    order, stopping = json.loads(path.read_text()), game.Stop()
+    session = read_session(sys.stdin)
+    threading.Thread(target=lambda: (wait_for(path.with_name("stop")), stopping.set()), daemon=True).start()
+    with path.with_name("said.txt").open("a", buffering=1) as said:
+        code = 2
+        try:
+            if set(session) == {"token", "id", "name"}:
+                code = play(order, session, lambda line: print(line, file=said), stopping)
+            else:
+                print("PrismLauncher gave no account.", file=said)
+        finally:
+            path.with_name("code").write_text(str(code))
+
+
+def wait_for(path):
+    while not path.exists():
+        time.sleep(0.3)
+
+
+def through_launcher(order, account, write, stopping):
+    with tempfile.TemporaryDirectory(dir=common.WORK, prefix="light.") as directory:
+        folder = Path(directory)
+        (folder / "game").mkdir()
+        (folder / "order.json").write_text(json.dumps(order))
+        (folder / "said.txt").touch()
+        command = launcher.prepare(folder, account, common.setting("SINEW_JAVA", "java"), ["-XX:+UseSerialGC"], (128, 900), (320, 240),
+                                   wrapper=[sys.executable, Path(__file__).resolve(), "--hold", folder / "order.json"])
+        env = dict(common.environment(), QT_QPA_PLATFORM="offscreen")
+        write("PrismLauncher logs in.")
+        process = game.start(command, folder, folder / "launcher.txt", env=env)
+        try:
+            with (folder / "said.txt").open() as said:
+                while not (folder / "code").exists() and process.poll() is None and not stopping.is_set():
+                    line = said.readline()
+                    write(line.rstrip()) if line else time.sleep(0.2)
+                (folder / "stop").touch()
+                deadline = time.monotonic() + 8
+                while not (folder / "code").exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                write(said.read().rstrip())
+            return int((folder / "code").read_text()) if (folder / "code").exists() else 1
+        finally:
+            game.end_of(process, 3)
+
+
+def main():
+    ask = argparse.ArgumentParser(description="Runs one script without the game, also on servers that check accounts.")
+    ask.add_argument("script", help="your mod, or a script such as cookbook.woodcutter")
+    ask.add_argument("--server", required=True, metavar="HOST[:PORT]")
+    ask.add_argument("--account", metavar="NAME", nargs="?", const="", help="log in through PrismLauncher, with its default account when there is no name")
+    ask.add_argument("--name", default="Dev", help="the name of the player on a server without account checks")
+    ask.add_argument("--yes", action="store_true", help="you are allowed to run a bot on this server")
+    said = ask.parse_args()
+    try:
+        host, port, where = address.find(said.server)
+    except (OSError, ValueError):
+        common.stop(f"there is no server called {said.server}")
+    if not address.is_here(where) and said.account is None:
+        common.stop("a server on another computer needs --account")
+    if not address.is_here(where) and not allowed(host, said.yes):
+        return 1
+    if not (common.ROOT / ".work/facts.bin").exists():
+        common.run([common.ROOT / "tools/facts"], check=True)
+    common.WORK.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=common.WORK, prefix="pack.") as directory:
+        binary = build(said.script, Path(directory) / "mods")
+    shown = f"[{where}]:{port}" if ":" in where else f"{where}:{port}"
+    order = {"name": said.name, "command": [str(binary), "--script", "own", "--facts", str(common.ROOT / ".work/facts.bin"), "--server", f"{host}:{port}", *(["--address", shown] if said.account is not None else [])]}
+    stopping = game.Stop()
+    for sign in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sign, stopping.set)
+
+    def write(text):
+        for line in text.splitlines():
+            print(time.strftime("%H:%M:%S ") + line, flush=True)
+
+    return play(order, None, write, stopping) if said.account is None else through_launcher(order, said.account, write, stopping)
+
+
+if __name__ == "__main__":
+    sys.exit(hold(Path(sys.argv[2])) if sys.argv[1:2] == ["--hold"] else main())
