@@ -652,7 +652,7 @@ test "a dense search shares the work over ticks and still returns the closest bl
     provide { marrow.SimHost(g.sim), Body.Live } {
         for _ in 0..80 { g.ground.follow(0, HOME) }
         let o = Search { radius: 16, height: 16 }
-        let scan = Scan { home: HOME, left: sections(g.ground, HOME, o) }
+        let scan = Scan { home: HOME, left: sections(HOME, o) }
         assert !scan.work(g.ground, ["stone"], o, 40, [], false)
         while !scan.work(g.ground, ["stone"], o, 40, [], false) {}
         let hits = scan.blocks()
