@@ -153,7 +153,8 @@ priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) 
     bot.drive<Block>("find $source", 800) { bot =>
         if bot.fresh { bot.kit.hands.start() }
         if bot.tick.phase > 0 { return bot.compare(item, count, source, o.radius) }
-        let .Some(hits) = search(mut bot, [source.clone()], Search { radius: o.radius, height: o.height }, 400, 8.0) else { return .More { why: "looking around for $source" } }
+        let limit: u32 = if rock(source) { 40 } else { 400 }
+        let .Some(hits) = search(mut bot, [source.clone()], Search { radius: o.radius, height: o.height }, limit, 8.0) else { return .More { why: "looking around for $source" } }
         let below = stands(bot).down()
         let found: Vec<Block> = []
         let buried: Option<Block> = .None

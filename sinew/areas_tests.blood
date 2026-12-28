@@ -644,3 +644,19 @@ test "collect reaches stone under a closed surface" {
         assert g.carries("stone") >= 3
     }
 }
+
+test "a dense search shares the work over ticks and still returns the closest blocks" {
+    let g = Stage.flat()
+    defer g.close()
+    g.build("stone", at(-16, 48, -16), at(15, 63, 15))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        for _ in 0..80 { g.ground.follow(0, HOME) }
+        let o = Search { radius: 16, height: 16 }
+        let scan = Scan { home: HOME, left: sections(g.ground, HOME, o) }
+        assert !scan.work(g.ground, ["stone"], o, 40, [], false)
+        while !scan.work(g.ground, ["stone"], o, 40, [], false) {}
+        let hits = scan.blocks()
+        assert hits.len() == 40 && hits[0].at == HOME.down()
+        for i in 1..hits.len() { assert hits[i].at.distance(HOME) >= hits[i - 1].at.distance(HOME) }
+    }
+}
