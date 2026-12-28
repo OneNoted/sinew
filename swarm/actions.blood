@@ -234,15 +234,22 @@ priv fn movement(mut b: Bot, c: Controls, brain: sinew.Bot) fails { Bad } {
         b.z = next.0.z
         b.hand.eye = next.1
     }
-    tell_place(mut b, (old ^ b.v.flags) & 3 != 0)?
+    tell_place(mut b, old)?
 }
 
-priv fn tell_place(mut b: Bot, landed: bool) fails { Bad } {
+priv fn tell_place(mut b: Bot, old: u32) fails { Bad } {
     let (dx, dy, dz) = (b.x - b.hand.told[0], b.y - b.hand.told[1], b.z - b.hand.told[2])
     let quiet = b.tick - b.hand.sent
-    let moved = dx * dx + dy * dy + dz * dz > 4.0e-8 && (!b.calm || landed || quiet >= 2) || quiet >= (if b.calm { 100 } else { 20 })
+    let news = (old ^ b.v.flags) & 3 != 0
+    let (gap, reminder): (u64, u64) = (0, 20)
+    if b.calm {
+        news = news && b.v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0
+        gap = if dy * dy > dx * dx + dz * dz { 6 } else { 2 }
+        reminder = 100
+    }
+    let moved = dx * dx + dy * dy + dz * dz > 4.0e-8 && (news || quiet >= gap) || quiet >= reminder
     let turned = b.hand.turned && (moved || !b.calm)
-    if !moved && !turned && !landed { return }
+    if !moved && !turned && !news { return }
     b.out.packet.push_byte(if moved { if turned { 31 } else { 30 } } else if turned { 32 } else { 33 })
     if moved { position(mut b.out, b.x, b.y, b.z); b.hand.sent = b.tick; b.hand.told = [b.x, b.y, b.z] }
     if turned { b.out.packet.push_u32_be(b.yaw.to_bits()); b.out.packet.push_u32_be(b.pitch.to_bits()); b.hand.turned = false }
