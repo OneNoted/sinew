@@ -55,7 +55,7 @@ pub fn Bot.dig<P: Spot>(mut bot: Bot, block: P) needs { Body } fails { Stop }
 pub struct Gather {
     pub from: str = ""
     pub radius: u32 = 32
-    pub height: u32 = 16
+    pub height: u32 = 160
 }
 pub fn Bot.collect(mut bot: Bot, item: str, count: u32 = 1, o: Gather = Gather {}) needs { Body } fails { Stop }
 pub fn Bot.pick_up(mut bot: Bot, at: Pos, item: str = "*") needs { Body } fails { Stop }

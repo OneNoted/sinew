@@ -619,3 +619,28 @@ test "areas a torch on the ore stays and ore that is gone counts as done" {
         assert plays(mut g, 200) { bot => try took(mut bot, gone) } == "test: done"
     }
 }
+
+test "collect tunnels to buried ore beyond the local search and keeps the stairs" {
+    let g = Stage.flat()
+    defer g.close()
+    miner(mut g)
+    g.build("stone", at(-20, 17, -20), at(20, 63, 30))
+    g.put(DEEP, at(0, 24, 12))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 5000) { bot => try bot.collect(DEEP, 1, from: "*diamond_ore") } == "test: done"
+        assert g.carries(DEEP) == 1
+        assert plays(mut g, 900) { bot => try bot.goto(HOME) } == "test: done"
+    }
+}
+
+test "collect reaches stone under a closed surface" {
+    let g = Stage.flat()
+    defer g.close()
+    miner(mut g)
+    g.build("stone", at(-9, 55, -9), at(9, 61, 9))
+    g.build("dirt", at(-9, 62, -9), at(9, 62, 9))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 900) { bot => try bot.collect("stone", 3) } == "test: done"
+        assert g.carries("stone") >= 3
+    }
+}

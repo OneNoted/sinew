@@ -358,7 +358,7 @@ priv fn Bot.do_piece(mut bot: Bot, piece: Piece, woods: bool, o: Mine) -> Report
         let b = todo[0].clone()
         let _ = try todo.remove(0)
         let worked = bot.part<bool>("take ${b.name} ${b.at.text()}") { bot =>
-            if woods { bot.take_tree(b, piece.thick, o, piece.checked)? } else { bot.take_ore(b, o)? }
+            if woods { bot.take_tree(b, piece.thick, o, piece.checked)? } else { let _ = bot.mine_block(b, o)? }
             true
         } catch {
             Stop.Trouble { kind, why } => {
@@ -476,13 +476,13 @@ fn Bot.pick_for(mut bot: Bot, b: Block) needs { Body } fails { Stop } {
     fail .Trouble { kind: .Missing, why: no_tool(b.name) }
 }
 
-priv fn Bot.take_ore(mut bot: Bot, b: Block, o: Mine) needs { Body } fails { Stop } {
+fn Bot.mine_block(mut bot: Bot, b: Block, o: Mine, item: str = "*") -> u32 needs { Body } fails { Stop } {
     let p = b.at
     let gone = bot.drive<bool>("look at ${p.text()}", 40) { bot =>
         if bot.kit.ground.state(p).is_none() && stands(bot).distance(p) < 24.0 && bot.tick.ticks < 20 { return .More { why: "looking at the ore" } }
         .Done { value: bot.kit.ground.state(p).is_some() && block_name(bot, p) != b.name }
     }?
-    if gone { return }
+    if gone { return 0 }
     bot.pick_for(b)?
     bot.seal_lava(p)?
     let there = bot.drive<bool>("inspect ${p.text()}", 1) { bot =>
@@ -491,19 +491,19 @@ priv fn Bot.take_ore(mut bot: Bot, b: Block, o: Mine) needs { Body } fails { Sto
         if around_cut(mut bot, p, false) is .Some(reason) { return .Failed { kind: .Danger, why: reason } }
         .Done { value: true }
     }?
-    if !there { return }
+    if !there { return 0 }
     bot.make_room(b.name, o)?
     bot.bore_to(b, o)?
     bot.pick_for(b)?
     bot.open_rock(p, o, b.name)?
-    let lost = bot.pick("*", p)?
-    if lost == 0 { return }
+    let lost = bot.pick(item, p)?
+    if lost == 0 { return 0 }
     let drop = bot.drive<Option<Pos>>("where the ore fell", 1) { bot =>
         bot.kit.hands.lost.clear()
         let item = drop_near(bot, p, Items { key: hash_of(product(b.name)) }) ?? drop_near(bot, p, Items { key: hash_of(b.name) }) ?? Dropped { id: 0, item: 0, pos: ZERO, falls: false }
         .Done { value: if item.id == 0 { .None } else { .Some(pos_of(item.pos)) } }
     }?
-    let .Some(c) = drop else { return }
+    let .Some(c) = drop else { return lost }
     let here = bot.here()?
     if c.y == here.y - 1 && c.distance(here) <= 2.5 {
         bot.open_rock(c.up(), o)?
@@ -511,7 +511,9 @@ priv fn Bot.take_ore(mut bot: Bot, b: Block, o: Mine) needs { Body } fails { Sto
     } else {
         bot.dig_way(c, o)?
     }
-    if bot.pick("*", c)? > 0 { bot.log("an item stayed near ${c.text()}")? }
+    let left = bot.pick(item, c)?
+    if left > 0 { bot.log("an item stayed near ${c.text()}")? }
+    left
 }
 
 priv fn Bot.seal_lava(mut bot: Bot, p: Pos) needs { Body } fails { Stop } {

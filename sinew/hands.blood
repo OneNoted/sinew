@@ -78,7 +78,7 @@ pub struct Gather {
     /// The block that drops the item. Without it the block has the name of the item.
     pub from: str = ""
     pub radius: u32 = 32
-    pub height: u32 = 16
+    pub height: u32 = 160
 }
 
 /// What one round of `collect` brought. `left` items around `at` lie where he could not get them.
@@ -135,25 +135,50 @@ fn Bot.check_room(mut bot: Bot, item: str, have: u32, count: u32) needs { Body }
 priv fn Bot.fetch(mut bot: Bot, source: str, item: str, count: u32, o: Gather) -> Catch needs { Body } fails { Stop } {
     let had = bot.count(item)?
     let block = bot.choose(source, item, count, o)?
-    bot.work_at(block) catch {
+    let left = bot.work_at(block, item) catch {
         Stop.Trouble { kind: .NoPath | .Stuck | .Blocked | .Danger | .NotAllowed, why } => { bot.shun(block.at, why)?; return Catch { tried: false, at: block.at } },
         _ => ?,
     }
-    let left = bot.pick(item, block.at)?
     Catch { got: bot.count(item)?.to_i64() - had.to_i64(), left, at: block.at }
 }
 
-priv fn Bot.work_at(mut bot: Bot, block: Block) needs { Body } fails { Stop } { if is_log(block.name) { bot.cut_tree(block)? } else { bot.dig(block)? } }
+priv fn Bot.work_at(mut bot: Bot, block: Block, item: str) -> u32 needs { Body } fails { Stop } {
+    if rock(block.name) { return bot.mine_block(block, Mine {}, item)? }
+    if is_log(block.name) { bot.cut_tree(block)? } else { bot.dig(block)? }
+    bot.pick(item, block.at)?
+}
 
 /// Picks the block that is the quickest to get at. Of trees it takes the one that gives the most for the time.
 priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) -> Block needs { Body } fails { Stop } {
-    bot.drive<Block>("find $source", 200) { bot =>
+    bot.drive<Block>("find $source", 800) { bot =>
         if bot.fresh { bot.kit.hands.start() }
         if bot.tick.phase > 0 { return bot.compare(item, count, source, o.radius) }
         let .Some(hits) = search(mut bot, [source.clone()], Search { radius: o.radius, height: o.height }, 400, 8.0) else { return .More { why: "looking around for $source" } }
         let below = stands(bot).down()
-        let found = [b.clone() for b in hits if b.at != below && open_side(mut bot, b.at)]
-        let .Some(first) = found.get_cloned(0) else { return .Failed { kind: .Missing, why: "no $source within ${o.radius} blocks" } }
+        let found: Vec<Block> = []
+        let buried: Option<Block> = .None
+        for b in hits {
+            if b.at == below || bot.kit.trail.contains(b.at) { continue }
+            if buried.is_none() && rock(b.name) { buried = .Some(b.clone()) }
+            if open_side(mut bot, b.at) { found.push(b.clone()) }
+            if found.len() >= 40 && !is_log(b.name) { break }
+        }
+        if found.is_empty() && buried.is_none() && is_ore(source) {
+            let home = bot.kit.scan.home
+            let (r, h) = (o.radius.to_i32(), o.height.to_i32())
+            let bounds = area(home.plus(-r, std.num.max(-h, -64 - home.y), -r), home.plus(r, h, r))
+            if bot.tick.count == 0 { bot.kit.survey = Survey {}; bot.tick.count = 1 }
+            if !bot.kit.survey.read(bot.kit.dim, bounds, source) { return .More { why: "looking deeper for $source" } }
+            for b in bot.kit.survey.out.found {
+                if b.at == below || bot.kit.shunned.contains(b.at) || bot.kit.trail.contains(b.at) { continue }
+                if buried is .Some(best) && best.at.distance(home) <= b.at.distance(home) { continue }
+                buried = .Some(b.clone())
+            }
+        }
+        let .Some(first) = found.get_cloned(0) else {
+            if buried is .Some(b) { return .Done { value: b.clone() } }
+            return .Failed { kind: .Missing, why: "no $source within ${o.radius} blocks" }
+        }
         if is_log(first.name) {
             bot.kit.hands.found = feet_of(mut bot, found)
             if bot.kit.hands.found.is_empty() && !bot.kit.shunned.is_empty() { return .Failed { kind: .NoPath, why: "no $source within ${o.radius} blocks that I can get at" } }
@@ -161,10 +186,9 @@ priv fn Bot.choose(mut bot: Bot, source: str, item: str, count: u32, o: Gather) 
             bot.tick.phase = 1
             return .More { why: "comparing trees" }
         }
-        found.truncate(40)
         let spots = [b.at for b in found]
         if best_stand(mut bot, spots, false, []) is .Some(s) { for b in found { if b.at == s.to { return .Done { value: b.clone() } } } }
-        .Done { value: first }
+        .Done { value: buried ?? first }
     }?
 }
 
