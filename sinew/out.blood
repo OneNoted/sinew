@@ -51,23 +51,7 @@ priv fn Bot.climb_shaft(mut bot: Bot, from: Pos) -> bool needs { Body } fails { 
             return if bot.tick.phase > 20 { .Failed { kind: .Missing, why: "nothing to stand on in the bag" } } else { .More { why: "waiting for a block to stand on" } }
         }
         bot.tick.phase = 0
-        if in_hand(mut bot, slot) is .Some(why) { return .More { why } }
-        let yaw = bot.tick.now.yaw.to_f64() * std.f64.PI / 180.0
-        let (sin, cos) = std.f64.sin_cos(yaw)
-        if bot.tick.now.on_ground && flat(feet, here.middle()) > 0.18 { bot.tick.press(marrow.ACTION_SNEAK); nudge(mut bot, here.middle()); return .More { why: "stepping to the middle" } }
-        bot.tick.look(marrow.Vec3d { x: feet.x - sin * 0.1, y: feet.y - 1.0, z: feet.z + cos * 0.1 })
-        if bot.tick.now.pitch <= 75.0 { return .More { why: "looking down" } }
-        bot.tick.press(marrow.ACTION_JUMP)
-        let .Some(t) = bot.tick.now.target else { return .More { why: "going up" } }
-        if t == here && bot.tick.now.on_ground {
-            let name = block_name(bot, t)
-            if name == "" { return .More { why: "looking down" } }
-            if name != "torch" && name != "wall_torch" && !planted(name) { return .Failed { kind: .Blocked, why: "$name is under my feet" } }
-            bot.tick.hold &= ~(1u32 << marrow.ACTION_JUMP)
-            bot.tick.press(marrow.ACTION_ATTACK)
-            return .More { why: "clearing the ground under my feet" }
-        }
-        if t.x == here.x && t.z == here.z && (t.y + 2).to_f64() <= feet.y + 0.01 && bot.tick.ticks % 3 == 0 { puts(mut bot, t.up(), false) }
+        if step_up(mut bot, slot, false) is .Failed { kind, why } { return .Failed { kind, why } }
         .More { why: "going up" }
     }?
 }

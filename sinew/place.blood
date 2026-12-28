@@ -51,7 +51,9 @@ priv fn puts(mut bot: Bot, at: Pos, tower: bool) needs { Body } {
 fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
     let feet = bot.tick.now.feet
     let here = if tower && bot.tick.now.on_ground { stands(bot) } else { pos_of(feet) }
-    let cell = bot.kit.hands.fill ?? here
+    let floats = afloat(bot)
+    let below = if floats && bot.tick.now.target is .Some(t) && t.x == here.x && t.z == here.z { t.up() } else { here }
+    let cell = bot.kit.hands.fill ?? below
     if bot.tick.now.on_ground {
         if bot.kit.hands.fill is .Some(f) {
             bot.kit.hands.fill = .None
@@ -75,12 +77,15 @@ fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
     if bot.tick.now.on_ground {
         if bot.tick.now.pitch <= 75.0 { return .More { why: "looking down" } }
         if bot.tick.now.target == .Some(here.down()) { bot.kit.hands.fill = .Some(here); bot.kit.hands.spent = 0; bot.tick.press(marrow.ACTION_JUMP); return .More { why: "going up" } }
-        if bot.tick.now.target == .Some(here) { bot.tick.press(marrow.ACTION_ATTACK) }
+        let (under, seen) = (block_name(bot, here), bot.tick.now.target == .Some(here))
+        let built = seen && made(under) && !is_torch(under) && !bot.rules.break_builds
         bot.kit.hands.spent += 1
-        if bot.kit.hands.spent > 60 { return .Failed { kind: .Blocked, why: "${block_name(bot, here)} is under my feet at ${here.text()}" } }
+        if built || bot.kit.hands.spent > 60 { return .Failed { kind: .Blocked, why: "$under is under my feet at ${here.text()}" } }
+        if seen { bot.tick.press(marrow.ACTION_ATTACK) }
         return .More { why: "clearing the ground under my feet" }
     }
-    if feet.y >= cell.y.to_f64() + 1.0 && bot.kit.ground.room(cell) is .Open && bot.tick.ticks % 2 == 0 { puts(mut bot, cell, tower) }
+    if floats { bot.tick.press(marrow.ACTION_JUMP) }
+    if feet.y >= cell.y.to_f64() + 1.0 && bot.kit.ground.room(cell) is .Open | .Water && bot.tick.ticks % 2 == 0 { puts(mut bot, cell, tower) }
     .More { why: "going up" }
 }
 
