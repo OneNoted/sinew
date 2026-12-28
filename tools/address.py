@@ -7,7 +7,9 @@ from pathlib import Path
 
 def names(packet, at):
     out, end = [], None
-    while packet[at]:
+    for _ in range(255):
+        if not packet[at]:
+            break
         if packet[at] >= 192:
             end = end or at + 2
             at = struct.unpack_from(">H", packet, at)[0] & 0x3FFF

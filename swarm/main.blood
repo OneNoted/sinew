@@ -77,10 +77,10 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         if arg == "--probe" { o.probe = true; continue }
         if i >= args.len() { return .None }
         if arg == "--server" {
-            let pair = args[i].split(":")
-            if pair.len() != 2 || pair[0].is_empty() { return .None }
-            o.host = pair[0].clone()
-            let port = std.num.parse_u64(pair[1]) ?? return .None
+            let pair = std.text.rsplit_once(args[i], ":") ?? return .None
+            if pair.before.is_empty() { return .None }
+            o.host = pair.before.clone()
+            let port = std.num.parse_u64(pair.after) ?? return .None
             if port == 0 || port > 65535 { return .None }
             o.port = port.to_u16()
         } else if arg == "--address" { o.address = .Some(std.sys.SocketAddr.parse(args[i]) ?? return .None)
@@ -111,7 +111,8 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         if a.low.y < -64 || a.high.y > 319 || a.high.x - a.low.x >= 1024 || a.high.z - a.low.z >= 1024 { return .None }
     }
     if o.single && o.count > 1 { return .None }
-    if (o.address.is_some() || o.host != "localhost" && o.host != "127.0.0.1") && !(o.session && o.address.is_some()) { return .None }
+    let here = if o.address is .Some(a) { a.text().starts_with("127.") || a.text().starts_with("[::1]") } else { o.host == "localhost" || o.host == "127.0.0.1" }
+    if !here && !(o.session && o.address.is_some()) { return .None }
     if o.script.is_empty() && o.wait { return .None }
     o.job = job_of(o.script, wish) ?? return .None
     .Some(move o)

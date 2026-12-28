@@ -151,7 +151,7 @@ def main():
         return 1
     binary = player.build(said.script)
     shown = f"[{where}]:{port}" if ":" in where else f"{where}:{port}"
-    order = {"name": said.name, "command": [str(binary), "--script", "own", "--facts", str(player.FACTS), "--server", f"{host}:{port}", *(["--address", shown] if said.account is not None else [])]}
+    order = {"name": said.name, "command": [str(binary), "--script", "own", "--facts", str(player.FACTS), "--server", f"{host}:{port}", "--address", shown]}
     stopping = game.Stop()
     for sign in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sign, stopping.set)
