@@ -151,6 +151,10 @@ WantedBy=default.target
 
 ## A whole crew on one order
 
+![Five hundred players in hard hats run into a forest, and seen from above it turns into a meadow](https://raw.githubusercontent.com/OneNoted/sinew/media/crew.webp)
+
+That is one order for five hundred players, the end of it 18 to 36 times as fast. The [whole film](https://github.com/OneNoted/sinew/releases/download/v0.0.4/crew-500.mp4) is a minute long.
+
 Tell a crew what to do with an area, and it does it:
 
 ```sh
@@ -170,6 +174,7 @@ With more than a hundred players it is worth telling the server two things. `/ga
 |---|---:|---:|---|
 | A forest of 121 by 121 blocks | 10 | 76 s | 442 logs, all but two trees that touch a house and a chest |
 | The same forest | 100 | 56 s | the same 442 logs |
+| A forest of 391 by 371 blocks, the one in the film | 500 | under 6 min of game time | 19,447 logs. 3,303 of 3,455 trees, most of the others are fallen trunks or touch a bee nest |
 | All diamonds in 96 by 96 blocks from -60 to 16 | 40 | 8 min | 804 of 819 |
 
 Iron near the surface is harder, because much of it touches water. More numbers and how the crew works are in [the wire notes](docs/wire.md).

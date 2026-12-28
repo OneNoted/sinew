@@ -246,7 +246,11 @@ pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails {
         let (table, own, looked): (Option<Pos>, bool, bool) = (.None, false, false)
         let learning: u32 = 0
         loop {
-            let jobs = bot.drive<Vec<Batch>>("what goes into $item", 1) { bot => order(mut bot.kit.book, item, count, !looked || table.is_some()) }?
+            let jobs = bot.drive<Vec<Batch>>("what goes into $item", LESSON) { bot =>
+                let plan = order(mut bot.kit.book, item, count, !looked || table.is_some())
+                let late = item.starts_with("wooden_") && bag_count(hash_of("stick")) > 0 && !bot.kit.book.by_item.contains(hash_of(item))
+                if late && plan is .Failed { .. } && bot.tick.ticks + 1 < LESSON { .More { why: "waiting for the recipe" } } else { move plan }
+            }?
             if jobs.is_empty() { break }
             let lesson = jobs[jobs.len() - 1].result != hash_of(item) && jobs.len() < 32
             if lesson {

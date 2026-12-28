@@ -63,6 +63,24 @@ test "craft waits for recipes that a busy server opens late" {
     }
 }
 
+test "craft waits for the recipe when the stick is in the bag before it" {
+    let g = Stage.flat()
+    defer g.close()
+    teach(mut g, 1, "oak_planks", 4, 1, ["oak_log"])
+    teach(mut g, 2, "stick", 4, 1, ["oak_planks", "oak_planks"])
+    teach(mut g, 3, TABLE, 1, 2, Vec.filled(4, "oak_planks"))
+    g.sim.with_mutex { st => marrow.sim_set_item_tooltip_lines(mut st, hash_of("wooden_pickaxe"), 0, [marrow.SimTooltipHookLine { text: "Wooden Pickaxe", flags: 0, rgba: 0 }]) }
+    g.give(1, "stick", 2)
+    g.give(2, "oak_log", 2)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.tap('T')
+        g.run(30) { => play("test", key: 'T') { bot => try bot.craft("wooden_pickaxe") } }
+        teach(mut g, 4, "wooden_pickaxe", 1, 3, ["oak_planks", "oak_planks", "oak_planks", "", "stick", "", "", "stick", ""])
+        g.run(400) { => play("test", key: 'T') { bot => try bot.craft("wooden_pickaxe") } }
+        assert last(g) == "test: done" && g.carries("wooden_pickaxe") == 1
+    }
+}
+
 test "craft spends only what is needed and leaves the other table" {
     let g = Stage.flat()
     defer g.close()
