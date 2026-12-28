@@ -458,6 +458,16 @@ test "nobody digs before the others are there or far below them" {
     assert bots.all({ c => c.bot.floor == 80 - AHEAD })
 }
 
+test "who dies at a tree or loses his connection may go back to it" {
+    for reason in ["died", "disconnected"] {
+        let crew = Crew { lots: [Lot { group: 1, at: sinew.at(9, 64, 0) }] }
+        let c = worker(0, 0.5)
+        c.lot = .Some(0)
+        release_lot(mut crew, mut c, reason, 1000)
+        assert crew.lots[0].tried.is_empty() && crew.lots[0].slips == 1 && !crew.lots[0].done
+    }
+}
+
 test "a large crew waits for the server between two blocks, a small one does not" {
     let f = Facts {}
     for name in ["air", "stone"] { f.states.push(State { name: "minecraft:$name", block: 0, facts: marrow.BlockFacts { hardness: 0.0, ..marrow.block_facts_empty() }, collision: 0, outline: 0 }) }

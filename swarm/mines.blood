@@ -129,7 +129,7 @@ priv fn climbed(mut c: Client, reason: str, now: u64) {
     if c.luck.climbs > 3 { c.luck.stranded = true; c.luck.trapped = false }
 }
 
-priv const NOT_THE_PIECE: [str; 7] = ["I am shut in", "water carries me off", "a player is in the way", "a player needs this block", "died", "time limit", "shift"]
+priv const NOT_THE_PIECE: [str; 8] = ["I am shut in", "water carries me off", "a player is in the way", "a player needs this block", "died", "disconnected", "time limit", "shift"]
 
 priv fn slipped(reason: str, spent: u64) -> bool {
     for part in NOT_THE_PIECE { if reason.contains(part) { return true } }

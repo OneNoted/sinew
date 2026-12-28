@@ -116,7 +116,7 @@ def failures(g):
     c.expect("covered chest", c.ask("magenta", "give Dev dirt 10", "setblock 3 151 0 chest", "setblock 3 152 0 stone"), "gave up, chest at 3 151 0 does not open, stone is on top")
     c.expect("full bag", c.ask("light_blue", "setblock 0 150 5 dirt", "setblock 0 151 5 oak_log", *[f"item replace entity Dev {'hotbar' if i < 9 else 'inventory'}.{i % 9 if i < 9 else i - 9} with dirt 64" for i in range(36)]), "gave up, the bag is full, I have 0 of 4 oak_log")
     c.expect("no tool", c.ask("yellow", "setblock 3 151 2 iron_ore"), "gave up, iron_ore gives nothing without a stone_pickaxe or a better one")
-    c.expect("a drop that falls out of sight", c.ask("light_blue", "give Dev iron_axe", "fill 23 150 -12 24 150 14 air", "setblock 23 151 0 oak_log"), "gave up, no oak_log within 32 blocks")
+    c.expect("a drop that falls out of sight", c.ask("light_blue", "give Dev iron_axe", "fill 23 150 -12 24 150 14 air", "setblock 23 151 0 oak_log"), "gave up, no oak_log within 32 blocks(, I have 1 of 4 oak_log)?")
     c.expect("no block to put it against", c.ask("light_gray", "give Dev dirt 2", "fill 2 150 -1 4 150 1 air"), "gave up, nothing to put it against at 3 151 0")
     c.expect("iron door", c.ask("cyan", "setblock 3 151 0 iron_door[half=lower]", "setblock 3 152 0 iron_door[half=upper]"), "gave up, iron_door at 3 15[12] 0 does not react")
 

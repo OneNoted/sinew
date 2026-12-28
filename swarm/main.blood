@@ -302,7 +302,7 @@ priv fn departs(mut c: Client, mut crew: Crew, mut w: World, reason: str, now: u
     let _ = w.ways.feet.remove(c.bot.view.id)
     if !crew.lots.is_empty() {
         crew.gone += 1
-        release_lot(mut crew, mut c, reason, now)
+        release_lot(mut crew, mut c, "disconnected", now)
         release_visit(mut crew, mut c, reason, false)
     }
     c.last = now + 2000000000
