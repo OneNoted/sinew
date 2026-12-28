@@ -12,7 +12,7 @@
 - The rule `races` turns the jumps on level ground off, which halves the time he needs to think.
 - `craft` waits a moment for the next recipe when a busy server opens it late.
 - No version of Blood is written down any more. The tools take the one that your Marrow was made with.
-- Built and tried with Marrow 0.3.19.
+- Built and tried with Marrow 0.3.20.
 
 ## 0.0.3
 
