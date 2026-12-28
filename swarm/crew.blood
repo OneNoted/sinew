@@ -21,6 +21,9 @@ priv struct Crew {
     products: Map<u64, str> = Map.new()
     census: sinew.Census = sinew.Census.new()
     lots: Vec<Lot> = []
+    listed: Set<sinew.Pos> = Set.new()
+    counted: u64 = 0
+    parted: u64 = 0
     divided: bool = false
     started: u64 = 0
     next: u64 = 0
@@ -52,15 +55,31 @@ priv fn cost(p: sinew.Pos, q: sinew.Pos, scout: bool) -> f64 {
     p.distance(sinew.at(q.x, p.y, q.z)) + 2.0 * dy.to_f64()
 }
 
-priv fn divide(mut crew: Crew, woods: bool) {
+priv fn unseen(crew: Crew, hands: u64) -> Set<(i32, i32)> {
+    let out: Set<(i32, i32)> = Set.new()
+    for l in crew.lots {
+        if l.column.is_some() && (l.owner.is_some() || available(l, hands)) { let _ = out.insert((l.at.x >> 4, l.at.z >> 4)) }
+    }
+    move out
+}
+
+priv fn settled(blocks: Vec<sinew.Block>, unseen: Set<(i32, i32)>) -> bool {
+    !blocks.any({ b => unseen.contains(((b.at.x - 1) >> 4, (b.at.z - 1) >> 4)) || unseen.contains(((b.at.x + 1) >> 4, (b.at.z - 1) >> 4)) || unseen.contains(((b.at.x - 1) >> 4, (b.at.z + 1) >> 4)) || unseen.contains(((b.at.x + 1) >> 4, (b.at.z + 1) >> 4)) })
+}
+
+priv fn trunk_mark(trunk: sinew.Piece) -> u64 { prim.id_hash_full(trunk.blocks[0].at.text()) }
+
+priv fn divide(mut crew: Crew, woods: bool, unseen: Set<(i32, i32)>) {
     let groups: Map<sinew.Pos, u64> = Map.new()
     let trunks = crew.census.trunks()
-    for i in 0..trunks.len() {
-        for b in trunks[i].blocks { groups.insert(b.at, i + 1) }
+    for trunk in trunks {
+        if !settled(trunk.blocks, unseen) { continue }
+        for b in trunk.blocks { groups.insert(b.at, trunk_mark(trunk)) }
     }
     let parts = crew.census.divide(woods)
     for part in parts {
         let p = part.blocks[0].at
+        if woods && !groups.contains(p) || !crew.listed.insert(p) { continue }
         let name = part.blocks[0].name
         crew.products.insert(prim.id_hash_full("minecraft:$name"), name.clone())
         if !woods {
@@ -69,7 +88,8 @@ priv fn divide(mut crew: Crew, woods: bool) {
         }
         crew.lots.push(Lot { at: p, piece: .Some(part.clone()), group: groups.get(p) ?? 0 })
     }
-    crew.divided = true
+    crew.counted = crew.census.count()
+    crew.divided = unseen.is_empty()
 }
 
 priv fn survey(mut crew: Crew, w: World, b: Bot, ore: str) -> bool needs { std.sys.Clock, std.sys.Stdio } {
@@ -120,10 +140,10 @@ priv fn choose(crew: Crew, clients: Vec<Client>, now: u64) -> Option<(u64, u64)>
         for k in 0..crew.lots.len() {
             let l = crew.lots[k]
             if !available(l, hands) || l.tried.contains(i) || busy.contains(l.group) { continue }
-            let price = cost(here, l.at, l.column.is_some()) + (if l.group == 0 && l.piece.is_some() { crowd.get(elbow_room(l.at)) ?? 0.0 } else { 0.0 })
+            let price = cost(here, l.at, l.column.is_some()) + (if l.column.is_some() { 24.0 } else { 0.0 }) + (if l.group == 0 && l.piece.is_some() { crowd.get(elbow_room(l.at)) ?? 0.0 } else { 0.0 })
             if price < least { least = price; best = .Some((i, k)) }
         }
-        if crew.divided && best.is_some() { break }
+        if (crew.divided || !crew.listed.is_empty()) && best.is_some() { break }
     }
     best
 }
@@ -165,6 +185,19 @@ priv fn release_lot(mut crew: Crew, mut c: Client, reason: str, now: u64) {
 
 priv fn overdue(c: Client, ticks: u64, now: u64) -> bool { now.saturating_sub(c.since) > ticks * c.bot.interval }
 
+priv fn adrift(w: World, b: Bot) -> bool {
+    if b.v.flags & marrow.PLAYER_FLAG_ON_GROUND == 0 { return true }
+    if b.tick % 20 != b.view.id % 20 { return false }
+    for i in 0..8u64 {
+        let x = b.x + (if i & 1 == 0 { -0.29 } else { 0.29 })
+        let z = b.z + (if i & 2 == 0 { -0.29 } else { 0.29 })
+        let y = b.y - (if i & 4 == 0 { 0.01 } else { 0.6 })
+        let state = block(w, x.floor().to_i32(), y.floor().to_i32(), z.floor().to_i32()) ?? return false
+        if w.facts.shapes[w.facts.states[state.to_u64()].collision].1 > 0 { return false }
+    }
+    true
+}
+
 priv fn exposed(b: Bot) -> bool {
     if b.v.flags & marrow.PLAYER_FLAG_IN_WATER != 0 || b.v.food <= 14 || b.v.health <= 6.0 { return true }
     for e in b.scene.entities.values_view() {
@@ -185,6 +218,11 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
     }
     if crew.census.count() > 65536 { crew.stop = "Too many matches. Choose a smaller area."; return true }
     if !crew.divided && survey(mut crew, w, clients[0].bot, o.job.item) { return false }
+    if !crew.divided && o.job.name == "fell" && now >= crew.parted {
+        let dark = unseen(crew, usable(clients))
+        if dark.is_empty() || crew.census.count() != crew.counted { divide(mut crew, true, dark) }
+        crew.parted = now + 2000000000
+    }
     if crew.divided && now >= crew.looked && o.job.area is .Some(a) {
         remember_drops(mut crew, clients, a)
         crew.looked = now + 500000000
@@ -194,7 +232,10 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         if c.bot.phase is .Closed && c.retries < 3 { pending = true }
         if !(c.bot.phase is .Closed) && !eligible(c) { pending = true }
         let .Some(k) = c.lot else {
-            if c.job.name.is_empty() { continue }
+            if c.job.name.is_empty() {
+                if eligible(c) && adrift(w, c.bot) { c.job = Job { name: "guard" }; c.since = now }
+                continue
+            }
             if c.bot.finished {
                 let end = c.brain.standing()
                 if c.job.name == "climb" { climbed(mut c, end.doing, now) } else if walled_in(end.doing) { c.trapped = true; c.approached = false }
@@ -218,13 +259,14 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         } else { pending = true }
     }
     if now < crew.dispatch { return false }
+    let gap = std.num.min(25000000, 2500000000 / clients.len())
     let hands = usable(clients)
     let closing = crew.divided && !crew.lots.any({ l => available(l, hands) })
     if closing && !clients.any({ c => c.lot.is_some() }) && o.job.area is .Some(a) {
         remember_drops(mut crew, clients, a)
     }
     if closing && !clients.any({ c => c.lot.is_some() }) && leftover(mut crew, mut clients, now) {
-        crew.dispatch = now + 25000000
+        crew.dispatch = now + gap
         return false
     }
     for c in mut clients {
@@ -233,11 +275,11 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         c.trapped = false
         c.job = Job { name: "climb" }
         c.since = now
-        crew.dispatch = now + 25000000
+        crew.dispatch = now + gap
         return false
     }
-    if crew.divided && errands(mut crew, mut clients, w.facts, o.job, now, closing) {
-        crew.dispatch = now + 25000000
+    if (crew.divided || !crew.listed.is_empty()) && errands(mut crew, mut clients, w.facts, o.job, now, closing) {
+        crew.dispatch = now + gap
         return false
     }
     if !crew.stop.is_empty() { return true }
@@ -249,7 +291,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
             let target = crew.lots[k].at
             clients[i].job.way = descend(mut crew, clients, w, i, target)
         }
-        crew.dispatch = now + 25000000
+        crew.dispatch = now + gap
         return false
     }
     if pending {
@@ -275,7 +317,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
         }
         return false
     }
-    if !crew.divided { divide(mut crew, o.job.name == "fell"); return false }
+    if !crew.divided { divide(mut crew, o.job.name == "fell", Set.new()); return false }
     for c in clients {
         if !c.stranded { continue }
         let p = location(c.bot)
@@ -333,18 +375,21 @@ priv fn contents(crew: Crew) -> str {
 }
 
 priv fn progress(crew: Crew, clients: Vec<Client>, now: u64) needs { std.sys.Stdio } {
-    let (done, left, skipped, busy, gone) = (0u64, 0u64, 0u64, 0u64, 0u64)
+    let (done, left, skipped, busy, gone, dark) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+    let cutting = crew.divided || !crew.listed.is_empty()
+    let hands = usable(clients)
     for l in crew.lots {
-        if crew.divided && l.column.is_some() { continue }
-        if l.done { done += 1 } else if l.owner.is_some() || available(l, usable(clients)) { left += 1 } else { skipped += 1 }
+        let open = l.owner.is_some() || available(l, hands)
+        if cutting && l.column.is_some() { if open { dark += 1 }; continue }
+        if l.done { done += 1 } else if open { left += 1 } else { skipped += 1 }
     }
     for c in clients {
         if c.bot.phase is .Closed { gone += 1 }
         else if !c.job.name.is_empty() && c.job.name != "guard" { busy += 1 }
     }
-    let what = if crew.divided { "pieces" } else { "chunks" }
+    let what = if cutting { "pieces" } else { "chunks" }
     let eta = if done == 0 || !crew.divided { "unknown" } else if left == 0 { "depositing" } else { "${((now - crew.started) / 1000000000 * left + done - 1) / done}s" }
-    std.sys.Stdio.eprintln("$what $done done $left left $skipped skipped | $busy working ${clients.len() - busy - gone} waiting $gone gone | chests ${contents(crew)} | ETA $eta")
+    std.sys.Stdio.eprintln("$what $done done $left left $skipped skipped | $busy working ${clients.len() - busy - gone} waiting $gone gone${if dark > 0 { " | $dark chunks unseen" } else { "" }} | chests ${contents(crew)} | ETA $eta")
 }
 
 priv fn report_blocks(piece: sinew.Piece, w: World, done: bool) needs { std.sys.Stdio } {
@@ -363,7 +408,8 @@ priv fn report_blocks(piece: sinew.Piece, w: World, done: bool) needs { std.sys.
 priv fn remaining(crew: Crew, w: World) needs { std.sys.Stdio } {
     let trunks = crew.census.trunks()
     for i in 0..trunks.len() {
-        report_blocks(trunks[i], w, crew.lots.any({ l => l.group == i + 1 }) && !crew.lots.any({ l => l.group == i + 1 && !l.done }))
+        let mark = trunk_mark(trunks[i])
+        report_blocks(trunks[i], w, crew.lots.any({ l => l.group == mark }) && !crew.lots.any({ l => l.group == mark && !l.done }))
     }
     for l in crew.lots {
         if l.group == 0 && l.piece is .Some(piece) { report_blocks(piece, w, l.done) }

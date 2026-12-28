@@ -96,6 +96,17 @@ test "the server can slow a player to ten ticks a second" {
     assert b.interval == 100000000
 }
 
+test "a player never runs ahead of a server that cannot keep up" {
+    let b = test_bot(0)
+    b.active = true
+    let w = World {}
+    let second: u64 = 1000000000
+    for (ticks, at, interval) in [(20u8, 10 * second, period), (40, 11 * second, period), (60, 16 * second, 250000000), (61, 100 * second, second), (81, 101 * second + 40000000, period)] {
+        packet(mut w, mut b, [116, 0, 0, 0, 0, 0, 0, 0, ticks, 0], at)?
+        assert b.interval == interval && !stalled(b, at + 80 * interval) && stalled(b, at + 81 * interval)
+    }
+}
+
 test "a living player in front of a monster blocks the swing" {
     let b = test_bot(0)
     for i in 0..2u64 {
@@ -273,6 +284,39 @@ test "a slow server gets more time for the same work" {
     assert overdue(c, 3600, 181000000000) && !overdue(c, 3600, 179000000000)
     c.bot.interval = 250000000
     assert overdue(c, 3600, 901000000000) && !overdue(c, 3600, 899000000000)
+}
+
+test "cutting starts where nothing is left to see, and every tree is listed once" {
+    let a = sinew.area(sinew.at(0, 60, 0), sinew.at(47, 70, 15))
+    let crew = order(a)
+    let inner: Set<(i32, i32)> = Set.new()
+    let _ = inner.insert((2, 0))
+    let near: Vec<sinew.Block> = [sinew.Block { at: sinew.at(30, 64, 8), name: "oak_log" }]
+    let edge: Vec<sinew.Block> = [sinew.Block { at: sinew.at(31, 64, 8), name: "oak_log" }]
+    assert settled(near, inner) && !settled(edge, inner) && settled(edge, Set.new())
+    assert unseen(crew, 1).len() == 3
+    crew.lots[0].done = true
+    crew.lots[1].tried = [0]
+    assert unseen(crew, 1).len() == 1
+    crew.lots[1].owner = .Some(0)
+    assert unseen(crew, 1).len() == 2
+}
+
+test "a worker without ground under him falls, one on the ground rests" {
+    let w = hills()?
+    let c = worker(0, 0.0)
+    c.bot.v.flags |= marrow.PLAYER_FLAG_ON_GROUND
+    let ground = surface(w, 24, 24, 64) ?? sinew.at(24, 64, 24)
+    c.bot.x = 24.5
+    c.bot.z = 24.5
+    c.bot.y = ground.y.to_f64()
+    assert !adrift(w, c.bot)
+    c.bot.y += 1.25
+    assert adrift(w, c.bot)
+    c.bot.tick = 1
+    assert !adrift(w, c.bot)
+    c.bot.v.flags = 0
+    assert adrift(w, c.bot)
 }
 
 test "a death at the chest does not keep a worker from it" {

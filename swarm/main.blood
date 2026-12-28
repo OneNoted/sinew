@@ -216,6 +216,7 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
         if stats.start != 0 && c.bot.hand.start != 0 && !c.bot.finished { stats.time.wire += std.sys.Clock.now() - now }
     }
     if now - c.last > 45000000000 { fail Bad { why: "server timed out" } }
+    if stalled(c.bot, now) { c.bot.due = std.num.max(c.bot.due, now + c.bot.interval) }
     if now >= c.bot.due {
         let from = std.sys.Clock.now()
         let late = from - c.bot.due

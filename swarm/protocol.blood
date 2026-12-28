@@ -36,7 +36,10 @@ priv struct Bot {
     loaded: bool = false
     batch: u64 = 0
     tick: u64 = 0
+    asked: u64 = period
     interval: u64 = period
+    clock: u64 = 0
+    heard: u64 = 0
     due: u64 = 0
     step: u64 = 0
     dx: f64 = 0.0
@@ -196,8 +199,11 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
         138 => if b.active { tags(mut b.book, w.facts, mut r)? }
         131 => if b.active {
             let rate = std.num.clamp(real(mut r)?, 1.0, 20.0)
-            b.interval = (1000000000.0 / rate.to_f64()).to_u64()
+            b.asked = (1000000000.0 / rate.to_f64()).to_u64()
+            b.interval = b.asked
+            b.heard = 0
         }
+        116 => if b.active { keep_pace(mut b, word(mut r)?, now) }
         107 => if b.active {
             b.v.health = std.num.clamp(real(mut r)?, 0.0, 1024.0)
             b.v.food = bounded(mut r, 20)?.to_u32()
@@ -236,6 +242,17 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
         _ => ()
     }
 }
+
+priv fn keep_pace(mut b: Bot, ticks: u64, now: u64) {
+    if b.heard != 0 && ticks > b.clock {
+        let seen = (now - b.heard) / (ticks - b.clock)
+        b.interval = if seen * 10 <= b.asked * 11 { b.asked } else { std.num.min(seen, 1000000000) }
+    }
+    b.clock = ticks
+    b.heard = now
+}
+
+priv fn stalled(b: Bot, now: u64) -> bool { b.heard != 0 && now.saturating_sub(b.heard) > 80 * b.interval }
 
 priv struct Decoder {
     scratch: std.compress.deflate.InflateScratch = std.compress.deflate.InflateScratch.new()
