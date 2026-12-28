@@ -44,7 +44,9 @@ def orders(g):
     do(g, {"verb": "goto", "at": [x - 60, z]}, seconds=1)
     g.me.press("W")
     g.check("a key gives the body back", bool(g.wait_for("you have control", 5)))
-    paused = ask(g, "status")
+    end = time.time() + 3
+    while (paused := ask(g, "status"))["mode"] != "paused" and time.time() < end:
+        time.sleep(0.2)
     g.check("the agent is told", paused["mode"] == "paused" and "K hands over" in paused["help"], paused)
     g.check("a wrong order is refused before he moves", "needs item" in ask(g, "do", '{"verb": "collect"}'))
     g.ended = time.time()

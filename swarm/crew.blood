@@ -247,7 +247,7 @@ priv fn dispatch(mut crew: Crew, mut clients: Vec<Client>, w: World, o: Options,
                 release_visit(mut crew, mut c, "time limit")
                 stop_work(mut c)?
             } else if c.job.name != "guard" || falls { pending = true }
-            else if c.landing {
+            else if c.landing && now - c.since > 4 * c.bot.interval {
                 release_visit(mut crew, mut c, "done")
                 stop_work(mut c)?
             }
