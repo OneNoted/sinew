@@ -157,15 +157,16 @@ priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: 
         c.waiting = c.stranded || waiting && deliver || !bag.tool && j.name == "mine"
         return false
     }
-    c.since = now
+    begin(mut c, now)
     true
 }
 
 priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now: u64, closing: bool) -> bool {
     for c in mut clients {
         if !eligible(c) || c.stranded || c.trapped || !c.job.name.is_empty() { continue }
-        c.waiting = false
         let bag = stock(c.bot.menu, f, j)
+        if closing && bag.deliver.is_empty() { continue }
+        c.waiting = false
         if bag.tool { c.crafted = false }
         let deliver = !crew.boxes.is_empty() && !bag.deliver.is_empty() && (closing || bag.slots >= 31 || bag.wood >= 256 || bag.minerals >= 24)
         if !deliver && (closing || bag.tool && bag.food) { continue }
@@ -173,7 +174,7 @@ priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now:
             let p = crew.boxes[c.bot.view.id % crew.boxes.len()].at
             if location(c.bot).distance(p) > 10.0 {
                 c.job = Job { name: "approach", to: .Some(p), way: c.way.clone() }
-                c.since = now
+                begin(mut c, now)
                 return true
             }
         }

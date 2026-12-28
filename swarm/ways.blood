@@ -142,6 +142,6 @@ priv fn leftover(mut crew: Crew, mut clients: Vec<Client>, now: u64) -> bool {
     crew.loose.insert(id, drop.clone())
     let _ = crew.swept.insert((id, i))
     clients[i].job = Job { name: "pickup", to: .Some(p), item: drop.item.clone() }
-    clients[i].since = now
+    begin(mut clients[i], now)
     true
 }

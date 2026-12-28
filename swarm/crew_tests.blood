@@ -101,7 +101,7 @@ test "a player never runs ahead of a server that cannot keep up" {
     b.active = true
     let w = World {}
     let second: u64 = 1000000000
-    for (ticks, at, interval) in [(20u8, 10 * second, period), (40, 11 * second, period), (60, 71 * second, 2 * period), (80, 76 * second, 4 * period), (100, 81 * second, 250000000), (120, 82 * second + 40000000, period)] {
+    for (ticks, at, interval) in [(20u8, 10 * second, period), (40, 11 * second, period), (60, 71 * second, 2 * period), (80, 76 * second, 4 * period), (100, 81 * second, 250000000), (120, 82 * second + 20000000, period), (140, 83 * second + 120000000, 55000000)] {
         packet(mut w, mut b, [116, 0, 0, 0, 0, 0, 0, 0, ticks, 0], at)?
         assert b.interval == interval && !stalled(b, at + 28 * interval) && stalled(b, at + 29 * interval)
     }
@@ -264,9 +264,11 @@ test "a worker who finds no way three times in a row digs himself out and spoils
     }
     assert crew.lots[0].tried == [7] && crew.lots[1].tried == [7] && crew.lots[2].tried.is_empty()
     c.trapped = false
-    c.lot = .Some(3)
-    release_lot(mut crew, mut c, "gave up, 27 64 0 no way to within 5 of 27 64 0", 1000)
-    assert !c.trapped && c.lost == 1
+    for (why, lost) in [("no way to within 5 of 27 64 0", 1u64), ("no way to within 5 of 27 64 0", 2), ("next to oak_planks", 0), ("no way to within 5 of 27 64 0", 1)] {
+        c.lot = .Some(3)
+        release_lot(mut crew, mut c, "gave up, 27 64 0 $why", 1000)
+        assert !c.trapped && c.lost == lost
+    }
 }
 
 test "a trapped miner digs himself out before he gets new work, and the order still ends" {
@@ -285,6 +287,7 @@ test "a trapped miner digs himself out before he gets new work, and the order st
             assert !dispatch(mut crew, mut bots, w, o, now)?
             assert bots[0].job.name == "climb" && bots[0].lot.is_none()
             now += 121000000000
+            bots[0].bot.tick += 2401
             assert !dispatch(mut crew, mut bots, w, o, now)?
             assert bots[0].climbs == i && bots[0].job.name.is_empty()
             now += 11000000000
@@ -296,9 +299,12 @@ test "a trapped miner digs himself out before he gets new work, and the order st
 
 test "a slow server gets more time for the same work" {
     let c = worker(0, 0.0)
-    assert overdue(c, 3600, 181000000000) && !overdue(c, 3600, 179000000000)
-    c.bot.interval = 250000000
-    assert overdue(c, 3600, 901000000000) && !overdue(c, 3600, 899000000000)
+    c.bot.tick = 500
+    begin(mut c, 7)
+    c.bot.tick += 3600
+    assert !overdue(c, 3600)
+    c.bot.tick += 1
+    assert overdue(c, 3600)
 }
 
 test "cutting starts where nothing is left to see, and every tree is listed once" {
@@ -378,6 +384,19 @@ test "who gets no tree brings his wood home while others still cut" {
         for i in 0..3u64 { bots[0].bot.menu.bag[bag_slot(i)] = Stack { id: i, count: 1 } }
         assert !dispatch(mut crew, mut bots, w, o, 1000000000)?
         assert bots[0].job.name == "chest" && bots[0].job.give == ["oak_log"]
+    }
+}
+
+test "a lone miner without a pick says what is missing" {
+    provide { std.sys.Clock.Live, std.sys.SystemStdio } {
+        let o = Options { job: Job { name: "mine", item: "*iron_ore", area: .Some(sinew.area(sinew.at(0, 0, 0), sinew.at(15, 15, 15))) } }
+        let crew = Crew { divided: true, started: 1, lots: [Lot { at: sinew.at(4, 10, 4), piece: .None }] }
+        let bots: Vec<Client> = [worker(0, 0.0)]
+        bots[0].bot.v.flags = marrow.PLAYER_FLAG_ON_GROUND
+        bots[0].bot.tick = 7
+        let now: u64 = 1000000000
+        for _ in 0..4u64 { if dispatch(mut crew, mut bots, World {}, o, now)? { break }; now += 60000000 }
+        assert crew.stop.contains("suitable pickaxe")
     }
 }
 

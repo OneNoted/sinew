@@ -155,6 +155,7 @@ priv fn leave(mut w: World, mut v: View) {
 
 priv const REMEMBERED: u64 = 4096
 priv const MOST_CHUNKS: u64 = 8192
+priv const WITNESSES: u64 = 6
 
 priv fn see(mut v: View, k: u64, born: u64) fails { Bad } {
     if v.keys.len() >= 512 && !v.keys.contains(k) { fail Bad { why: "too many visible chunks" } }
@@ -169,7 +170,7 @@ priv fn same(a: Section, b: Section) -> bool { a.bits == b.bits && a.palette == 
 priv fn same_leaf(f: Facts, a: u16, b: u16) -> bool {
     let .Some(old) = f.states.get_view(a.to_u64()) else { return false }
     let .Some(new) = f.states.get_view(b.to_u64()) else { return false }
-    old.leaves && new.leaves && old.block == new.block && old.facts.flags == new.facts.flags
+    old.leaf != 0 && old.leaf == new.leaf
 }
 
 priv fn renew(mut w: World, slot: u64, k: u64, move fresh: Vec<Section>) {
@@ -189,7 +190,7 @@ priv fn renew(mut w: World, slot: u64, k: u64, move fresh: Vec<Section>) {
 priv fn knows_already(mut w: World, mut v: View, k: u64) -> bool fails { Bad } {
     let slot = w.chunks.index_of_opt(k) ?? return false
     let c = w.chunks.values_view()[slot]
-    if c.viewers.len() < 2 || c.viewers.contains(v.id) { return false }
+    if c.viewers.len() < WITNESSES || c.viewers.contains(v.id) { return false }
     see(mut v, k, c.born)?
     let chunks = w.chunks.values_view_mut()
     let _ = chunks[slot].viewers.insert(v.id)

@@ -6,7 +6,7 @@ priv struct State {
     facts: marrow.BlockFacts
     collision: u64
     outline: u64
-    leaves: bool = false
+    leaf: u64 = 0
 }
 
 @derive(Copy)
@@ -67,8 +67,8 @@ priv fn facts(data: [u8]) -> Facts fails { Bad } {
         info.hardness = real(mut r)?
         let collision = integer(mut r)?.to_u64()
         let outline = integer(mut r)?.to_u64()
-        let leaves = name.contains("_leaves")
-        f.states.push(State { name, block, facts: info, collision, outline, leaves })
+        let leaf = leaf_mark(name)
+        f.states.push(State { name, block, facts: info, collision, outline, leaf })
     }
     for _ in 0..integer(mut r)? {
         let count = integer(mut r)?
@@ -122,4 +122,11 @@ priv fn load_facts(path: str) -> Facts needs { std.sys.Fs, std.sys.Clock, std.sy
     let f = facts(data)?
     std.sys.Stdio.eprintln("facts ${f.states.len()} states ${f.items.len()} items ${f.creatures.len()} creatures in ${(std.sys.Clock.now() - start) / 1000} us")
     move f
+}
+
+priv fn leaf_mark(name: str) -> u64 {
+    if !name.contains("_leaves[") { return 0 }
+    let same = name.clone()
+    for i in 1..8 { same = same.replace("distance=$i", "") }
+    prim.id_hash_full(same)
 }

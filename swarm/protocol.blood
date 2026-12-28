@@ -249,7 +249,7 @@ priv const PATIENCE: u64 = 28
 priv fn keep_pace(mut b: Bot, ticks: u64, now: u64) {
     if b.heard != 0 && ticks > b.clock {
         let seen = (now - b.heard) / (ticks - b.clock)
-        b.interval = if seen * 10 <= b.asked * 11 { b.asked } else { std.num.min(std.num.min(seen, 2 * b.interval), 1000000000) }
+        b.interval = if seen * 100 <= b.asked * 103 { b.asked } else { std.num.min(std.num.min(seen, 2 * b.interval), 1000000000) }
     }
     b.clock = ticks
     b.heard = now

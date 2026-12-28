@@ -186,6 +186,7 @@ priv struct Client {
     job: Job = Job {}
     saved: u64 = 0
     since: u64 = 0
+    began: u64 = 0
     retries: u64 = 0
     reviving: bool = false
 }
