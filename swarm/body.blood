@@ -10,6 +10,8 @@ priv struct Controls {
     respawn: bool = false
     chat: Vec<str> = []
     menu: Vec<(i32, i32, u32)> = []
+    trade: Option<u32> = .None
+    button: Option<i32> = .None
     recipe: Option<(u32, bool)> = .None
 }
 
@@ -19,15 +21,15 @@ priv fn copy_text(s: str, mut out: [u8]) -> i64 {
 }
 
 priv fn read_block(w: World, x: i32, y: i32, z: i32) -> u32 {
-    if y < -64 || y >= 320 { return 0 }
+    if section_of(w, y).is_none() { return 0 }
     let id = block(w, x, y, z) ?? return marrow.BLOCK_UNLOADED
     id.to_u32()
 }
 
 priv fn read_blocks(w: World, x: i32, y: i32, z: i32, sx: u32, sy: u32, sz: u32, mut out: [u32]) -> u32 {
-    if sx == 16 && sy == 16 && sz == 16 && (x | y | z) & 15 == 0 && out.len() >= 4096 && y >= -64 && y < 320 {
+    if sx == 16 && sy == 16 && sz == 16 && (x | y | z) & 15 == 0 && out.len() >= 4096 && section_of(w, y) is .Some(section) {
         if w.chunks.get_view(key(x >> 4, z >> 4)) is .Some(c) {
-            unpack(c.sections[((y + 64) >> 4).to_u64()], mut out)
+            unpack(c.sections[section], mut out)
             return 4096
         }
     }
@@ -135,7 +137,7 @@ layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>
     fn close_local_screen() -> bool { c.with_mutex { a => a.close = true }; b.menu.shown }
     fn entity_get(entity: ai.EntityId) -> Option<marrow.EntityInfo> {
         let e = b.scene.entities.get_view(entity.bits) ?? return .None
-        .Some(e.info)
+        .Some(marrow.EntityInfo { dim: w.realm.dim, ..e.info })
     }
     fn entity_item(entity: ai.EntityId, hand: u8) -> marrow.StackHandle {
         let e = b.scene.entities.get_view(entity.bits) ?? return marrow.stack_handle_empty()
@@ -176,6 +178,7 @@ layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>
         n.to_u32()
     }
     fn now_ns() -> u64 { std.sys.Clock.now() }
+    fn player_dim() -> i32 { w.realm.dim }
     fn player_item_details(player_id: u32, slot: u16) -> Option<marrow.ItemDetails> { b.menu.item(slot.to_u64()).details(w.facts) }
     fn player_list(mut out: [u32]) -> u32 {
         let n = std.num.min(b.scene.players.len(), out.len())
@@ -219,6 +222,19 @@ layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>
         c.with_mutex { a => a.recipe = .Some((recipe_id, use_max_items)) }
         true
     }
+    fn item_ids(mut out: [u8]) -> i64 {
+        let at: u64 = 0
+        for item in w.facts.items {
+            for b in std.bytes.of_str(item.name) { if at < out.len() { out[at] = b }; at += 1 }
+            if at < out.len() { out[at] = 10 }
+            at += 1
+        }
+        at.to_i64()
+    }
+    fn item_name(item: u64) -> str {
+        for i in w.facts.items { if i.key == item { return i.name.clone() } }
+        ""
+    }
     fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64> {
         for item in w.facts.items {
             if item.key != item_hash { continue }
@@ -234,11 +250,25 @@ layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>
         copy_text(e.name, mut out)
     }
     fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32 {
-        let s = b.menu.item(slot.to_u64())
-        let n = std.num.min(s.enchanted.to_u64(), out.len())
-        for i in 0..n { out[i] = marrow.ItemEnchantment { hash: s.spells[i].0, level: s.spells[i].1 } }
+        b.menu.item(slot.to_u64()).magic(mut out)
+    }
+    fn menu_offers(mut out: [marrow.MenuOffer]) -> u32 {
+        let n = std.num.min(b.menu.offers.len(), out.len())
+        for i in 0..n { out[i] = b.menu.offers[i] }
         n.to_u32()
     }
+    fn menu_select_trade(container_id: i32, offer: u32) -> bool {
+        if container_id != b.menu.id.to_i32() || offer.to_u64() >= b.menu.offers.len() { return false }
+        c.with_mutex { a => a.trade = .Some(offer) }
+        true
+    }
+    fn menu_button(container_id: i32, button: i32) -> bool {
+        if container_id != b.menu.id.to_i32() || button < 0 { return false }
+        c.with_mutex { a => a.button = .Some(button) }
+        true
+    }
+    fn menu_item_enchantments(slot: u32, mut out: [marrow.ItemEnchantment]) -> u32 { if slot.to_u64() < b.menu.contents().len() { b.menu.contents()[slot.to_u64()].magic(mut out) } else { 0 } }
+    fn player_xp() -> i32 { b.level }
     fn menu_data(mut out: [i32]) -> u32 {
         let n = std.num.min(b.menu.data.len(), out.len())
         for i in 0..n { out[i] = b.menu.data[i] }
@@ -246,7 +276,7 @@ layer Wire.Client(w: World, b: Bot, c: std.sync.Shared<std.sync.Mutex<Controls>>
     }
     fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool { may_place(b.menu, dst_slot.to_u64(), src_slot.to_u64()) }
     fn send_chat(text: str) -> bool {
-        if text.is_empty() || text.len() > 256 { return false }
+        if !marrow.chat_sendable(text) { return false }
         c.with_mutex { a => a.chat.push(text.clone()) }
         true
     }

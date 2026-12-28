@@ -193,7 +193,7 @@ It takes your own scripts as they are. With `--account` PrismLauncher logs in an
 
 Before it joins a server on another computer it asks once whether you are allowed to run a bot there. After a kick or a lost connection it comes back and goes on, with the same waits as `tools/alone`. Ctrl C stops it.
 
-What it cannot do yet: other places than the overworld, and chat on servers that only take signed messages.
+It plays in the nether and the end too, signs its chat for the servers that want that, and rows boats. What it cannot do yet: steer a horse, it can only sit on one.
 
 ## A whole crew on one order
 
@@ -274,7 +274,7 @@ Any agent that speaks MCP can use it. For Claude Code:
 claude mcp add sinew -- <folder of Sinew>/tools/agent --game-dir <folder of the game> mcp
 ```
 
-Then say what you want, such as "fill the chest beside me with 64 oak logs and tell me when it is done". The agent can look at the state of the player, give orders, wait for the answers and call him back. The orders are verbs of this library: walk, follow, collect, dig, place, craft, smelt, store, take, fight and so on. You can give them by hand, too:
+Then say what you want, such as "fill the chest beside me with 64 oak logs and tell me when it is done". The agent can look at the state of the player, give orders, wait for the answers and call him back. The orders are verbs of this library: walk, follow, collect, dig, place, craft, smelt, trade, enchant, ride, fight and so on. You can give them by hand, too:
 
 ```sh
 tools/agent --game-dir <folder of the game> do '{"verb": "collect", "item": "oak_log", "count": 16}' '{"verb": "store", "item": "oak_log"}'
@@ -293,11 +293,31 @@ The orders go through two folders of the game, `config/stand-in` and `exports/st
 | Make | `craft` and `smelt`, from the recipe book of the player |
 | Fight | `fight` somebody, and he defends himself without being told |
 | Build | `place`, and `clean_up` takes back everything he placed |
+| Trade | `trade` with villagers, both ways, and `enchant` at a table |
+| Ride | `ride` a horse, a boat or a minecart, `steer` it, `dismount` |
+| Every day | `wear`, `drop`, `sleep`, `fish`, and `interact` with an animal |
 | Chests | `store`, `take`, `open`, `close_screen`, `count`, `bag`, also with barrels and double chests |
 | Chat | `say`, `listen`, `log` |
 | Order | `part`, `forever`, `whenever`, `until`, `wait`, `ask`, `act`, `step` |
 
 He runs and jumps like somebody who does parkour, and mostly takes off again in the tick in which he lands. He climbs one block, drops up to three, and leaps over gaps of three blocks, or of four when he lands lower. He opens doors and fence gates on his way, and climbs ladders and vines. He swims through lakes with a level view and comes up for air. He dives through an opening under water and swims through a flooded tunnel, but only as far as one breath lasts. With a water bucket in the bag he jumps off a cliff, pours the water out just before he lands and takes it along again. When somebody pushes him off a tower he does the same, as long as the bucket is in the hotbar. When only leaves are in his way he cuts through them. He looks ahead before each step and does not walk off a cliff. The view turns the way a head does: it speeds up, slows down, and stays where it is for a step to the side. He only digs what grew or lay there by nature. Logs that touch something built, stand on rock or have rock beside them and no leaves around belong to a house and stay where they are. A tree he started is finished, so hardly anything hangs in the air. For a tall one he goes up on his own blocks and takes them back. He crafts with what the book of the player offers: `bot.craft("wooden_pickaxe")` with nothing but logs in the bag makes planks, sticks and a table first and takes the table back at the end. When something is missing he says what and how many. When a monster comes for him he takes the best weapon, holds a shield up between the hits, steps back from creepers, and then goes on where he was. He leaves endermen and other peaceful ones alone until they hurt him. When something cannot be done he says why, for example that the bag is full or that the server puts the block back. A script goes on after a hot reload, also when you changed it.
+
+## Villagers, tables and boats
+
+`trade` works like `craft`. You say what the bag should hold, and he finds a villager who sells it and does not trade more than he needs. The same verb sells, because a villager gives emeralds for wheat.
+
+```blood
+bot.trade("emerald", 8)?
+bot.trade("enchanted_book", 1, spell: "mending")?
+bot.enchant("diamond_sword", least: 30)?
+bot.ride(bot.nearest("oak_boat")?)?
+bot.steer(sinew.at(120, 63, -40))?
+bot.goto(sinew.at(124, 64, -44))?
+```
+
+When it does not work he says what is missing, such as "6 more wheat would buy emerald" or "this needs level 30, I have 27". Whatever sells out sends him to the next villager. `steer` goes in a straight line and stops before a wall, a deep drop or lava. The next step that walks or works gets off by itself.
+
+`interact` uses an item on an animal or a player: `bot.interact(bot.nearest("sheep")?, "shears")`. `sleep` ends when he wakes up, `fish(3)` when three things have bitten.
 
 ## A whole forest or vein
 

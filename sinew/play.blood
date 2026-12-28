@@ -95,6 +95,7 @@ struct Kit {
     gaze: Gaze = Gaze {}
     splash: Splash = Splash {}
     idle: u32 = 0
+    sat: u64 = 0
     hand: Hand = Hand {}
     sign: Sign = Sign {}
     sure: u32 = SURE
@@ -237,7 +238,7 @@ priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
         if bot.run.mode == .Paused { return false }
         if touch || opened { bot.pause("you have control"); return false }
         if bot.tick.now.health <= o.rules.stop_at_health { bot.pause("health is low"); return false }
-        if typing() { bot.rest(); bot.status = "waiting, a screen is open"; return false }
+        if typing() && !bot.tick.now.sleeping { bot.rest(); bot.status = "waiting, a screen is open"; return false }
     }
     bot.run.ticks += 1
     rewind(mut bot)
@@ -353,12 +354,12 @@ priv fn Bot.settle(mut bot: Bot, end: Result<(), Stop>) needs { Body } {
 }
 
 priv fn Bot.send(mut bot: Bot) needs { Body } {
-    breathe(mut bot)
+    let sits = bot.tick.now.riding
+    if !sits { breathe(mut bot) }
     if bot.rules.defends { lower_eyes(mut bot) }
-    clutches(mut bot)
+    if !sits { clutches(mut bot) }
     let (dy, dp) = turn_head(mut bot)
-    guard(mut bot)
-    predict(mut bot)
+    if sits { bot.kit.expect = .None } else { guard(mut bot); predict(mut bot) }
     let (hold, click) = (bot.tick.hold, bot.tick.click)
     for action in 0..=marrow.ACTION_USE { if held(hold, action) != held(bot.kit.held, action) { Body.action_set_held(action, held(hold, action)) } }
     bot.kit.held = hold
@@ -369,7 +370,7 @@ priv fn Bot.send(mut bot: Bot) needs { Body } {
     if frames < 2 { if dy != 0.0 || dp != 0.0 { Body.turn_view(dy, dp) } } else { bot.kit.turn = Turn { yaw: dy, pitch: dp, frames } }
     bot.kit.frames_before = bot.kit.frames
     bot.kit.frames = 0
-    bot.run.view = if bot.tick.now.screen_open { .None } else { .Some((bot.tick.now.yaw + dy, bot.tick.now.pitch + dp)) }
+    bot.run.view = if bot.tick.now.screen_open || sits { .None } else { .Some((bot.tick.now.yaw + dy, bot.tick.now.pitch + dp)) }
     let still = hold & ~(1u32 << marrow.ACTION_SNEAK) == 0 && click == 0 && dy == 0.0 && dp == 0.0 && std.f64.hypot(bot.tick.now.vel.x, bot.tick.now.vel.z) < 0.02
     bot.kit.idle = if still && !bot.tick.now.screen_open { bot.kit.idle + 1 } else { 0 }
     if bot.kit.idle == 40 { bot.note("stands still: ${bot.status}") }
@@ -400,6 +401,8 @@ priv fn sense(mut bot: Bot) -> bool needs { Body } {
         on_ground: v.flags & marrow.PLAYER_FLAG_ON_GROUND != 0
         in_water: v.flags & marrow.PLAYER_FLAG_IN_WATER != 0
         sprinting: v.flags & marrow.PLAYER_FLAG_SPRINTING != 0
+        riding: v.vehicle.bits != 0
+        sleeping: v.flags & marrow.PLAYER_FLAG_SLEEPING != 0
         swimming: v.flags & marrow.PLAYER_FLAG_SWIMMING != 0
         bumps: v.flags & marrow.PLAYER_FLAG_HORIZONTAL_COLLISION != 0
         vel: marrow.Vec3d { x: v.vx, y: v.vy, z: v.vz }
@@ -408,6 +411,7 @@ priv fn sense(mut bot: Bot) -> bool needs { Body } {
         screen_open: Body.gui_screen_open()
         target: if v.target_kind == marrow.TARGET_BLOCK { .Some(at(v.target_bx, v.target_by, v.target_bz)) } else { .None }
     }
+    feel_hulls(mut bot)
     observe(mut bot, was)
     true
 }

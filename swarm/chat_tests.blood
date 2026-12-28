@@ -1,0 +1,89 @@
+namespace swarm
+
+test "only the words of a command are signed" {
+    assert spoken_in("say hello there") == .Some(("message", "hello there"))
+    assert spoken_in("me waves") == .Some(("action", "waves"))
+    assert spoken_in("msg Steve come to me") == .Some(("message", "come to me"))
+    assert spoken_in("msg Steve") is .None && spoken_in("time query day") is .None && spoken_in("list") is .None
+}
+
+test "a signed letter names the sender, the session, the turn and the text" {
+    let v = Voice { id: (3, 4), said: 7 }
+    let raw = letter(v, (1, 2), "hé", 9999, 5)
+    let want = std.bytes.Bytes.new()
+    want.push_u32_be(1)
+    for part in [1u64, 2, 3, 4] { want.push_u64_be(part) }
+    want.push_u32_be(7)
+    want.push_u64_be(5)
+    want.push_u64_be(9)
+    want.push_u32_be(3)
+    want.push_str("hé")
+    want.push_u32_be(0)
+    assert raw.view_of() == want.view_of()
+}
+
+test "he tells the server now and then how much he has heard, and one letter twice counts once" {
+    let b = test_bot(0)
+    for i in 1..=64u64 { hears(mut b, i)?; hears(mut b, i)?; assert b.out.data.is_empty() == (i < 64) }
+    let told: [u8; 3] = [2, 6, 64]
+    assert b.out.data.view_of() == told[..] && b.voice.heard == 0
+}
+
+test "where a hand touches a creature goes out as it comes in" {
+    for v in [[0.0f64, 0.0, 0.0], [0.3, 1.2, -0.3], [-5.0, 9.5, 2.0]] {
+        let raw = std.bytes.Bytes.new()
+        put_offset(mut raw, v)
+        let r = std.bytes.Reader.new(raw.view_of())
+        let back = motion(mut r)?
+        assert r.is_empty() && std.f64.abs(back.x - v[0]) < 0.001 && std.f64.abs(back.y - v[1]) < 0.001 && std.f64.abs(back.z - v[2]) < 0.001
+    }
+}
+
+test "the nether is lower than the overworld, and nobody else may be elsewhere" {
+    let book = Book {}
+    let raw = std.bytes.Bytes.new()
+    put_text(mut raw, "minecraft:dimension_type")
+    put(mut raw, 2)
+    for (name, low, height) in [("minecraft:overworld", -64i32, 384u32), ("minecraft:the_nether", 0, 256)] {
+        put_text(mut raw, name)
+        raw.push_bytes([1, 10, 1, 0, 1, 97, 5, 3, 0, 5])
+        raw.push_str("min_y")
+        raw.push_u32_be(low.to_u32())
+        raw.push_bytes([3, 0, 6])
+        raw.push_str("height")
+        raw.push_u32_be(height)
+        raw.push_byte(0)
+    }
+    let r = std.bytes.Reader.new(raw.view_of())
+    registry(mut book, mut r)?
+    assert r.is_empty() && book.realms == [Realm {}, Realm { dim: 0, low: 0, tall: 16 }]
+    let (w, b) = (World {}, test_bot(0))
+    b.active = true
+    b.book = move book
+    let there = std.bytes.Bytes.new()
+    put(mut there, 1)
+    put_text(mut there, "minecraft:the_nether")
+    let to = std.bytes.Reader.new(there.view_of())
+    dimension(mut w, mut b, mut to, false)?
+    assert w.realm == Realm { dim: -1, low: 0, tall: 16 } && section_of(w, -1).is_none() && section_of(w, 255) == .Some(15) && section_of(w, 256).is_none()
+}
+
+test "an item he cannot read hides only what comes behind it, and he stays" {
+    let m = Menu {}
+    let raw = std.bytes.Bytes.new()
+    raw.push_bytes([0, 5, 46])
+    let known = raw.len()
+    raw.push_bytes([2, 7, 3, 0])
+    put(mut raw, 18)
+    raw.push_bytes([1, 0, 2, 16, 23, 74])
+    put_text(mut raw, "minecraft:note")
+    put(mut raw, 73)
+    raw.push_bytes([0, 1, 1, 65, 0, 0, 0, 0, 0, 1, 1])
+    raw.push_bytes([1, 8, 0, 0])
+    raw.push_bytes([3, 9, 1, 0, 120])
+    let r = std.bytes.Reader.new(raw.view_of())
+    menu(mut m, [], 19, mut r)?
+    assert known == 3 && m.bag.len() == 46
+    assert m.bag[0].id == 7 && m.bag[0].count == 2 && !m.bag[0].odd
+    assert m.bag[1].id == 8 && m.bag[2].id == 9 && m.bag[2].count == 3 && m.bag[2].odd
+}

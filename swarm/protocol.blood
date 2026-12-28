@@ -17,6 +17,8 @@ priv struct Bot {
     uid: (u64, u64) = no_uuid()
     v: marrow.PlayerVitals = healthy()
     slot: u32 = 0
+    level: i32 = 0
+    seat: Seat = Seat {}
     scene: Scene = Scene {}
     menu: Menu = Menu {}
     book: Book = Book {}
@@ -27,6 +29,9 @@ priv struct Bot {
     out: Out = Out {}
     open: Stream = Stream {}
     ask: Option<Ask> = .None
+    held: bool = false
+    voice: Voice = Voice {}
+    lines: Vec<str> = []
     x: f64 = 0.0
     y: f64 = 0.0
     z: f64 = 0.0
@@ -157,7 +162,7 @@ priv fn accept(mut b: Bot, id: u64) fails { Bad } {
     send(mut b.out)?
 }
 
-priv fn dimension(mut b: Bot, mut r: std.bytes.Reader, initial: bool) fails { Bad } {
+priv fn dimension(mut w: World, mut b: Bot, mut r: std.bytes.Reader, initial: bool) fails { Bad } {
     if initial {
         b.own = integer(mut r)?.to_u64()
         skip(mut r, 1)?
@@ -166,9 +171,14 @@ priv fn dimension(mut b: Bot, mut r: std.bytes.Reader, initial: bool) fails { Ba
         for _ in 0..3u64 { let _ = number(mut r)? }
         skip(mut r, 3)?
     }
-    let _ = number(mut r)?
+    let kind = number(mut r)?
     let name = text(mut r, 1024)?
-    if name != "minecraft:overworld" { fail Bad { why: "unsupported dimension $name" } }
+    let realm = b.book.realms.get(kind) ?? Realm {}
+    realm.dim = match name { "minecraft:overworld" => 0, "minecraft:the_nether" => -1, "minecraft:the_end" => 1, _ => 2 }
+    if !b.active && realm.dim != 0 { fail Bad { why: "a player without a script stays in the overworld" } }
+    if w.realm == realm { return }
+    if !w.chunks.is_empty() { fail Bad { why: "the other players are in another dimension" } }
+    w.realm = realm
 }
 
 priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
@@ -202,7 +212,11 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
     match id {
         1 | 36 | 55 | 56 | 58 | 79 | 102 | 104 | 105 | 129 => if b.active { entities(mut b.scene, b.own, mut b.v, w.facts, b.book.spells, id, mut r)? }
         18 | 19 | 20 | 21 | 61 | 99 | 111 => if b.active { menu(mut b.menu, b.book.spells, id, mut r)? }
-        34 | 67 | 125 => if b.active { message(mut b.scene, id, mut r)? }
+        54 => if b.active { offers(mut b.menu, w.facts, b.book.spells, mut r)? }
+        106 => if b.active { let _ = real(mut r)?; b.level = bounded(mut r, 2147483647)?.to_i32() }
+        59 => if b.active { seat_moves(mut b, mut r)? }
+        110 => if b.active { sits(mut b, mut r)? }
+        34 | 67 | 125 => if b.active && message(mut b.scene, id, mut r)? is .Some(seal) { hears(mut b, seal)? }
         71 | 72 => if b.active { players(mut b.scene, id == 71, mut r)? }
         76 | 77 => if b.active { recipes(mut b.book, w.facts, mut r, id == 77)? }
         138 => if b.active { tags(mut b.book, w.facts, mut r)? }
@@ -232,7 +246,7 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
         }
         39 => forget(mut w, mut b.view, word(mut r)?)
         47 => chunk(mut w, mut b.view, mut r)?
-        51 => dimension(mut b, mut r, true)?
+        51 => dimension(mut w, mut b, mut r, true)?
         74 => teleport(mut b, mut r, now)?
         75 => if b.active {
             let yaw = real(mut r)?
@@ -247,8 +261,8 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
             b.positioned = false
             b.pending = .None
             b.batch = 0
-            if id == 85 { dimension(mut b, mut r, false)?; b.v = healthy(); b.respawn = false; b.hand = Hand {}; b.scene.entities.clear(); b.menu.hide() }
-            else { b.v = healthy(); b.hand = Hand {}; b.scene = Scene { alone: b.scene.alone }; b.menu = Menu {}; b.book = Book {}; empty(mut b.out, 16)?; configure(mut b)? }
+            if id == 85 { dimension(mut w, mut b, mut r, false)?; b.v = healthy(); b.respawn = false; b.hand = Hand {}; b.scene.entities.clear(); b.menu.hide() }
+            else { b.v = healthy(); b.hand = Hand {}; b.scene = Scene { alone: b.scene.alone }; b.menu = Menu {}; b.book = Book {}; b.voice = Voice {}; empty(mut b.out, 16)?; configure(mut b)? }
         }
         _ => ()
     }
@@ -282,7 +296,7 @@ priv struct Decoder {
 priv fn idle(data: [u8]) -> bool {
     if data.len() < 2 { return false }
     match data[0] {
-        1 | 5 | 9 | 12 | 18 | 19 | 20 | 21 | 33 | 34 | 36 | 39 | 46 | 47 | 51 | 55 | 56 | 58 | 61 | 63 | 67 | 71 | 72 | 74 | 75 | 76 | 77 | 79 | 80 | 85 | 87 | 99 | 102 | 104 | 105 | 107 | 108 | 111 | 116 | 121 | 125 => false
+        1 | 5 | 9 | 12 | 18 | 19 | 20 | 21 | 33 | 34 | 36 | 39 | 46 | 47 | 51 | 54 | 55 | 56 | 58 | 59 | 61 | 63 | 67 | 71 | 72 | 74 | 75 | 76 | 77 | 79 | 80 | 85 | 87 | 99 | 102 | 104 | 105 | 106 | 107 | 108 | 110 | 111 | 116 | 121 | 125 => false
         129 | 131 | 136 | 138 => data[1] != 1
         _ => true
     }

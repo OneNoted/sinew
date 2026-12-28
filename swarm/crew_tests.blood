@@ -117,16 +117,19 @@ test "a player never runs ahead of a server that cannot keep up" {
 
 test "a living player in front of a monster blocks the swing" {
     let b = test_bot(0)
+    b.member = true
     for i in 0..2u64 {
         let kind = if i == 0 { prim.id_hash_full("minecraft:zombie") } else { prim.id_hash_full("minecraft:player") }
         let pos = marrow.Vec3d { x: 0.0, y: 0.0, z: 2.5 - i.to_f64() }
         let info = marrow.EntityInfo { type_hash: kind, dim: 0, flags: creature_flags(kind), pos, vel: zero, bb_min: zero, bb_max: zero, yaw: 0.0, pitch: 0.0, health: 20.0 }
         let e = Thing { uuid: (0, i), size: Creature { key: kind, width: 0.6, height: 1.8, eye: 1.62 }, info }
         box_entity(mut e)
-        b.scene.entities.insert(i, move e)
-        if i == 0 { assert facing_enemy(b, .None) == .Some(0) }
+        b.scene.entities.insert(i + 1, move e)
+        if i == 0 { assert facing(b, .None) == .Some(1) }
     }
-    assert facing_enemy(b, .None).is_none()
+    assert facing(b, .None).is_none()
+    b.member = false
+    assert facing(b, .None) == .Some(2)
 }
 
 test "a drop out of view stays on the list until a worker can check it" {

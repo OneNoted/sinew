@@ -1,7 +1,7 @@
 from rig import case
 
 
-@case("live.make_pick")
+@case("live.make_pick", light=True)
 def pickaxe(g):
     """Makes a pickaxe and takes back the table, starting with just three logs."""
     g.flat()
@@ -13,7 +13,7 @@ def pickaxe(g):
     g.check("the pickaxe, table and change are in the bag", bag == {"wooden_pickaxe": 1, "crafting_table": 1, "oak_planks": 3, "stick": 2}, bag)
 
 
-@case("live.make_pick")
+@case("live.make_pick", light=True)
 def iron_pick(g):
     """Uses the table beside the player."""
     g.flat()
@@ -26,7 +26,7 @@ def iron_pick(g):
     g.check("the table is still there", g.passes("if block 3 151 0 crafting_table"))
 
 
-@case("live.make_pick")
+@case("live.make_pick", light=True)
 def missing_iron(g):
     """Reports the shortage and leaves the sticks in the bag."""
     g.flat()
@@ -38,7 +38,7 @@ def missing_iron(g):
     g.check("nothing spent", bag == {"stick": 2}, bag)
 
 
-@case("live.smelt_iron")
+@case("live.smelt_iron", light=True)
 def smelt(g):
     """Smelts two ingots from one piece of coal and takes the furnace back."""
     g.flat()
@@ -50,7 +50,7 @@ def smelt(g):
     g.check("the furnace and the change came back", bag == {"iron_ingot": 2, "raw_iron": 1, "coal": 1, "furnace": 1, "iron_pickaxe": 1}, bag)
 
 
-@case("live.smelt_iron")
+@case("live.smelt_iron", light=True)
 def make_furnace(g):
     """Makes a furnace at a table and feeds it planks as the fire goes out."""
     g.flat()

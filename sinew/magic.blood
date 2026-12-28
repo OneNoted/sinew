@@ -1,0 +1,87 @@
+namespace sinew
+
+/// How `enchant` chooses.
+@derive(Copy)
+pub struct Magic {
+    /// The best of the three offers he may take. 1 is the cheap one, and each costs as many levels and lapis lazuli as its number.
+    pub most: u32 = 3
+    /// Takes only an offer that needs at least this many levels. 30 waits for the best there is.
+    pub least: u32 = 1
+    /// A certain table. Without it the nearest within 32 blocks is used.
+    pub at: Option<Pos> = .None
+}
+
+const MAGIC: str = "enchanting_table"
+
+/// Enchants one item of the bag that has no enchantment yet. He takes the best offer he can pay with his levels and his lapis lazuli.
+pub fn Bot.enchant(mut bot: Bot, item: str, o: Magic = Magic {}) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("enchant $item") { bot =>
+        let _ = bot.drive<bool>("a plain $item", 1) { bot =>
+            if plain_one(bot.items(item)) is .None { .Failed { kind: .Missing, why: "no $item without an enchantment in the bag" } }
+            else if bag_count(hash_of("lapis_lazuli")) == 0 { .Failed { kind: .Missing, why: "no lapis_lazuli in the bag" } }
+            else { .Done { value: true } }
+        }?
+        let table = if o.at is .Some(p) { p } else { bot.find(MAGIC)?.at }
+        bot.open(table)?
+        let _ = bot.attend<bool>("enchant $item", 600) { bot => charm(mut bot, item, o) } catch {
+            Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
+            _ => ?,
+        }
+        bot.close_screen()?
+        true
+    }?
+}
+
+priv fn plain_one(items: Items) -> Option<u32> needs { Body } {
+    for slot in 0..36u32 {
+        let s = Body.player_slot_get(ME, slot.to_u16())
+        if s.amount > 0 && items.has(s.key.bits) && Body.player_item_details(ME, slot.to_u16()) is .Some(d) && d.enchant_count == 0 { return .Some(slot) }
+    }
+    .None
+}
+
+priv fn charm(mut bot: Bot, item: str, o: Magic) -> Step<bool> needs { Body } {
+    if bot.fresh { bot.kit.hands.start(); bot.tick.count = 0; bot.tick.phase = 0 }
+    let slots: [marrow.StackHandle; 38] = [marrow.stack_handle_empty(); 38]
+    let .Some(m) = Body.menu_info() else { return .Failed { kind: .Blocked, why: "the table closed" } }
+    if m.slot_count != 38 || Body.menu_slots(mut slots) != 38 { return .More { why: "looking at the table" } }
+    if bot.tick.count > 0 { bot.tick.count -= 1; return .More { why: "enchanting $item" } }
+    bot.tick.count = 4
+    let (lapis, items) = (hash_of("lapis_lazuli"), bot.items(item))
+    if bot.tick.phase == 2 {
+        if slots[0].amount <= 0 { return .Done { value: true } }
+        if !room_for(slots[0].key.bits) { return .Failed { kind: .Full, why: "the bag is full, no room for $item" } }
+        let _ = Body.menu_click(m.container_id, 0, 0, marrow.MENU_CLICK_QUICK_MOVE)
+        return .More { why: "taking $item back" }
+    }
+    if slots[0].amount <= 0 || slots[1].amount <= 0 {
+        bot.kit.hands.busy += 1
+        if bot.kit.hands.busy > 12 { return .Failed { kind: .Refused, why: "the table does not take $item" } }
+        for i in 2..38u64 {
+            let fits = if slots[1].amount <= 0 { slots[i].key.bits == lapis } else { items.has(slots[i].key.bits) && Body.menu_item_details(i.to_u32()) is .Some(d) && d.enchant_count == 0 }
+            if slots[i].amount > 0 && fits { let _ = Body.menu_click(m.container_id, i.to_i32(), 0, marrow.MENU_CLICK_QUICK_MOVE); break }
+        }
+        return .More { why: "putting $item on the table" }
+    }
+    if changed(slots[0], items) { bot.tick.phase = 2; return .More { why: "taking $item back" } }
+    let costs: [i32; 10] = [0; 10]
+    if Body.menu_data(mut costs) < 3 || costs[0] + costs[1] + costs[2] == 0 {
+        bot.kit.hands.wrong += 1
+        return if bot.kit.hands.wrong > 10 { .Failed { kind: .Refused, why: "the table offers nothing for $item" } } else { .More { why: "reading the runes" } }
+    }
+    let level = Body.player_xp()
+    let (row, why): (Option<u64>, str) = (.None, "no offer needs ${o.least} levels, more bookshelves around the table help")
+    for i in 0..std.num.clamp(o.most, 1, 3).to_u64() {
+        if costs[i] <= 0 || costs[i] < o.least.to_i32() { continue }
+        if costs[i] > level { why = "this needs level ${costs[i]}, I have $level" } else if slots[1].amount <= i.to_i64() { why = "this needs ${i + 1} lapis_lazuli" } else { row = .Some(i) }
+    }
+    let .Some(i) = row else { return .Failed { kind: .Missing, why } }
+    bot.tick.phase = 1
+    bot.kit.hands.spent += 1
+    if bot.kit.hands.spent > 5 { return .Failed { kind: .Refused, why: "the table does not enchant $item" } }
+    bot.tick.count = 8
+    let _ = Body.menu_button(m.container_id, i.to_i32())
+    .More { why: "enchanting $item" }
+}
+
+priv fn changed(s: marrow.StackHandle, items: Items) -> bool needs { Body } { !items.has(s.key.bits) || Body.menu_item_details(0) is .Some(d) && d.enchant_count > 0 }

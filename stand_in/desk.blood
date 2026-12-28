@@ -11,6 +11,7 @@ pub struct Order {
     pub verb: str
     pub item: str = ""
     pub from: str = ""
+    pub spell: str = ""
     pub who: str = ""
     pub text: str = ""
     pub count: u32 = 1

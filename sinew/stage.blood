@@ -22,10 +22,15 @@ pub struct Stage {
     priv blocked: u32 = 0
     priv names: Vec<str> = []
     priv crates: Vec<Crate> = []
+    priv stalls: Vec<Stall> = []
+    priv stall: Option<u64> = .None
+    priv seats: Vec<ai.EntityId> = []
+    priv seat: ai.EntityId = ai.ENTITY_NULL
     priv grid: Vec<marrow.StackHandle> = []
     priv table: bool = false
     priv open: Option<u64> = .None
     priv repairs: Vec<Repair> = []
+    priv dozes: u32 = 0
     priv slides: Vec<Slide> = []
     /// Blocks the server puts back when they are broken, and cells where it lets nobody build.
     pub guarded: Vec<Pos> = []
@@ -214,7 +219,9 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     g.chewed = if held(keys, marrow.ACTION_USE) && bite.amount > 0 && is_food(bite.key.bits) { g.chewed + 1 } else { 0 }
     let ate = g.chewed == 32
     if ate { g.chewed = 0; g.sim.with_mutex { st => st.players[0].inv[g.slot.to_u64()] = less(bite, 1) } }
-    if held(clicks, marrow.ACTION_USE) && aim is .Some(b) { g.use_at(at(b.x, b.y, b.z), b.face, here, held(keys, marrow.ACTION_SNEAK)) }
+    if held(clicks, marrow.ACTION_USE) && target.bits != 0 { g.greet(target) }
+    if held(keys, marrow.ACTION_SNEAK) { g.seat = ai.ENTITY_NULL }
+    if held(clicks, marrow.ACTION_USE) && target.bits == 0 && aim is .Some(b) { g.use_at(at(b.x, b.y, b.z), b.face, here, held(keys, marrow.ACTION_SNEAK)) }
     if held(clicks, marrow.ACTION_INVENTORY) { g.open = .None; open_bag(g.sim) }
     let slot = g.slot
     let said: Vec<str> = []
@@ -242,5 +249,13 @@ priv fn Stage.move_on(mut g: Stage) needs { Body, marrow.WorldRead, marrow.World
     g.menu()
     g.sizes()
     g.shown = menu_open(g.sim)
+    let (seat, asleep) = (g.seat, if g.dozes > 0 { marrow.PLAYER_FLAG_SLEEPING } else { 0u32 })
+    g.dozes = std.u32.saturating_sub(g.dozes, 1)
+    g.sim.with_mutex { st =>
+        let v = st.local_player_vitals ?? marrow.player_vitals_empty()
+        v.vehicle = seat
+        v.flags |= asleep
+        st.local_player_vitals = .Some(v)
+    }
     marrow.sim_advance_frame(g.sim)
 }

@@ -30,6 +30,7 @@ pub service Wire {
     fn menu_item_details(slot: u32) -> Option<marrow.ItemDetails>
     fn menu_slots(mut out: [marrow.StackHandle]) -> u32
     fn now_ns() -> u64
+    fn player_dim() -> i32
     fn player_item_details(player_id: u32, slot: u16) -> Option<marrow.ItemDetails>
     fn player_list(mut out: [u32]) -> u32
     fn player_name(player_id: u32) -> str
@@ -42,9 +43,16 @@ pub service Wire {
     fn recipes_revision() -> u64
     fn recipe_ingredient(id: u32, index: u32, mut out: [u64]) -> u32
     fn menu_place_recipe(container_id: i32, recipe_id: u32, use_max_items: bool) -> bool
+    fn item_ids(mut out: [u8]) -> i64
+    fn item_name(item: u64) -> str
     fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64>
     fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64
     fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32
+    fn menu_offers(mut out: [marrow.MenuOffer]) -> u32
+    fn menu_select_trade(container_id: i32, offer: u32) -> bool
+    fn menu_button(container_id: i32, button: i32) -> bool
+    fn menu_item_enchantments(slot: u32, mut out: [marrow.ItemEnchantment]) -> u32
+    fn player_xp() -> i32
     fn menu_data(mut out: [i32]) -> u32
     fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool
     fn send_chat(text: str) -> bool
@@ -86,7 +94,7 @@ pub layer Body.Remote: Body needs { Wire } {
     fn mouse_buttons() -> u32 { 0 }
     fn mouse_pos() -> (f32, f32) { (0.0, 0.0) }
     fn now_ns() -> u64 { Wire.now_ns() }
-    fn player_dim(player_id: u32) -> i32 { 0 }
+    fn player_dim(player_id: u32) -> i32 { Wire.player_dim() }
     fn player_item_details(player_id: u32, slot: u16) -> Option<marrow.ItemDetails> { Wire.player_item_details(player_id, slot) }
     fn player_list(mut out: [u32]) -> u32 { Wire.player_list(mut out) }
     fn player_name(player_id: u32) -> str { Wire.player_name(player_id) }
@@ -99,12 +107,17 @@ pub layer Body.Remote: Body needs { Wire } {
     fn recipes(start: u32, mut out: [marrow.RecipeInfo]) -> u32 { Wire.recipes(start, mut out) }
     fn recipes_revision() -> u64 { Wire.recipes_revision() }
     fn recipe_ingredient(id: u32, index: u32, mut out: [u64]) -> u32 { Wire.recipe_ingredient(id, index, mut out) }
-    fn item_ids(mut out: [u8]) -> i64 { 0 }
-    fn item_tooltip_lines(item_hash: u64, meta_id: u32, mut out: [u8]) -> i64 { 0 }
+    fn item_ids(mut out: [u8]) -> i64 { Wire.item_ids(mut out) }
+    fn item_name(item: u64) -> str { Wire.item_name(item) }
     fn menu_place_recipe(container_id: i32, recipe_id: u32, use_max_items: bool) -> bool { Wire.menu_place_recipe(container_id, recipe_id, use_max_items) }
     fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64> { Wire.item_attribute_modifier(item_hash, meta_id, attr_hash, slot) }
     fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64 { Wire.entity_custom_name(entity, mut out) }
     fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32 { Wire.player_item_enchantments(player_id, slot, mut out) }
+    fn menu_offers(mut out: [marrow.MenuOffer]) -> u32 { Wire.menu_offers(mut out) }
+    fn menu_select_trade(container_id: i32, offer: u32) -> bool { Wire.menu_select_trade(container_id, offer) }
+    fn menu_button(container_id: i32, button: i32) -> bool { Wire.menu_button(container_id, button) }
+    fn menu_item_enchantments(slot: u32, mut out: [marrow.ItemEnchantment]) -> u32 { Wire.menu_item_enchantments(slot, mut out) }
+    fn player_xp() -> i32 { Wire.player_xp() }
     fn menu_data(mut out: [i32]) -> u32 { Wire.menu_data(mut out) }
     fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool { Wire.menu_slot_may_place(dst_slot, src_slot) }
     fn send_chat(text: str) -> bool { Wire.send_chat(text) }
@@ -142,8 +155,8 @@ pub struct Terrain { priv land: Land = Land { shared: true } }
 
 pub fn Terrain.new() -> Terrain { Terrain {} }
 
-pub fn Terrain.renew(mut t: Terrain, cx: i32, cz: i32) {
-    for y in -4..20i32 { t.land.forget(at(cx * SIDE, y * SIDE, cz * SIDE)) }
+pub fn Terrain.renew(mut t: Terrain, cx: i32, cz: i32, low: i32, tall: u64) {
+    for y in low..low + tall.to_i32() { t.land.forget(at(cx * SIDE, y * SIDE, cz * SIDE)) }
 }
 
 pub fn Bot.exchange(mut bot: Bot, mut terrain: Terrain) {

@@ -26,7 +26,7 @@ priv struct Item {
 }
 
 @derive(Copy)
-priv struct Creature { key: u64, width: f32, height: f32, eye: f32 }
+priv struct Creature { key: u64, width: f32, height: f32, eye: f32, seat: bool = false, boat: bool = false }
 
 priv struct Facts {
     tags: Vec<Vec<u64>> = []
@@ -100,11 +100,13 @@ priv fn facts(data: [u8]) -> Facts fails { Bad } {
         f.items.push(move item)
     }
     for _ in 0..integer(mut r)? {
-        let key = prim.id_hash_full(short_text(mut r)?)
+        let name = short_text(mut r)?
+        let key = prim.id_hash_full(name)
         let width = real(mut r)?
         let height = real(mut r)?
         let eye = real(mut r)?
-        f.creatures.push(Creature { key, width, height, eye })
+        let boat = name.ends_with("boat") || name.ends_with("raft")
+        f.creatures.push(Creature { key, width, height, eye, seat: boat || name.ends_with("minecart"), boat })
     }
     if r.pos() != data.len() || f.items.is_empty() || f.states.is_empty() { fail Bad { why: "invalid game facts" } }
     move f

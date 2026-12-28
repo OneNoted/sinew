@@ -141,6 +141,7 @@ struct Ground {
     until: u64 = std.u64.MAX
     edition: u64 = 0
     tick: u64 = 0
+    hulls: Vec<Cube> = []
 }
 
 const SECTIONS: u64 = 4096

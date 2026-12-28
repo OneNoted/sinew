@@ -1,0 +1,174 @@
+namespace sinew
+
+const TRADES: u64 = 64
+const DONE: str = "done"
+const NOTHING: str = "nothing"
+
+fn touch(mut bot: Bot, who: u64) -> Step<bool> needs { Body } {
+    let .Some(e) = Body.entity_get(ai.EntityId { bits: who }) else { return .Failed { kind: .Missing, why: "it is gone" } }
+    let near = distance_to(eye_of(bot.tick.now.feet), e) < 2.7 && visible(mut bot, e)
+    if !near || !settled(bot) {
+        let step = walk(mut bot, .Beside { who, within: 1 })
+        if step is .Failed { .. } || step is .More { .. } && !near { return step }
+        if near { return .More { why: "coming to a stop" } }
+        bot.kit.hands.wrong += 1
+        return if bot.kit.hands.wrong > 60 { .Failed { kind: .Blocked, why: "I cannot get at it" } } else { .More { why: "stepping closer" } }
+    }
+    let aim = chest(e)
+    bot.tick.look(aim)
+    let (turn, tilt) = turn_to(bot, aim)
+    let hit = Body.player_vitals(ME) is .Some(v) && v.target_kind == marrow.TARGET_ENTITY && v.target_entity.bits == who
+    if hit && std.f32.abs(turn) + std.f32.abs(tilt) < 12.0 { bot.tick.tap(marrow.ACTION_USE); return .Done { value: true } }
+    bot.kit.hands.wrong += 1
+    if bot.kit.hands.wrong > 60 { .Failed { kind: .Blocked, why: "something is in front of it" } } else { .More { why: "looking at it" } }
+}
+
+/// Presses use on an animal, a player or a vehicle, with an item of the bag in the hand: `bot.interact(sheep, "shears")`.
+/// Without an item he takes an empty hand. Done means he pressed it.
+pub fn Bot.interact(mut bot: Bot, who: Entity, with: str = "") needs { Body } fails { Stop } {
+    let _ = bot.work<bool>("use $with on ${who.id}", 600) { bot =>
+        if bot.fresh { bot.kit.hands.start() }
+        let hand = if with == "" { safer_hand(mut bot) } else {
+            let .Some(slot) = bot.items(with).slot() else { return .Failed { kind: .Missing, why: "no $with in the bag" } }
+            in_hand(mut bot, slot)
+        }
+        if hand is .Some(why) { return .More { why } }
+        touch(mut bot, who.id)
+    }?
+}
+
+/// Whom `trade` asks, and for what kind of item.
+pub struct Deal {
+    /// A certain villager. Without it all villagers and wandering traders within 32 blocks are asked, the nearest first.
+    pub with: Option<Entity> = .None
+    /// Takes only an item with this enchantment, such as `"mending"` on an `"enchanted_book"`.
+    pub spell: str = ""
+}
+
+/// Trades until the bag holds `count` of the item. What the bag already holds counts.
+/// `bot.trade("bread", 6)` buys, and `bot.trade("emerald", 10)` sells whatever a villager gives emeralds for.
+pub fn Bot.trade(mut bot: Bot, item: str, count: u32 = 1, o: Deal = Deal {}) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("trade $count $item") { bot =>
+        if bot.count(item)? >= count { return true }
+        let people: Vec<Entity> = if o.with is .Some(e) { [e] } else { bot.traders()? }
+        let reason: str = if o.spell == "" { "nobody here sells $item" } else { "nobody here sells $item with ${o.spell}" }
+        for who in people {
+            let _ = bot.work<bool>("talk to ${who.id}", 900) { bot => meet(mut bot, who.id) } catch {
+                Stop.Trouble { why, .. } => { bot.close_screen()?; reason = why.clone(); continue },
+                _ => ?,
+            }
+            let why = bot.attend<str>("buy $item", 1200) { bot => buy(mut bot, item, count, o.spell) }?
+            bot.close_screen()?
+            if why == DONE { return true }
+            if why != NOTHING { reason = why }
+        }
+        fail .Trouble { kind: .Missing, why: reason }
+    }?
+}
+
+priv fn Bot.traders(mut bot: Bot) -> Vec<Entity> needs { Body } fails { Stop } {
+    bot.drive<Vec<Entity>>("who trades here", 1) { bot =>
+        let all = around(bot, "villager", Search {})
+        for e in around(bot, "wandering_trader", Search {}) { all.push(e) }
+        if all.is_empty() { .Failed { kind: .Missing, why: "no villager within 32 blocks" } } else { .Done { value: all } }
+    }?
+}
+
+priv fn meet(mut bot: Bot, who: u64) -> Step<bool> needs { Body } {
+    if bot.fresh { bot.kit.hands.start() }
+    if Body.menu_info() is .Some(m) {
+        let offers: [marrow.MenuOffer; 1] = [marrow.menu_offer_empty()]
+        if Body.menu_offers(mut offers) > 0 { return .Done { value: true } }
+        bot.kit.hands.gone += 1
+        return if bot.kit.hands.gone > 40 { .Failed { kind: .Refused, why: "this one has nothing to sell" } } else { .More { why: "looking at the offers" } }
+    }
+    if bot.run.ticks < bot.kit.hands.until { return .More { why: "waiting for the offers" } }
+    if bot.kit.hands.busy >= 3 { return .Failed { kind: .Refused, why: "this one does not trade" } }
+    if safe_hand(mut bot) is .Some(why) { return .More { why } }
+    let step = touch(mut bot, who)
+    if !(step is .Done { .. }) { return step }
+    bot.kit.hands.busy += 1
+    bot.kit.hands.until = bot.run.ticks + 15
+    .More { why: "saying hello" }
+}
+
+priv fn buy(mut bot: Bot, item: str, count: u32, spell: str) -> Step<str> needs { Body } {
+    if bot.fresh { bot.kit.hands.start(); bot.tick.count = 0 }
+    let slots: [marrow.StackHandle; 39] = [marrow.stack_handle_empty(); 39]
+    let .Some(m) = Body.menu_info() else { return .Done { value: "the villager went away" } }
+    if m.slot_count != 39 || Body.menu_slots(mut slots) != 39 { return .More { why: "looking at the offers" } }
+    let (items, held) = (bot.items(item), Body.menu_carried())
+    let mine = if held.amount > 0 { held.amount.to_u32() } else { 0 }
+    let have = items.count() + (if items.has(held.key.bits) { mine } else { 0 })
+    if mine == 0 && have >= count { return .Done { value: DONE } }
+    if bot.tick.count > 0 { bot.tick.count -= 1; return .More { why: "trading for $item" } }
+    bot.tick.count = 4
+    let ready = slots[2].amount > 0 && items.has(slots[2].key.bits) && (spell == "" || carries_spell(2, spell))
+    let most = if Body.menu_item_details(2) is .Some(d) { d.max_stack.to_i64() } else { 64 }
+    if mine > 0 && (have >= count || !ready || held.key.bits != slots[2].key.bits || held.amount + slots[2].amount > most) {
+        let .Some(i) = free_slot(slots, 3, 39, held.key.bits) else { return .Failed { kind: .Full, why: "the bag is full, no room for $item" } }
+        let _ = Body.menu_click(m.container_id, i.to_i32(), 0, marrow.MENU_CLICK_PICKUP)
+        return .More { why: "putting $item into the bag" }
+    }
+    if ready {
+        if !items.room() { return .Failed { kind: .Full, why: "the bag is full, no room for $item" } }
+        bot.kit.hands.busy = 0
+        bot.kit.hands.item = 0
+        let _ = Body.menu_click(m.container_id, 2, 0, marrow.MENU_CLICK_PICKUP)
+        return .More { why: "taking $item" }
+    }
+    if bot.kit.hands.item > 0 {
+        bot.kit.hands.busy += 1
+        let other = slots[2].amount > 0 && items.has(slots[2].key.bits)
+        if !other && bot.kit.hands.busy < 4 { return .More { why: "waiting for the villager" } }
+        bot.kit.hands.lost.push(bot.kit.hands.item)
+        bot.kit.hands.item = 0
+        bot.kit.hands.busy = 0
+    }
+    let (best, why) = choose_offer(bot, items, item)
+    let .Some(i) = best else { return .Done { value: why } }
+    bot.kit.hands.item = i + 1
+    let _ = Body.menu_select_trade(m.container_id, i.to_u32())
+    .More { why: "asking for $item" }
+}
+
+priv fn choose_offer(bot: Bot, items: Items, item: str) -> (Option<u64>, str) needs { Body } {
+    let offers: [marrow.MenuOffer; 64] = [marrow.menu_offer_empty(); 64]
+    let n = std.num.min(Body.menu_offers(mut offers).to_u64(), TRADES)
+    let (best, price, why): (Option<u64>, f64, str) = (.None, 1.0e9, NOTHING)
+    for i in 0..n {
+        let o = offers[i]
+        if !items.has(o.result.key.bits) || bot.kit.hands.lost.contains(i + 1) { continue }
+        if o.out_of_stock { why = "$item is sold out for now"; continue }
+        let short = lacks(o.cost_a) + lacks(o.cost_b)
+        if short > 0 {
+            let what = if lacks(o.cost_a) > 0 { o.cost_a } else { o.cost_b }
+            why = "$short more ${ingredient(what.key.bits)} would buy $item"
+            continue
+        }
+        let each = (o.cost_a.amount + (if o.cost_b.amount > 0 { o.cost_b.amount } else { 0 })).to_f64() / std.num.max(o.result.amount, 1).to_f64()
+        if each < price { price = each; best = .Some(i) }
+    }
+    (best, why)
+}
+
+priv fn lacks(cost: marrow.StackHandle) -> u32 needs { Body } {
+    if cost.amount <= 0 { return 0 }
+    let have = bag_count(cost.key.bits) + (if Body.menu_info().is_some() { in_menu(cost.key.bits) } else { 0 })
+    std.u32.saturating_sub(cost.amount.to_u32(), have)
+}
+
+priv fn in_menu(item: u64) -> u32 needs { Body } {
+    let slots: [marrow.StackHandle; 2] = [marrow.stack_handle_empty(); 2]
+    let _ = Body.menu_slots(mut slots)
+    let sum: u32 = 0
+    for s in slots { if s.amount > 0 && s.key.bits == item { sum += s.amount.to_u32() } }
+    sum
+}
+
+fn carries_spell(slot: u32, spell: str) -> bool needs { Body } {
+    let all: [marrow.ItemEnchantment; 16] = [marrow.item_enchantment_empty(); 16]
+    let n = Body.menu_item_enchantments(slot, mut all).to_u64()
+    for e in all[..std.num.min(n, 16)] { if e.hash == hash_of(spell) { return true } }
+    false
+}

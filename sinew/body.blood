@@ -51,11 +51,16 @@ pub service Body {
     priv fn recipes_revision() -> u64
     priv fn recipe_ingredient(id: u32, index: u32, mut out: [u64]) -> u32
     priv fn item_ids(mut out: [u8]) -> i64
-    priv fn item_tooltip_lines(item_hash: u64, meta_id: u32, mut out: [u8]) -> i64
+    priv fn item_name(item: u64) -> str
     priv fn menu_place_recipe(container_id: i32, recipe_id: u32, use_max_items: bool) -> bool
     priv fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64>
     priv fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64
     priv fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32
+    priv fn menu_offers(mut out: [marrow.MenuOffer]) -> u32
+    priv fn menu_select_trade(container_id: i32, offer: u32) -> bool
+    priv fn menu_button(container_id: i32, button: i32) -> bool
+    priv fn menu_item_enchantments(slot: u32, mut out: [marrow.ItemEnchantment]) -> u32
+    priv fn player_xp() -> i32
     priv fn menu_data(mut out: [i32]) -> u32
     priv fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool
     priv fn send_chat(text: str) -> bool
@@ -114,11 +119,22 @@ pub layer Body.Live: Body needs { marrow.Core, marrow.Data, marrow.Input, marrow
     fn recipes_revision() -> u64 { marrow.Ui.recipes_revision() }
     fn recipe_ingredient(id: u32, index: u32, mut out: [u64]) -> u32 { marrow.Ui.recipe_ingredient(id, index, mut out) }
     fn item_ids(mut out: [u8]) -> i64 { marrow.Data.registry_ids(hash_of("item"), mut out) }
-    fn item_tooltip_lines(item_hash: u64, meta_id: u32, mut out: [u8]) -> i64 { marrow.Ui.item_tooltip_lines(item_hash, meta_id, mut out) }
+    fn item_name(item: u64) -> str {
+        let raw: [u8; 512] = [0; 512]
+        if marrow.Ui.item_tooltip_lines(item, 0, mut raw) > 0 && marrow.decode_tooltip_line_at(raw, 4) is .Some(line) {
+            return std.text.ascii_lower_str(std.text.from_utf8_lossy(raw[line.0.text_off..line.1])).replace(" ", "_")
+        }
+        ""
+    }
     fn menu_place_recipe(container_id: i32, recipe_id: u32, use_max_items: bool) -> bool { marrow.MenuWrite.menu_place_recipe(container_id, recipe_id, use_max_items) }
     fn item_attribute_modifier(item_hash: u64, meta_id: u32, attr_hash: u64, slot: u8) -> Option<f64> { marrow.WorldRead.item_attribute_modifier(item_hash, meta_id, attr_hash, slot) }
     fn entity_custom_name(entity: ai.EntityId, mut out: [u8]) -> i64 { marrow.WorldRead.entity_custom_name(entity, mut out) }
     fn player_item_enchantments(player_id: u32, slot: u16, mut out: [marrow.ItemEnchantment]) -> u32 { marrow.WorldRead.player_item_enchantments(player_id, slot, mut out) }
+    fn menu_offers(mut out: [marrow.MenuOffer]) -> u32 { marrow.Ui.menu_offers(mut out) }
+    fn menu_select_trade(container_id: i32, offer: u32) -> bool { marrow.MenuWrite.menu_select_trade(container_id, offer) }
+    fn menu_button(container_id: i32, button: i32) -> bool { marrow.MenuWrite.menu_button(container_id, button) }
+    fn menu_item_enchantments(slot: u32, mut out: [marrow.ItemEnchantment]) -> u32 { marrow.Ui.menu_item_enchantments(slot, mut out) }
+    fn player_xp() -> i32 { marrow.WorldRead.player_xp(ME).0 }
     fn menu_data(mut out: [i32]) -> u32 { marrow.Ui.menu_data(mut out) }
     fn menu_slot_may_place(dst_slot: u32, src_slot: u32) -> bool { marrow.Ui.menu_slot_may_place(dst_slot, src_slot) }
     fn send_chat(text: str) -> bool { marrow.Ui.send_chat(text) }

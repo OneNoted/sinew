@@ -48,6 +48,9 @@ pub struct Now {
     pub screen_open: bool = false
     /// The block under the crosshair.
     pub target: Option<Pos> = .None
+    /// True on a horse, in a boat and in a minecart.
+    pub riding: bool = false
+    pub sleeping: bool = false
     priv swimming: bool = false
     priv bumps: bool = false
     priv carries: bool = false

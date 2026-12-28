@@ -8,6 +8,7 @@ import sys
 import time
 
 sys.dont_write_bytecode = True
+import player
 from common import ROOT, WORK, fuse, run, stage, stop
 
 sys.path.insert(0, str(ROOT / "live"))
@@ -26,21 +27,21 @@ def prepare(scripts):
     rig.the_world()
 
 
-def play(name, single, place, label):
+def play(name, single, place, label, light=False):
     what, folder = rig.CASES[name], RUNS / label
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    result = {"case": name, "where": "single player" if single else "server", "place": " ".join(map(str, place)), "checks": [], "notes": {}, "broken": ""}
+    result = {"case": name, "where": "without the game" if light else "single player" if single else "server", "place": " ".join(map(str, place)), "checks": [], "notes": {}, "broken": ""}
     began = time.time()
-    if not what.runner:
+    if not what.runner and not light:
         shutil.copytree(WORK / "stage" / f"live-{what.script}", folder / "stage")
-    game = rig.Game(what, folder, folder / "stage", single, place)
+    game = (rig.LightGame if light else rig.Game)(what, folder, folder / "stage", single, place)
     try:
         if what.script:
-            game.open(WORK / f"live-{what.script}.clot")
+            game.open(WORK / "light" / what.script / "player" if light else WORK / f"live-{what.script}.clot")
         what.play(game)
-        if game.me:
+        if game.me and not light:
             result.update(game.measure())
         else:
             result["took"] = round(time.time() - began, 1)
@@ -85,6 +86,7 @@ def main():
     ask.add_argument("--list", action="store_true", help="show the cases")
     ask.add_argument("--single", action="store_true", help="only single player")
     ask.add_argument("--server", action="store_true", help="only on a server")
+    ask.add_argument("--light", action="store_true", help="only without the game, for the cases that can")
     ask.add_argument("--places", action="store_true", help="every place of a case, not only the first")
     ask.add_argument("--at", nargs=2, type=int, metavar=("X", "Z"), help="another place")
     ask.add_argument("--times", type=int, default=1)
@@ -102,7 +104,9 @@ def main():
     for name in said.case:
         if name not in rig.CASES:
             stop(f"there is no case {name}, see tools/live --list")
-    chosen = [rig.CASES[name] for name in said.case] or [one for one in rig.CASES.values() if not one.named]
+    chosen = [rig.CASES[name] for name in said.case] or [one for one in rig.CASES.values() if not one.named and (one.light or not said.light)]
+    if said.light:
+        return report([(one, False, place, turn) for one in chosen for place in (one.places if said.places else one.places[:1]) for turn in range(said.times)], light=True)
     runs = []
     for one in chosen:
         if not one.runner:
@@ -115,13 +119,21 @@ def main():
     runs.sort(key=lambda one: bool(one[0].friend))
     if any(one.script for one in chosen) and run([*AGAIN, "--prepare", *sorted({one.script for one in chosen if not one.runner})], 4).returncode:
         stop("the packs could not be made")
+    return report(runs)
+
+
+def report(runs, light=False):
+    for script in sorted({one.script for one, *_ in runs}) if light else ():
+        player.build(script)
+    if light:
+        rig.the_world()
     results = []
     for one, single, place, turn in runs:
-        label = "-".join([one.name, "single" if single else "server", *map(str, place), str(turn + 1)])
+        label = "-".join([one.name, "light" if light else "single" if single else "server", *map(str, place), str(turn + 1)])
         (RUNS / label / "result.json").unlink(missing_ok=True)
-        run([*AGAIN, "--play", json.dumps([one.name, single, place, label])], 6 if one.friend else 4)
+        run([*AGAIN, "--play", json.dumps([one.name, single, place, label, light])], 6 if one.friend else 4)
         file = RUNS / label / "result.json"
-        result = json.loads(file.read_text()) if file.exists() else {"case": one.name, "where": "single player" if single else "server", "place": " ".join(map(str, place)), "checks": [], "broken": "the run left no result"}
+        result = json.loads(file.read_text()) if file.exists() else {"case": one.name, "where": label, "place": " ".join(map(str, place)), "checks": [], "broken": "the run left no result"}
         result["label"] = label
         results.append(result)
         print(f"{time.strftime('%H:%M:%S')} {label}: {verdict(result)}", flush=True)

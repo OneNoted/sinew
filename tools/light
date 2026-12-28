@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
 import argparse
 import json
-import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -19,37 +15,10 @@ import address
 import common
 import game
 import launcher
+import mojang
+import player
 
-JOIN = "https://sessionserver.mojang.com/session/minecraft/join"
 FINAL = re.compile(r"result \S+ .+?: (done|gave up.*?) ticks ")
-
-
-def near_copy(old, new):
-    try:
-        os.link(old, new)
-    except OSError:
-        shutil.copy2(old, new)
-
-
-def build(script, folder):
-    common.stage([script], folder)
-    name = script.rpartition(".")[2]
-    shutil.copytree(common.ROOT / "swarm", folder / "swarm", ignore=shutil.ignore_patterns("*tests.blood"))
-    starts = re.search(r"try (\w+)\(mut bot\)", (folder / name / "hooks.blood").read_text())
-    if not starts:
-        common.stop(f"{script} has no line in hooks.blood that starts a script")
-    common.change(folder / "swarm/own.blood", 'bot.log("tools/light puts a script here")?', f"{name}.{starts[1]}(mut bot)?")
-    common.change(folder / "swarm/own.blood", 'TITLE: str = "own"', f'TITLE: str = "{common.title(name)}"')
-    common.change(folder / "swarm/package.blood", '        Dep { name: "sinew", caps: [] },\n', f'        Dep {{ name: "sinew", caps: [] }},\n        Dep {{ name: "{name}", caps: [] }},\n')
-    shared = [line for line in (common.ROOT / "workspace.blood").read_text().splitlines() if '"sdk/' in line]
-    for line in shared:
-        place = line.strip(' ",')
-        shutil.copytree(common.ROOT / place, folder / place, copy_function=near_copy)
-    (folder / "workspace.blood").write_text("\n".join(["Workspace {", "    members: [", f'        "sinew", "swarm", "{name}",', *shared, "    ]", "}", ""]))
-    binary = folder.with_name("player")
-    if common.run(common.blood("build", "swarm.main", "-o", binary, db=f"light/{script}/db"), 4, cwd=folder).returncode:
-        common.stop("the script could not be built")
-    return binary
 
 
 def allowed(server, yes):
@@ -69,7 +38,7 @@ def read_session(lines):
     for line in lines:
         key, _, value = line.rstrip("\n").partition(" ")
         if key == "sessionId":
-            _, found["token"], found["id"] = value.split(":")
+            _, found["token"], found["player"] = value.split(":")
         elif key == "userName":
             found["name"] = value
         elif key == "launch":
@@ -77,29 +46,18 @@ def read_session(lines):
     return found
 
 
-def join(session, digest):
-    body = json.dumps({"accessToken": session["token"], "selectedProfile": session["id"].replace("-", ""), "serverId": digest}).encode()
-    try:
-        with urllib.request.urlopen(urllib.request.Request(JOIN, body, {"Content-Type": "application/json"}), timeout=20):
-            return "ok"
-    except urllib.error.HTTPError as no:
-        return f"Mojang answered {no.code}"
-    except OSError:
-        return "Mojang does not answer"
-
-
-def play(order, session, write, stopping):
+def play(order, account, write, stopping):
     delay = 5
     while not stopping.is_set():
         began, last = time.monotonic(), ""
-        name = ["--session", "--name", session["name"]] if session else ["--single", "--name", order["name"]]
+        name = ["--session", "--name", account.name] if account else ["--single", "--name", order["name"]]
         bot = subprocess.Popen([*order["command"], *name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         def answer():
             for line in bot.stdout:
-                word, _, digest = line.strip().partition(" ")
-                if word == "join" and session:
-                    bot.stdin.write(join(session, digest) + "\n")
+                said = account and account.answer(line)
+                if said:
+                    bot.stdin.write(said + "\n")
                     bot.stdin.flush()
 
         threading.Thread(target=answer, daemon=True).start()
@@ -135,8 +93,8 @@ def hold(path):
     with path.with_name("said.txt").open("a", buffering=1) as said:
         code = 2
         try:
-            if set(session) == {"token", "id", "name"}:
-                code = play(order, session, lambda line: print(line, file=said), stopping)
+            if set(session) == {"token", "player", "name"}:
+                code = play(order, mojang.Account(**session), lambda line: print(line, file=said), stopping)
             else:
                 print("PrismLauncher gave no account.", file=said)
         finally:
@@ -188,14 +146,12 @@ def main():
         common.stop(f"there is no server called {said.server}")
     if not address.is_here(where) and said.account is None:
         common.stop("a server on another computer needs --account")
+    common.WORK.mkdir(parents=True, exist_ok=True)
     if not address.is_here(where) and not allowed(host, said.yes):
         return 1
-    if not (common.ROOT / ".work/facts.bin").exists():
-        common.run([common.ROOT / "tools/facts"], check=True)
-    common.WORK.mkdir(parents=True, exist_ok=True)
-    binary = build(said.script, common.WORK / "light" / said.script / "mods")
+    binary = player.build(said.script)
     shown = f"[{where}]:{port}" if ":" in where else f"{where}:{port}"
-    order = {"name": said.name, "command": [str(binary), "--script", "own", "--facts", str(common.ROOT / ".work/facts.bin"), "--server", f"{host}:{port}", *(["--address", shown] if said.account is not None else [])]}
+    order = {"name": said.name, "command": [str(binary), "--script", "own", "--facts", str(player.FACTS), "--server", f"{host}:{port}", *(["--address", shown] if said.account is not None else [])]}
     stopping = game.Stop()
     for sign in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sign, stopping.set)

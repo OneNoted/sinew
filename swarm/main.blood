@@ -154,7 +154,7 @@ priv fn sample(w: World) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(line.to_str() ?? "invalid map")
 }
 
-priv fn tick(mut b: Bot, now: u64, w: World, mut brain: sinew.Bot, o: Options, mut time: Timing, job: Job) needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
+priv fn tick(mut b: Bot, now: u64, w: World, mut brain: sinew.Bot, o: Options, mut time: Timing, job: Job) needs { std.sys.Clock, std.sys.Stdio, std.sys.Random } fails { Bad } {
     if !(b.phase is .Play) { return }
     if b.pending is .Some(id) && now >= b.accept_at && (b.batch > 0 || now - b.accept_at > 2000000000) { accept(mut b, id)? }
     if !b.loaded && b.pending.is_none() && b.positioned && b.view.keys.len() >= 49 && b.batch > 0 && now - b.batch >= 150000000 {
@@ -169,6 +169,7 @@ priv fn tick(mut b: Bot, now: u64, w: World, mut brain: sinew.Bot, o: Options, m
         } else if !(job is .Idle) && (o.crew || b.hand.start > 0 || !o.wait || started(b.scene)) {
             if b.hand.start == 0 { b.hand.setup = b.corrections }
             drive(w, mut b, mut brain, mut time, if o.crew { "order" } else if job is .Own { TITLE } else { o.script }, job)?
+            talk(mut b)?
             let state = brain.standing()
             if state.mode == "off" {
                 if !o.crew || o.wait { std.sys.Stdio.eprintln("result ${b.name} ${state.name}: ${state.doing} ticks ${b.tick - b.hand.start} at ${b.x} ${b.y} ${b.z} corrections ${b.corrections - b.hand.setup} ${b.report}") }
@@ -226,20 +227,14 @@ priv fn eof(rx: std.bytes.Bytes) -> Bad {
     Bad { why: if rx.is_empty() { "connection closed" } else { "cut frame" } }
 }
 
-priv fn authenticate(mut b: Bot, ask: Ask, o: Options) needs { std.sys.Stdio, std.sys.Random } fails { Bad } {
+priv fn authenticate(mut b: Bot, ask: Ask) needs { std.sys.Stdio, std.sys.Random } fails { Bad } {
     let secret: [u8; 32] = [0; 32]
-    let chance = std.sys.Random.bytes(32) catch { _ => fail Bad { why: "no random numbers" } }
-    for i in 0..32u64 { secret[i] = chance[i] }
+    let random = chance(32)?
+    for i in 0..32u64 { secret[i] = random[i] }
     let a = answer(ask, b.name, secret)?
     if ask.online {
-        if !o.session { fail Bad { why: "server requires an account" } }
-        let said = std.bytes.Bytes.new()
-        std.sys.Stdio.write_out(std.bytes.of_str("join ${a.digest}\n")) catch { _ => fail Bad { why: "nobody holds the account" } }
-        while said.is_empty() || said.view_of()[said.len() - 1] != 10 {
-            let n = std.sys.Stdio.read_in(mut said) catch { _ => 0u64 }
-            if n == 0 { fail Bad { why: "nobody holds the account" } }
-        }
-        let word = (said.to_str() ?? "").trim().clone()
+        if !b.held { fail Bad { why: "server requires an account" } }
+        let word = ask_holder("join ${a.digest}")?
         if word != "ok" { fail Bad { why: "the account was refused: $word" } }
     }
     b.out.packet.push_byte(1)
@@ -265,7 +260,7 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
             let from = c.rx.len() - n
             run_stream(mut c.bot.open, mut c.rx.slice_mut(from, c.rx.len()), false)
             receive(mut d, mut w, mut c.bot, mut c.rx, now)?
-            if std.mem.replace(mut c.bot.ask, .None) is .Some(ask) { authenticate(mut c.bot, ask, o)?; c.last = std.sys.Clock.now() }
+            if std.mem.replace(mut c.bot.ask, .None) is .Some(ask) { authenticate(mut c.bot, ask)?; c.last = std.sys.Clock.now() }
             if n < READS { break }
         }
         if c.visit is .Some(k) { observe(mut boxes[k], c.bot.menu, w.facts) }
@@ -274,7 +269,8 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
         let late = from - c.bot.due
         c.bot.due += (late / c.bot.interval + 1) * c.bot.interval
         let working = !c.bot.finished
-        if c.bot.finished && !o.crew && !o.wait && c.bot.out.data.is_empty() { fail Bad { why: "script ended" } }
+        if c.bot.finished && !o.crew && !o.wait && c.bot.out.data.is_empty() && c.bot.lines.is_empty() { fail Bad { why: "script ended" } }
+        if c.bot.finished && !c.bot.lines.is_empty() { c.bot.tick += 1; talk(mut c.bot)? }
         if c.bot.finished || stalled(c.bot, now) { empty(mut c.bot.out, 13)? } else {
             c.brain.exchange(mut w.terrain)
             defer c.brain.exchange(mut w.terrain)
@@ -311,7 +307,7 @@ priv fn close_fd(move fd: Option<std.os.Fd>) needs { std.sys.Net } {
 
 priv fn new_client(o: Options, id: u64) -> Client {
     let name = if o.single { o.name.clone() } else { "${o.name}${id + 1}" }
-    Client { bot: Bot { name, member: o.crew, calm: o.count > MANY, active: !(o.job is .Idle), scene: Scene { alone: o.job is .Clear { .. } }, view: View { id }, phase: .Closed } }
+    Client { bot: Bot { name, member: o.crew, calm: o.count > MANY, active: !(o.job is .Idle), held: o.session, scene: Scene { alone: o.job is .Clear { .. } }, view: View { id }, phase: .Closed } }
 }
 
 priv fn enter(mut c: Client, o: Options, now: u64) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Stdio } fails { Bad } {

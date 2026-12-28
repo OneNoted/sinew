@@ -2,6 +2,8 @@ namespace sinew
 
 struct Crate { at: Pos, slots: Vec<marrow.StackHandle> }
 
+struct Stall { id: ai.EntityId, offers: Vec<marrow.MenuOffer>, inside: Vec<marrow.StackHandle> = Vec.filled(3, marrow.stack_handle_empty()), chosen: u64 = 0 }
+
 @derive(Copy)
 struct Repair { at: Pos, state: u32, tick: u64, drops: u64 = 0, slides: bool = false }
 
@@ -12,6 +14,98 @@ struct Slide { id: ai.EntityId, state: u32, to: Pos, tick: u64 }
 pub fn Stage.fill(mut g: Stage, at: Pos, item: str, count: u32) {
     let _ = g.state(item)
     for i in 0..g.crates.len() { if g.crates[i].at == at { let _ = stack_up(mut g.crates[i].slots, hash_of(item), count.to_i64()) } }
+}
+
+/// A villager who stands there. Each deal names what he wants, what he gives and how often: `stage.villager(at, [("emerald", 1, "bread", 6, 12)])`.
+pub fn Stage.villager(mut g: Stage, at: Pos, deals: Vec<(str, u32, str, u32, u32)>) -> Entity needs { marrow.WorldWrite } {
+    let offers: Vec<marrow.MenuOffer> = []
+    for (wants, price, gives, count, times) in deals {
+        let o = marrow.menu_offer_empty()
+        let _ = g.state(wants)
+        let _ = g.state(gives)
+        o.cost_a = marrow.StackHandle { key: resource.ResourceKey { bits: hash_of(wants) }, amount: price.to_i64(), aux_val: 0 }
+        o.result = marrow.StackHandle { key: resource.ResourceKey { bits: hash_of(gives) }, amount: count.to_i64(), aux_val: 0 }
+        o.max_uses = times
+        offers.push(o)
+    }
+    let who = g.creature("villager", at)
+    g.stalls.push(Stall { id: ai.EntityId { bits: who.id }, offers })
+    who
+}
+
+/// Something to sit on, such as `"oak_boat"`. It does not move by itself.
+pub fn Stage.vehicle(mut g: Stage, kind: str, at: Pos) -> Entity needs { marrow.WorldWrite } {
+    let what = g.creature(kind, at)
+    g.seats.push(ai.EntityId { bits: what.id })
+    what
+}
+
+priv fn Stage.creature(mut g: Stage, kind: str, spot: Pos) -> Entity needs { marrow.WorldWrite } {
+    let code = (g.stalls.len() + g.seats.len()).to_u32() + 40
+    marrow.sim_register_def(g.sim, 4, hash_of(kind), code)
+    let id = marrow.WorldWrite.spawn_entity(code, 0, marrow.Vec3d { y: spot.y.to_f64(), ..spot.middle() }, 0.3, 1.95, 20.0)
+    marrow.sim_set_entity_flags(g.sim, id, marrow.ENTITY_FLAG_LIVING)
+    Entity { id: id.bits, at: spot, health: 20.0 }
+}
+
+fn Stage.greet(mut g: Stage, who: ai.EntityId) {
+    if g.seats.contains(who) { g.seat = who }
+    for i in 0..g.stalls.len() {
+        if g.stalls[i].id != who { continue }
+        g.stall = .Some(i)
+        let count = g.stalls[i].offers.len().to_u32()
+        g.sim.with_mutex { st =>
+            st.gui_screen_open = true
+            st.menu_info = .Some(marrow.MenuInfo { container_id: 90, state_id: 1, slot_count: 39, player_slot_count: 36, offer_count: count, ..marrow.menu_info_empty() })
+        }
+    }
+}
+
+priv fn Stall.fill(mut s: Stall, mut all: Vec<marrow.StackHandle>) {
+    let o = s.offers.get(s.chosen) ?? return
+    for i in 3..all.len() {
+        if all[i].amount <= 0 || all[i].key.bits != o.cost_a.key.bits || all[0].amount > 0 && all[0].key.bits != o.cost_a.key.bits { continue }
+        all[0] = marrow.StackHandle { amount: std.num.max(all[0].amount, 0) + all[i].amount, ..all[i] }
+        all[i] = marrow.stack_handle_empty()
+    }
+}
+
+priv fn Stall.shows(s: Stall, mut all: Vec<marrow.StackHandle>) {
+    let o = s.offers.get(s.chosen) ?? return
+    all[2] = if all[0].amount >= o.cost_a.amount && all[0].key.bits == o.cost_a.key.bits && o.uses < o.max_uses { o.result } else { marrow.stack_handle_empty() }
+}
+
+fn Stage.deals(mut g: Stage, i: u64) {
+    let stall = std.mem.replace(mut g.stalls[i], Stall { id: ai.ENTITY_NULL, offers: [] })
+    let open = g.sim.with_mutex { st =>
+        let all: Vec<marrow.StackHandle> = stall.inside.clone()
+        for i in 9..36u64 { all.push(st.players[0].inv[i]) }
+        for i in 0..9u64 { all.push(st.players[0].inv[i]) }
+        let (hand, open) = (st.menu_carried, st.menu_info.is_some())
+        for a in st.menu_actions {
+            if a.op == marrow.SIM_MENU_ACT_SELECT_TRADE { stall.chosen = a.offer_index.to_u64(); stall.fill(mut all) }
+            else if a.slot == 2 && all[2].amount > 0 && (hand.amount <= 0 || hand.key.bits == all[2].key.bits) {
+                hand = marrow.StackHandle { amount: std.num.max(hand.amount, 0) + all[2].amount, ..all[2] }
+                all[0] = less(all[0], stall.offers[stall.chosen].cost_a.amount)
+                stall.offers[stall.chosen].uses += 1
+                stall.offers[stall.chosen].out_of_stock = stall.offers[stall.chosen].uses >= stall.offers[stall.chosen].max_uses
+            } else if a.slot != 2 { click_slot(mut all, mut hand, a.slot.to_u64(), a.kind, a.button.to_u64(), 3, false) }
+            stall.shows(mut all)
+        }
+        st.menu_actions.clear()
+        if !open { all[2] = marrow.stack_handle_empty(); let bag: Vec<marrow.StackHandle> = [all[k] for k in 3..39u64]; for s in [all[0], hand] { if s.amount > 0 { let _ = stack_up(mut bag, s.key.bits, s.amount) } }; for k in 0..36u64 { all[k + 3] = bag[k] }; all[0] = marrow.stack_handle_empty(); hand = marrow.stack_handle_empty() }
+        st.menu_carried = hand
+        for i in 9..36u64 { st.players[0].inv[i] = all[i - 6] }
+        for i in 0..9u64 { st.players[0].inv[i] = all[30 + i] }
+        st.menu_slots.clear()
+        for s in all { st.menu_slots.push(s) }
+        st.menu_offers.clear()
+        if open { for o in stall.offers { st.menu_offers.push(o) } }
+        for i in 0..3u64 { stall.inside[i] = all[i] }
+        open
+    }
+    g.stalls[i] = move stall
+    if !open { g.stall = .None }
 }
 
 /// How many of an item a chest or barrel holds.
@@ -204,7 +298,9 @@ priv fn open_box(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, id: i32)
 
 priv fn click_slot(mut all: Vec<marrow.StackHandle>, mut hand: marrow.StackHandle, i: u64, kind: u32, button: u64, first: u64, craft: bool) {
     if i >= all.len() { return }
-    if kind == marrow.MENU_CLICK_SWAP {
+    if kind == marrow.MENU_CLICK_THROW {
+        all[i] = if button == 1 { marrow.stack_handle_empty() } else { less(all[i], 1) }
+    } else if kind == marrow.MENU_CLICK_SWAP {
         let j = first + 27 + button
         let s = all[i]
         all[i] = all[j]
@@ -234,6 +330,7 @@ priv fn click_slot(mut all: Vec<marrow.StackHandle>, mut hand: marrow.StackHandl
 }
 
 fn Stage.menu(mut g: Stage) {
+    if g.stall is .Some(i) { return g.deals(i) }
     let box: Vec<marrow.StackHandle> = []
     let first: u64 = if g.table { 10 } else { 9 }
     if g.open is .Some(k) { for s in g.crates[k].slots { box.push(s) }; first = box.len() } else {
@@ -314,19 +411,22 @@ fn Stage.skirmish(mut g: Stage, keys: u32, clicks: u32, eye: marrow.Vec3d, dir: 
             st.players[0].inv[40] = hand
         }
     }
-    if g.mobs.is_empty() { return ai.ENTITY_NULL }
+    let all = g.mobs.clone()
+    for s in g.stalls { all.push(s.id) }
+    for s in g.seats { all.push(s) }
+    if all.is_empty() { return ai.ENTITY_NULL }
     let (near, hit) = (std.num.min(wall, 3.0), ai.ENTITY_NULL)
     let blocks = held(keys, marrow.ACTION_USE) && shield()
     if blocks { g.blocked += 1 }
-    for id in g.mobs {
+    for id in all {
         let .Some(e) = Body.entity_get(id) else { continue }
         if e.health <= 0.0 { continue }
-        let d = flat(eye, e.pos)
+        let d = if g.mobs.contains(id) { flat(eye, e.pos) } else { 1.0e9 }
         let step = (if d > 1.4 { 0.105f64 } else { 0.0 }) / std.num.max(0.1, d)
         let x = e.pos.x + (eye.x - e.pos.x) * step
         let z = e.pos.z + (eye.z - e.pos.z) * step
         let yaw = (std.f64.atan2(x - eye.x, eye.z - z) * 180.0 / std.f64.PI).to_f32()
-        if !g.solid(pos_of(marrow.Vec3d { x, y: e.pos.y, z })) { let _ = marrow.WorldWrite.entity_set_pose(id, x, e.pos.y, z, yaw, 0.0) }
+        if d < 1.0e8 && !g.solid(pos_of(marrow.Vec3d { x, y: e.pos.y, z })) { let _ = marrow.WorldWrite.entity_set_pose(id, x, e.pos.y, z, yaw, 0.0) }
         if d < 1.7 && std.f64.abs(eye.y - EYE - e.pos.y) < 2.0 && !blocks && g.ticks % 20 == 0 {
             g.sim.with_mutex { st =>
                 let v = st.local_player_vitals ?? marrow.player_vitals_empty()

@@ -146,9 +146,10 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, name
         b.v.target_bz = h.at.z
         b.v.target_face = h.face
     }
-    if b.member && facing_enemy(b, hit) is .Some(id) {
+    if facing(b, hit) is .Some(id) {
         b.v.target_kind = marrow.TARGET_ENTITY
         b.v.target_entity = ai.EntityId { bits: id }
+        if !b.member { hit = .None }
     }
     let input = std.sync.Shared.new_mutex(Controls { keys: b.hand.keys })
     defer std.sync.Shared.release_mutex(move input)
@@ -156,7 +157,8 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, name
     provide { Wire.Client(w, b, input), sinew.Body.Remote } {
         let index = b.view.id
         let (floor, layer) = (b.floor, b.layer)
-        brain.advance(name, rules: sinew.Rules { alone: true, defends: b.member, snaps: b.member, races: !b.calm }) { bot => try work(mut bot, job, index, floor, mut layer) }
+        let rules = if job is .Own { own_rules() } else { sinew.Rules { alone: true, defends: b.member, snaps: b.member, races: !b.calm } }
+        brain.advance(name, rules: rules) { bot => try work(mut bot, job, index, floor, mut layer) }
         b.layer = layer
     }
     let after = std.sys.Clock.now()
@@ -168,12 +170,16 @@ priv fn drive(w: World, mut b: Bot, mut brain: sinew.Bot, mut time: Timing, name
         send(mut b.out)?
         empty(mut b.out, 46)?
     }
+    if b.v.target_kind == marrow.TARGET_ENTITY && pressed(c.clicks, marrow.ACTION_USE) {
+        c.clicks &= ~(1u32 << marrow.ACTION_USE)
+        use_entity(mut b, b.v.target_entity.bits)?
+    }
     if hit is .Some(h) && pressed(c.keys | c.clicks, marrow.ACTION_ATTACK) && (!(job is .Climb) && w.ways.floors.contains(h.at) && !named(w, h.at, "_ore") || (job is .Climb | .Harvest { mining: true, .. }) && crowded(w, h.at, b.view.id)) {
         c.keys &= ~(1u32 << marrow.ACTION_ATTACK)
         c.clicks &= ~(1u32 << marrow.ACTION_ATTACK)
     }
     interact(mut b, w.facts, c, hit)?
-    movement(mut b, c, brain)?
+    if b.v.vehicle.bits != 0 { rides(mut b, w, c)? } else { movement(mut b, c, brain)? }
     if !c.report.is_empty() { b.report = c.report.clone() }
     if b.hand.start == 0 { b.hand.start = b.tick }
     time.ticks += 1

@@ -172,19 +172,9 @@ priv fn click(mut b: Bot, op: (i32, i32, u32)) fails { Bad } {
     empty(mut b.out, 0)?
 }
 
-priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) needs { std.sys.Clock } fails { Bad } {
+priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) fails { Bad } {
     if c.respawn { b.out.packet.push_byte(12); empty(mut b.out, 0)? }
-    for line in c.chat {
-        if line.starts_with("/") { b.out.packet.push_byte(7); put_text(mut b.out.packet, line[1..]) }
-        else {
-            b.out.packet.push_byte(9)
-            put_text(mut b.out.packet, line)
-            b.out.packet.push_u64_be((std.time.wall_ns() / 1000000).to_u64())
-            b.out.packet.push_u64_be(0)
-            b.out.packet.push_bytes([0, 0, 0, 0, 0, 0])
-        }
-        send(mut b.out)?
-    }
+    for line in c.chat { b.lines.push(line.clone()) }
     if pressed(c.clicks, marrow.ACTION_INVENTORY) { b.menu.shown = true }
     if c.recipe is .Some(recipe) {
         b.out.packet.push_byte(39)
@@ -192,7 +182,22 @@ priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) needs { st
         put(mut b.out.packet, recipe.0.to_u64())
         empty(mut b.out, if recipe.1 { 1 } else { 0 })?
     }
-    for op in c.menu { click(mut b, op)? }
+    if c.trade is .Some(i) {
+        b.menu.chosen = i.to_u64()
+        b.out.packet.push_byte(52)
+        put(mut b.out.packet, i.to_u64())
+        send(mut b.out)?
+    }
+    if c.button is .Some(i) {
+        b.out.packet.push_byte(17)
+        put(mut b.out.packet, b.menu.id)
+        put(mut b.out.packet, i.to_u64())
+        send(mut b.out)?
+    }
+    for op in c.menu {
+        if op.0 == 2 && b.menu.chosen < b.menu.offers.len() && b.menu.slots[2].count > 0 { b.menu.offers[b.menu.chosen].uses += 1; b.menu.offers[b.menu.chosen].out_of_stock = b.menu.offers[b.menu.chosen].uses >= b.menu.offers[b.menu.chosen].max_uses }
+        click(mut b, op)?
+    }
     if c.close {
         b.out.packet.push_byte(19)
         put(mut b.out.packet, b.menu.id)
@@ -220,7 +225,7 @@ priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) needs { st
 }
 
 priv fn movement(mut b: Bot, c: Controls, brain: sinew.Bot) fails { Bad } {
-    if b.v.flags & marrow.PLAYER_FLAG_DEAD != 0 { return }
+    if b.v.flags & (marrow.PLAYER_FLAG_DEAD | marrow.PLAYER_FLAG_SLEEPING) != 0 { return }
     let old = b.v.flags
     let moved = brain.predicted(mut b.v)
     if moved is .None { b.v.flags &= ~marrow.PLAYER_FLAG_SPRINTING }
@@ -266,18 +271,46 @@ priv fn tell_place(mut b: Bot, old: u32) fails { Bad } {
     empty(mut b.out, (b.v.flags & 3).to_u8())?
 }
 
-priv fn facing_enemy(b: Bot, hit: Option<Hit>) -> Option<u64> {
+priv fn facing(b: Bot, hit: Option<Hit>) -> Option<u64> {
     let (from, dir) = view_ray(b)
     let reach = 3.0f64
     if hit is .Some(h) { reach = std.num.min(reach, h.far) }
-    let enemy: Option<u64> = .None
+    let found: Option<u64> = .None
     for i in 0..b.scene.entities.len() {
         let thing = b.scene.entities.values_view()[i]
         let e = thing.info
-        if e.health <= 0.0 && e.flags & marrow.ENTITY_FLAG_PLAYER == 0 { continue }
+        if e.health <= 0.0 && e.flags & marrow.ENTITY_FLAG_PLAYER == 0 && !thing.size.seat { continue }
+        if b.v.vehicle.bits == b.scene.entities.keys_view()[i] { continue }
         let .Some((near, _)) = enters(from, dir, [e.bb_min.x, e.bb_min.y, e.bb_min.z], [e.bb_max.x, e.bb_max.y, e.bb_max.z], reach) else { continue }
         reach = near
-        enemy = if e.flags & marrow.ENTITY_FLAG_HOSTILE != 0 && thing.name.is_empty() { .Some(b.scene.entities.keys_view()[i]) } else { .None }
+        let meant = !b.member || e.flags & marrow.ENTITY_FLAG_HOSTILE != 0 && thing.name.is_empty()
+        found = if meant { .Some(b.scene.entities.keys_view()[i]) } else { .None }
     }
-    enemy
+    found
+}
+
+priv fn put_offset(mut out: std.bytes.Bytes, v: [f64; 3]) {
+    let most = std.num.max(std.f64.abs(v[0]), std.num.max(std.f64.abs(v[1]), std.f64.abs(v[2])))
+    if most < 0.000030517578125 { out.push_byte(0); return }
+    let scale = std.f64.ceil(most).to_u64()
+    let bits = (scale & 3) | (if scale > 3 { 4 } else { 0 })
+    for i in 0..3u64 { bits |= std.f64.round((v[i] / scale.to_f64() * 0.5 + 0.5) * 32766.0).to_u64() << (3 + 15 * i) }
+    out.push_byte((bits & 255).to_u8())
+    out.push_byte(((bits >> 8) & 255).to_u8())
+    out.push_u32_be((bits >> 16).to_u32())
+    if scale > 3 { put(mut out, scale >> 2) }
+}
+
+priv fn use_entity(mut b: Bot, id: u64) fails { Bad } {
+    let thing = b.scene.entities.get_view(id) ?? return
+    let (from, dir) = view_ray(b)
+    let e = thing.info
+    let (far, _) = enters(from, dir, [e.bb_min.x, e.bb_min.y, e.bb_min.z], [e.bb_max.x, e.bb_max.y, e.bb_max.z], 3.0) ?? (0.0, 0)
+    let sneaks = pressed(b.hand.keys, marrow.ACTION_SNEAK)
+    b.out.packet.push_byte(26)
+    put(mut b.out.packet, id)
+    b.out.packet.push_byte(0)
+    put_offset(mut b.out.packet, [from[0] + dir[0] * far - e.pos.x, from[1] + dir[1] * far - e.pos.y, from[2] + dir[2] * far - e.pos.z])
+    empty(mut b.out, if sneaks { 1 } else { 0 })?
+    empty(mut b.out, 46)?
 }

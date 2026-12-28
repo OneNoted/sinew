@@ -1,0 +1,56 @@
+namespace sinew
+
+test "he sells just enough, goes on to the next villager when one is sold out, and says why not" {
+    let g = Stage.flat()
+    defer g.close()
+    g.give(0, "wheat", 64)
+    g.give(1, "wheat", 30)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let _ = g.villager(at(4, 64, 4), [("wheat", 20, "emerald", 1, 9), ("emerald", 1, "bread", 6, 1)])
+        let _ = g.villager(at(-4, 64, 7), [("emerald", 1, "bread", 6, 9)])
+        assert plays(mut g, 900) { bot => try { bot.trade("emerald", 3)?; bot.trade("bread", 12)? } } == "test: done"
+        assert g.carries("wheat") == 34 && g.carries("bread") == 12 && g.carries("emerald") == 1
+        assert plays(mut g, 900) { bot => try bot.trade("emerald", 9) }.contains("more ingredient would buy emerald")
+        assert g.carries("wheat") + g.carries("emerald") * 20 == 54
+        assert plays(mut g, 600) { bot => try bot.trade("diamond") } == "test: gave up, nobody here sells diamond"
+        assert g.hands_off()
+    }
+}
+
+test "nobody to trade with, nothing to enchant and no lapis are said at once" {
+    let g = Stage.flat()
+    defer g.close()
+    g.give(0, "iron_axe", 1)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 20) { bot => try bot.trade("bread") } == "test: gave up, no villager within 32 blocks"
+        assert plays(mut g, 20) { bot => try bot.enchant("diamond_sword") } == "test: gave up, no diamond_sword without an enchantment in the bag"
+        assert plays(mut g, 20) { bot => try bot.steer(at(9, 64, 9)) } == "test: gave up, I am not riding"
+        assert plays(mut g, 20) { bot => try bot.fish() } == "test: gave up, no fishing_rod in the bag"
+    }
+}
+
+test "he gets into a boat, sits while he waits and gets off to walk" {
+    let g = Stage.flat()
+    defer g.close()
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let boat = g.vehicle("oak_boat", at(3, 64, 5))
+        assert plays(mut g, 200) { bot => try { bot.ride(boat)?; bot.wait(20)?; bot.say("sits")? } } == "test: done"
+        assert g.said == ["sits"] && riding() == .Some(boat.id)
+        assert plays(mut g, 200) { bot => try bot.goto(at(0, 64, -5)) } == "test: done"
+        assert riding() is .None
+    }
+}
+
+test "he throws away as much as he is told" {
+    let g = Stage.flat()
+    defer g.close()
+    g.give(0, "dirt", 10)
+    g.give(12, "dirt", 30)
+    g.give(3, "stone", 5)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 200) { bot => try bot.drop("dirt", 13) } == "test: done"
+        assert g.carries("dirt") == 27 && g.carries("stone") == 5
+        assert plays(mut g, 200) { bot => try { bot.drop("dirt")?; bot.drop("stone", 6)? } } == "test: gave up, I have 5 stone"
+        assert g.carries("dirt") == 0 && g.hands_off()
+    }
+}

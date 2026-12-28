@@ -11,11 +11,12 @@ from collections import namedtuple
 from pathlib import Path
 
 import common
+import player
 from game import end_of, launch, start
 from world import World
 
 CASES = {}
-Case = namedtuple("Case", "name play about script places friend seconds single server more blurs address wide named alone runner")
+Case = namedtuple("Case", "name play about script places friend seconds single server more blurs address wide named alone runner light")
 Tick = namedtuple("Tick", "n x y z yaw pitch held own flags health food loaded frames jump screen same")
 ALL_CHUNKS = 81
 SEED = 4242
@@ -44,15 +45,15 @@ class Broken(Exception):
     """The run itself failed, so it says nothing about Sinew."""
 
 
-def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True, more="", blurs=False, address="127.0.0.1", wide=False, named=False, alone=False, runner=False):
+def case(script, places=((300, 300),), friend="", seconds=240, single=True, server=True, more="", blurs=False, address="127.0.0.1", wide=False, named=False, alone=False, runner=False, light=False):
     """Registers a live case. The function plays it, its doc line says what it proves.
 
     `more` are lines for server.properties. With `blurs` the game can lose the mouse, as it does when the window is in the background.
-    `address` is another spelling of this machine, `wide` makes the window larger and puts the use key on R, and a `named` case only plays when it is named."""
+    `address` is another spelling of this machine, `wide` makes the window larger and puts the use key on R, and a `named` case only plays when it is named. A `light` case also plays without the game."""
 
     def add(play):
         name = play.__name__.replace("_", "-")
-        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server, more, blurs, address, wide, named, alone, runner)
+        CASES[name] = Case(name, play, play.__doc__.strip(), script, places, friend, seconds, single, server, more, blurs, address, wide, named, alone, runner, light)
         return play
 
     return add
@@ -225,6 +226,36 @@ class Client:
         return [read_tick(line) for mod, line in list(self.entries) if mod == "eyes" and line[:1].isdigit()]
 
 
+class Light:
+    def __init__(self, folder, name, binary, server):
+        folder.mkdir(parents=True)
+        self.folder, self.name, self.log, self.lost = folder, name, folder / "log.txt", 0
+        words = ["--script", "own", "--single", "--wait", "--name", name, "--facts", player.FACTS, "--server", f"localhost:{server.port}"]
+        self.process = start([binary, *words], folder, self.log)
+        started(self.process, lambda: "loaded " in self.text(), f"{name} joining")
+
+    def text(self):
+        return self.log.read_text(errors="replace") if self.log.exists() else ""
+
+    @property
+    def entries(self):
+        found = []
+        for line in self.text().splitlines():
+            end = re.match(rf"result {self.name} (.*?) ticks \d+", line)
+            found.append(("script", end[1] if end else line.removeprefix(self.name + " ")))
+        return found
+
+    def ticks(self):
+        return []
+
+    def drive(self, *words):
+        pass
+
+    def quit(self):
+        self.process.terminate()
+        end_of(self.process, 10)
+
+
 class Game:
     def __init__(self, what, folder, staged, single, place):
         self.case, self.folder, self.staged, self.single, self.place = what, folder, staged, single, place
@@ -391,6 +422,26 @@ class Game:
         for heavy in ("Dev/game", "Dev/natives", f"{self.case.friend}/game", f"{self.case.friend}/natives", "server/world"):
             if not heavy.startswith("/"):
                 shutil.rmtree(self.folder / heavy, ignore_errors=True)
+
+
+class LightGame(Game):
+    def open(self, binary):
+        shutil.copytree(the_world(), self.folder / "server/world")
+        self.server = Server(self.folder / "server", self.case.more)
+        self.me = Light(self.folder / "Dev", "Dev", binary, self.server)
+
+    def hover(self, one, x, y, z):
+        self.tell(f"tp {one.name} {x} {y} {z}")
+        time.sleep(1.5)
+
+    def land(self, one, command):
+        self.tell(command)
+        time.sleep(1.5)
+
+    def play(self):
+        self.began = time.time()
+        self.tell("say sinew-go")
+        self.wait_for("started", 10)
 
 
 def read_tick(line):

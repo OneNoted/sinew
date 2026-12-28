@@ -48,11 +48,8 @@ fn Book.inputs(mut b: Book, r: marrow.RecipeInfo) -> Vec<Vec<u64>> needs { Body 
 priv fn wide(r: marrow.RecipeInfo) -> bool { r.width > 2 || r.height > 2 || r.ingredient_count > 4 }
 
 priv fn ingredient(item: u64) -> str needs { Body } {
-    let raw: [u8; 512] = [0; 512]
-    if Body.item_tooltip_lines(item, 0, mut raw) > 0 && marrow.decode_tooltip_line_at(raw, 4) is .Some(line) {
-        return std.text.ascii_lower_str(std.text.from_utf8_lossy(raw[line.0.text_off..line.1])).replace(" ", "_")
-    }
-    "ingredient"
+    let name = Body.item_name(item)
+    if name == "" { "ingredient" } else { name }
 }
 
 @derive(std.Json)

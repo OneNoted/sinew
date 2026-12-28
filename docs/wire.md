@@ -8,11 +8,19 @@ The swarm speaks the protocol of Minecraft 26.4.1 itself. One program on one thr
 
 Every tick a player reads what arrived, thinks, and sends. Packets that no player needs are passed over by their number, without unpacking them. A chunk that six others already watch is not unpacked again.
 
-`tools/facts` reads the block states, collision boxes, items and creatures from the game itself. An unknown item property in the own bag or in an open chest ends that connection, on somebody else it is passed over. Dimensions other than the overworld and the effects of potions apart from haste are not in there.
+`tools/facts` reads the block states, collision boxes, items and creatures from the game itself. The properties of an item have no length on the wire, so one it does not know hides the items behind it until the server sends them again. The effects of potions apart from haste are not in there.
+
+## An account
+
+A server that checks accounts sends a key. Both sides make a shared secret, and everything after that is encrypted. The bot never sees the login. It asks the helper that holds it, over its own standard input and output, for three things: to tell Mojang about the join, for the public key of the chat, and to sign one message.
+
+The server refuses the first message when it arrives together with the key, and then every later one, because each signature counts on the one before. So a bot shows his key and speaks a second later.
+
+In a boat it is the player who moves the boat and not the server. The swarm therefore works out the water, the push of the oars and the walls itself. A horse would need its own legs.
 
 ## One land for everybody
 
-All connections feed one map. A change that alters it goes to a ring of 65,536 entries. A fresh copy of a chunk is compared with the kept one, and the differences go there too. The library turns each section of the map once into the format of its planner and keeps it for all players, so a player only holds an index into that land. A gap in the ring makes it read the land again, and so does a chunk that comes back into sight.
+All connections feed one map of one dimension. A change that alters it goes to a ring of 65,536 entries. A fresh copy of a chunk is compared with the kept one, and the differences go there too. The library turns each section of the map once into the format of its planner and keeps it for all players, so a player only holds an index into that land. A gap in the ring makes it read the land again, and so does a chunk that comes back into sight.
 
 ## Keeping pace with the server
 

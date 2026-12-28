@@ -1,0 +1,101 @@
+namespace sinew
+
+/// Gets on a horse or into a boat or a minecart. Done means he sits. A wild horse throws him off a few times before it stays.
+/// The next step that walks or works gets off again.
+pub fn Bot.ride(mut bot: Bot, who: Entity) needs { Body } fails { Stop } {
+    let _ = bot.attend<bool>("ride ${who.id}", 1200) { bot =>
+        if bot.fresh { bot.kit.hands.start() }
+        if Body.menu_info().is_some() { shut(mut bot); return .More { why: "closing the screen" } }
+        if riding() == .Some(who.id) { return .Done { value: true } }
+        if bot.gets_off() || bot.run.ticks < bot.kit.hands.until { return .More { why: "getting on" } }
+        if bot.kit.hands.busy >= 4 { return .Failed { kind: .Refused, why: "I cannot sit on that" } }
+        if safer_hand(mut bot) is .Some(why) { return .More { why } }
+        let step = touch(mut bot, who.id)
+        if !(step is .Done { .. }) { return step }
+        bot.kit.hands.busy += 1
+        bot.kit.hands.until = bot.run.ticks + 12
+        .More { why: "getting on" }
+    }?
+}
+
+/// Gets off.
+pub fn Bot.dismount(mut bot: Bot) needs { Body } fails { Stop } {
+    let _ = bot.drive<bool>("get off", 100) { bot => if bot.gets_off() { .More { why: "getting off" } } else { .Done { value: true } } }?
+}
+
+/// Steers the boat or the horse he sits on to a place, in a straight line. He stops in front of a wall, of a deep drop and of lava.
+pub fn Bot.steer(mut bot: Bot, to: Pos, within: u32 = 3) needs { Body } fails { Stop } {
+    let _ = bot.drive<bool>("steer to ${to.text()}", 12000) { bot => steer(mut bot, to, within) }?
+}
+
+fn riding() -> Option<u64> needs { Body } {
+    if Body.player_vitals(ME) is .Some(v) && v.vehicle.bits != 0 { .Some(v.vehicle.bits) } else { .None }
+}
+
+fn Bot.gets_off(mut bot: Bot) -> bool needs { Body } {
+    if !bot.tick.now.riding { return false }
+    bot.tick.press(marrow.ACTION_SNEAK)
+    true
+}
+
+fn feel_hulls(mut bot: Bot) needs { Body } {
+    if bot.tick.now.riding { bot.kit.sat = bot.run.ticks + 200; return }
+    bot.kit.ground.hulls.clear()
+    if bot.run.ticks >= bot.kit.sat { return }
+    let (ids, p): ([ai.EntityId; 16], marrow.Vec3d) = ([ai.ENTITY_NULL; 16], bot.tick.now.feet)
+    let n = Body.entity_query_box(bot.kit.dim, marrow.Vec3d { x: p.x - 3.0, y: p.y - 3.0, z: p.z - 3.0 }, marrow.Vec3d { x: p.x + 3.0, y: p.y + 3.0, z: p.z + 3.0 }, mut ids)
+    for id in ids[..n.to_u64()] {
+        let .Some(e) = Body.entity_get(id) else { continue }
+        if floats(e.type_hash) { bot.kit.ground.hulls.push(Cube { lo: [e.bb_min.x, e.bb_min.y, e.bb_min.z], hi: [e.bb_max.x, e.bb_max.y, e.bb_max.z] }) }
+    }
+}
+
+const FLOATS: [str; 2] = ["_boat", "_raft"]
+
+priv fn floats(kind: u64) -> bool {
+    for wood in ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "bamboo"] { for chest in ["", "_chest"] { for end in FLOATS { if kind == hash_of("$wood$chest$end") { return true } } } }
+    false
+}
+
+priv fn steer(mut bot: Bot, to: Pos, within: u32) -> Step<bool> needs { Body } {
+    if bot.fresh { bot.kit.hands.start(); bot.kit.hands.least = 1.0e9 }
+    let .Some(id) = riding() else { return .Failed { kind: .Refused, why: "I am not riding" } }
+    let .Some(e) = Body.entity_get(ai.EntityId { bits: id }) else { return .More { why: "waiting" } }
+    if e.type_hash == hash_of("minecart") { return .Failed { kind: .Refused, why: "a minecart only follows its rails" } }
+    let (goal, boat) = (to.middle(), floats(e.type_hash))
+    let left = flat(e.pos, goal)
+    if left <= within.to_f64() + 0.5 {
+        if std.f64.hypot(e.vel.x, e.vel.z) < 0.05 { return .Done { value: true } }
+        bot.kit.hands.gone += 1
+        if bot.kit.hands.gone > 60 { return .Done { value: true } }
+        return .More { why: "coming to a stop" }
+    }
+    if left < bot.kit.hands.least - 0.25 { bot.kit.hands.least = left; bot.kit.hands.wrong = 0 } else { bot.kit.hands.wrong += 1 }
+    if bot.kit.hands.wrong > 100 { return .Failed { kind: .Stuck, why: "it does not get any closer to ${to.text()}" } }
+    let yaw = (std.f64.atan2(-(goal.x - e.pos.x), goal.z - e.pos.z) * 180.0 / std.f64.PI).to_f32()
+    let off = turn_between(e.yaw, yaw)
+    bot.tick.look(marrow.Vec3d { x: goal.x, y: bot.tick.now.feet.y + EYE, z: goal.z })
+    let reach = 1.5 + std.f64.hypot(e.vel.x, e.vel.z) * 8.0
+    let ahead = pos_of(marrow.Vec3d { x: e.pos.x + (goal.x - e.pos.x) / left * reach, y: e.pos.y, z: e.pos.z + (goal.z - e.pos.z) / left * reach })
+    if precipice(mut bot, ahead) is .Some(why) { return .Failed { kind: .Danger, why: "$why at ${ahead.text()}" } }
+    if boat {
+        if off > 4.0 { bot.tick.press(marrow.ACTION_RIGHT) }
+        if off < -4.0 { bot.tick.press(marrow.ACTION_LEFT) }
+        if std.f32.abs(off) < 35.0 { bot.tick.press(marrow.ACTION_FORWARD) }
+        return .More { why: "rowing to ${to.text()}" }
+    }
+    if std.f32.abs(turn_to(bot, goal).0) < 40.0 { bot.tick.press(marrow.ACTION_FORWARD) }
+    .More { why: "riding to ${to.text()}" }
+}
+
+priv fn precipice(mut bot: Bot, ahead: Pos) -> Option<str> {
+    for down in 0..6i32 {
+        let c = ahead.down(down)
+        match bot.kit.ground.room(c) {
+            .Harm => return .Some("${if down > 0 { "something that hurts is below" } else { "something that hurts is ahead" }}"),
+            .Open | .Unknown => (),
+            _ => return .None,
+        }
+    }
+    .Some("a deep drop is ahead")
+}

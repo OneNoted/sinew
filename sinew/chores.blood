@@ -1,0 +1,134 @@
+namespace sinew
+
+/// Throws an item out of the bag, all of it or `count`.
+pub fn Bot.drop(mut bot: Bot, item: str, count: u32 = 0) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("drop $count $item") { bot =>
+        let have = bot.count(item)?
+        if have < std.num.max(count, 1) { fail .Trouble { kind: .Missing, why: "I have $have $item" } }
+        let keep = if count == 0 { 0 } else { have - count }
+        let _ = bot.attend<bool>("throw $item", 200 + 4 * count) { bot =>
+            let now = bot.items(item).count()
+            if now <= keep { return .Done { value: true } }
+            let .Some(m) = own_bag(mut bot) else { return .More { why: "opening the bag" } }
+            if bot.tick.ticks % 4 != 0 { return .More { why: "throwing $item" } }
+            let pick: Option<u32> = .None
+            let all = false
+            for slot in 0..36u32 {
+                let s = Body.player_slot_get(ME, slot.to_u16())
+                if s.amount <= 0 || !bot.items(item).has(s.key.bits) { continue }
+                let whole = s.amount.to_u32() <= now - keep
+                if pick.is_none() || whole && !all { pick = .Some(slot); all = whole }
+            }
+            if pick is .Some(slot) { let _ = Body.menu_click(m.container_id, in_own_bag(slot), if all { 1 } else { 0 }, marrow.MENU_CLICK_THROW) }
+            .More { why: "throwing $item" }
+        }?
+        bot.close_screen()?
+        true
+    }?
+}
+
+/// Puts on a piece of armour, an elytra or a head, and anything else into the other hand. What was there goes into the bag.
+pub fn Bot.wear(mut bot: Bot, item: str) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("wear $item") { bot =>
+        let _ = bot.attend<bool>("put on $item", 200) { bot =>
+            let items = bot.items(item)
+            let to = worn_at(item)
+            if items.has(Body.player_slot_get(ME, to.to_u16()).key.bits) { return .Done { value: true } }
+            let .Some(slot) = items.slot() else { return .Failed { kind: .Missing, why: "no $item in the bag" } }
+            let .Some(m) = own_bag(mut bot) else { return .More { why: "opening the bag" } }
+            if bot.tick.ticks % 6 != 0 { return .More { why: "putting on $item" } }
+            bot.tick.phase += 1
+            if bot.tick.phase > 8 { return .Failed { kind: .Refused, why: "I cannot wear $item" } }
+            let _ = if to == 40 { Body.menu_click(m.container_id, in_own_bag(slot), 40, marrow.MENU_CLICK_SWAP) }
+                else if slot < 9 { Body.menu_click(m.container_id, 44 - to.to_i32(), slot.to_i32(), marrow.MENU_CLICK_SWAP) }
+                else { Body.menu_click(m.container_id, slot.to_i32(), spare_slot().to_i32(), marrow.MENU_CLICK_SWAP) }
+            .More { why: "putting on $item" }
+        } catch {
+            Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
+            _ => ?,
+        }
+        bot.close_screen()?
+        true
+    }?
+}
+
+priv fn worn_at(item: str) -> u32 {
+    if item.ends_with("_helmet") || item.ends_with("_head") || item.ends_with("_skull") || item == "carved_pumpkin" { return 39 }
+    if item.ends_with("_chestplate") || item == "elytra" { return 38 }
+    if item.ends_with("_leggings") { return 37 }
+    if item.ends_with("_boots") { return 36 }
+    40
+}
+
+priv fn in_own_bag(slot: u32) -> i32 { if slot < 9 { slot.to_i32() + 36 } else { slot.to_i32() } }
+
+priv fn own_bag(mut bot: Bot) -> Option<marrow.MenuInfo> needs { Body } {
+    let .Some(m) = Body.menu_info() else { if bot.tick.ticks % 10 == 1 { bot.tick.tap(marrow.ACTION_INVENTORY) }; return .None }
+    if m.container_id != 0 { shut(mut bot); return .None }
+    .Some(m)
+}
+
+/// Sleeps until he wakes up, in the nearest bed within 32 blocks or in the one at a place.
+pub fn Bot.sleep(mut bot: Bot, at: Option<Pos> = .None) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("sleep") { bot =>
+        let bed = if at is .Some(p) { p } else { bot.find("*_bed")?.at }
+        bot.goto(near(bed, 2))?
+        let _ = bot.work<bool>("lie down at ${bed.text()}", 2400) { bot =>
+            if bot.tick.now.sleeping { return .Done { value: true } }
+            let step = press(mut bot, bed)
+            if step is .Done { .. } { bot.tick.phase += 1; return if bot.tick.phase > 20 { .Failed { kind: .Refused, why: "I cannot sleep now" } } else { .More { why: "lying down" } } }
+            step
+        }?
+        bot.drive<bool>("sleep", 14000) { bot => if bot.tick.now.sleeping { .More { why: "sleeping" } } else { .Done { value: true } } }?
+    }?
+}
+
+/// Fishes in the water in front of him or nearby until something bit `count` times. The rod has to be in the bag.
+pub fn Bot.fish(mut bot: Bot, count: u32 = 1) needs { Body } fails { Stop } {
+    let _ = bot.part<bool>("fish $count") { bot =>
+        for i in 0..count {
+            let _ = bot.work<bool>("catch ${i + 1}", 2400) { bot => angle_for(mut bot) }?
+            bot.wait(20)?
+        }
+        true
+    }?
+}
+
+const BITE: f64 = -0.2
+
+priv fn angle_for(mut bot: Bot) -> Step<bool> needs { Body } {
+    if bot.fresh { bot.kit.hands.start() }
+    let .Some(slot) = slot_with(hash_of("fishing_rod")) else { return .Failed { kind: .Missing, why: "no fishing_rod in the bag" } }
+    if in_hand(mut bot, slot) is .Some(why) { return .More { why } }
+    let float = around(bot, "fishing_bobber", Search { radius: 12, height: 8 }).get_cloned(0)
+    if bot.kit.hands.until == 0 {
+        if float.is_some() { bot.tick.tap(marrow.ACTION_USE); bot.kit.hands.until = bot.run.ticks + 10; return .More { why: "pulling the line in" } }
+        let .Some(water) = pond(mut bot) else { return .Failed { kind: .Missing, why: "no open water within 6 blocks" } }
+        bot.tick.look(marrow.Vec3d { y: water.y.to_f64() + 1.6, ..water.middle() })
+        bot.tick.phase += 1
+        if bot.tick.phase < 5 || !calm(bot) { return .More { why: "looking at the water" } }
+        bot.tick.tap(marrow.ACTION_USE)
+        bot.tick.phase = 0
+        bot.kit.hands.until = bot.run.ticks + 40
+        return .More { why: "casting the line" }
+    }
+    if bot.run.ticks < bot.kit.hands.until { return .More { why: "waiting for a bite" } }
+    let .Some(f) = float else { bot.kit.hands.until = 0; bot.kit.hands.wrong += 1; return if bot.kit.hands.wrong > 5 { .Failed { kind: .Blocked, why: "the line does not reach the water" } } else { .More { why: "casting again" } } }
+    let .Some(e) = Body.entity_get(ai.EntityId { bits: f.id }) else { return .More { why: "waiting for a bite" } }
+    if e.vel.y > BITE { return .More { why: "waiting for a bite" } }
+    bot.tick.tap(marrow.ACTION_USE)
+    .Done { value: true }
+}
+
+priv fn pond(mut bot: Bot) -> Option<Pos> {
+    let here = stands(bot)
+    let (best, near): (Option<Pos>, f64) = (.None, 1.0e9)
+    for y in -3..1i32 { for z in -6..7i32 { for x in -6..7i32 {
+        let c = here.plus(x, y, z)
+        let far = c.distance(here)
+        if far < 2.0 || !(bot.kit.ground.room(c) is .Water) || !(bot.kit.ground.room(c.up()) is .Open) { continue }
+        let deep: f64 = if bot.kit.ground.room(c.down()) is .Water { 0.0 } else { 2.0 }
+        if std.f64.abs(far - 4.0) + deep < near { near = std.f64.abs(far - 4.0) + deep; best = .Some(c) }
+    } } }
+    best
+}

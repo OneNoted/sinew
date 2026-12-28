@@ -2,4 +2,6 @@ namespace swarm
 
 priv const TITLE: str = "own"
 
+priv fn own_rules() -> sinew.Rules { sinew.Rules {} }
+
 priv fn own(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } { bot.log("tools/light puts a script here")? }

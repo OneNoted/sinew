@@ -51,6 +51,7 @@ fn Ground.walls(g: Ground, c: Cube, v: marrow.Vec3d, mut out: Vec<Cube>) {
             out.push(Cube { lo: [fx + box[0].to_f64(), fy + box[1].to_f64(), fz + box[2].to_f64()], hi: [fx + box[3].to_f64(), fy + box[4].to_f64(), fz + box[5].to_f64()] })
         }
     } } }
+    for hull in g.hulls { out.push(hull) }
 }
 
 priv fn reaches(c: Cube, near: [Cube], axis: u64, want: f64) -> f64 {

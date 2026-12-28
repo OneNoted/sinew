@@ -2,7 +2,12 @@
 
 ## Next
 
-- `tools/light` runs any script without the game. With `--account` it plays on servers that check accounts, with 20 MB for a player.
+- `tools/light` runs any script without the game. With `--account` it plays on servers that check accounts, with 20 MB for a player. It signs its chat, fights back, rows boats and plays in every dimension.
+- `trade` buys from villagers and sells to them, also one book with a certain enchantment. `enchant` takes the best offer of a table he can pay.
+- `ride`, `steer` and `dismount` for boats and horses. In a minecart he only sits.
+- `wear`, `drop`, `sleep`, `fish` and `interact` with an animal.
+- An agent can give all of these orders too.
+- A script can ask `now.riding` and `now.sleeping`.
 
 ## 0.0.5
 

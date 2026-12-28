@@ -98,7 +98,13 @@ priv struct Chunk {
     sections: Vec<Section> = []
 }
 
+@derive(Copy, Eq)
+priv struct Realm { dim: i32 = 0, low: i32 = -4, tall: u64 = 24 }
+
+priv fn section_of(w: World, y: i32) -> Option<u64> { let r = w.realm; if y >> 4 < r.low || ((y >> 4) - r.low).to_u64() >= r.tall { .None } else { .Some(((y >> 4) - r.low).to_u64()) } }
+
 priv struct World {
+    realm: Realm = Realm {}
     terrain: sinew.Terrain = sinew.Terrain.new()
     ways: Ways = Ways {}
     states: u64 = 37840
@@ -128,10 +134,10 @@ priv fn read_key(mut r: std.bytes.Reader) -> u64 fails { Bad } {
 }
 
 priv fn block(w: World, x: i32, y: i32, z: i32) -> Option<u16> {
-    if y < -64 || y >= 320 { return .None }
+    let section = section_of(w, y) ?? return .None
     let c = w.chunks.get_view(key(x >> 4, z >> 4)) ?? return .None
     let i = (x & 15) | ((z & 15) << 4) | ((y & 15) << 8)
-    .Some(state_at(c.sections[((y + 64) >> 4).to_u64()], i.to_u64()))
+    .Some(state_at(c.sections[section], i.to_u64()))
 }
 
 priv fn forget(mut w: World, mut v: View, k: u64) {
@@ -141,7 +147,7 @@ priv fn forget(mut w: World, mut v: View, k: u64) {
     let _ = chunks[slot].viewers.remove(v.id)
     if !w.chunks.values_view()[slot].viewers.is_empty() { return }
     let _ = w.chunks.remove(k)
-    w.terrain.renew(k.to_i32(), (k >> 32).to_i32())
+    w.terrain.renew(k.to_i32(), (k >> 32).to_i32(), w.realm.low, w.realm.tall)
 }
 
 priv fn leave(mut w: World, mut v: View) {
@@ -175,7 +181,7 @@ priv fn renew(mut w: World, slot: u64, k: u64, move fresh: Vec<Section>) {
             let state = state_at(fresh[i], j)
             let old = state_at(chunks[slot].sections[i], j)
             if old == state || same_leaf(w.facts, old, state) { continue }
-            record(mut w.journal, mut w.seq, k, i.to_i32() - 4, j, state.to_u32())
+            record(mut w.journal, mut w.seq, w.realm.dim, k, i.to_i32() + w.realm.low, j, state.to_u32())
         }
         std.mem.swap(mut chunks[slot].sections[i], mut fresh[i])
     }
@@ -205,7 +211,7 @@ priv fn chunk(mut w: World, mut v: View, mut r: std.bytes.Reader) fails { Bad } 
     let raw = r.take(n) ?? fail Bad { why: "cut chunk" }
     let source = std.bytes.Reader.new(raw)
     let sections: Vec<Section> = []
-    for _ in 0..24u64 {
+    for _ in 0..w.realm.tall {
         skip(mut source, 4)?
         sections.push(container(mut source, true, w.states)?)
         let _ = container(mut source, false)?
@@ -228,12 +234,12 @@ priv fn chunk(mut w: World, mut v: View, mut r: std.bytes.Reader) fails { Bad } 
 }
 
 priv fn alter(mut w: World, slot: u64, k: u64, sy: i32, i: u64, state: u16) -> bool {
+    let section = section_of(w, sy * 16) ?? return false
     let chunks = w.chunks.values_view_mut()
-    let section = (sy + 4).to_u64()
     let old = state_at(chunks[slot].sections[section], i)
     if old == state { return false }
     change(mut chunks[slot].sections[section], i, state)
-    if !same_leaf(w.facts, old, state) { record(mut w.journal, mut w.seq, k, sy, i, state.to_u32()) }
+    if !same_leaf(w.facts, old, state) { record(mut w.journal, mut w.seq, w.realm.dim, k, sy, i, state.to_u32()) }
     true
 }
 
@@ -243,7 +249,7 @@ priv fn update(mut w: World, v: View, mut r: std.bytes.Reader, many: bool) fails
     let k = key((p.to_i64() >> 42).to_i32(), (z.to_i64() >> 42).to_i32())
     let sy = (if many { (p << 44).to_i64() >> 44 } else { (p << 52).to_i64() >> 56 }).to_i32()
     let slot = w.chunks.index_of_opt(k) ?? return
-    if !v.keys.contains(k) || sy < -4 || sy >= 20 { return }
+    if !v.keys.contains(k) { return }
     if many {
         let n = bounded(mut r, 4096)?
         let entries = Vec.new<u64>()
@@ -259,12 +265,12 @@ priv fn update(mut w: World, v: View, mut r: std.bytes.Reader, many: bool) fails
 
 const HISTORY: u64 = 65536
 
-priv fn record(mut log: Vec<marrow.BlockChange>, mut seq: u64, k: u64, sy: i32, i: u64, state: u32) {
+priv fn record(mut log: Vec<marrow.BlockChange>, mut seq: u64, dim: i32, k: u64, sy: i32, i: u64, state: u32) {
     let x = k.to_i32() * 16 + (i & 15).to_i32()
     let z = (k >> 32).to_i32() * 16 + ((i >> 4) & 15).to_i32()
     let y = sy * 16 + (i >> 8).to_i32()
     let slot = seq % HISTORY
     seq += 1
-    let event = marrow.BlockChange { seq, dim: 0, x, y, z, state }
+    let event = marrow.BlockChange { seq, dim, x, y, z, state }
     if log.len() < HISTORY { log.push(event) } else { log[slot] = event }
 }

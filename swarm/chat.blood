@@ -1,0 +1,119 @@
+namespace swarm
+
+priv struct Voice {
+    id: (u64, u64) = no_uuid()
+    until: u64 = 0
+    said: u32 = 0
+    heard: u64 = 0
+    last: u64 = 0
+    from: u64 = 0
+}
+
+priv const LISTENED: u64 = 64
+priv const SETTLES: u64 = 20
+
+priv fn ask_holder(line: str) -> str needs { std.sys.Stdio } fails { Bad } {
+    let said = std.bytes.Bytes.new()
+    std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) catch { std.sys.IoError { .. } => fail Bad { why: "nobody holds the account" } }
+    while said.is_empty() || said.view_of()[said.len() - 1] != 10 {
+        let n = std.sys.Stdio.read_in(mut said) catch { std.sys.IoError { .. } => fail Bad { why: "nobody holds the account" } }
+        if n == 0 { fail Bad { why: "nobody holds the account" } }
+    }
+    (said.to_str() ?? "").trim().clone()
+}
+
+priv fn unhex(s: str) -> Vec<u8> fails { Bad } { std.enc.hex_decode_vec(s) ?? fail Bad { why: "the answer for the chat is no number" } }
+
+priv fn chance(n: u64) -> Vec<u8> needs { std.sys.Random } fails { Bad } {
+    std.sys.Random.bytes(n) catch { _ => fail Bad { why: "no random numbers" } }
+}
+
+priv fn random_word() -> u64 needs { std.sys.Random } fails { Bad } {
+    let out: u64 = 0
+    for b in chance(8)? { out = (out << 8) | b.to_u64() }
+    out
+}
+
+priv fn open_voice(mut b: Bot, now: u64) needs { std.sys.Stdio, std.sys.Random } fails { Bad } {
+    let answer = ask_holder("voice")?
+    let parts = answer.split(" ")
+    b.voice = Voice { heard: b.voice.heard, last: b.voice.last, until: now + 600000, from: b.tick + SETTLES }
+    if parts.len() != 3 { std.sys.Stdio.eprintln("The chat is not signed: $answer"); return }
+    let until = std.num.parse_u64(parts[0]) ?? fail Bad { why: "bad key for the chat" }
+    let (key, proof) = (unhex(parts[1])?, unhex(parts[2])?)
+    b.voice.until = until
+    b.voice.id = (random_word()? & ~0xF000u64 | 0x4000, random_word()? & ~(3u64 << 62) | 1u64 << 63)
+    b.out.packet.push_byte(10)
+    for part in [b.voice.id.0, b.voice.id.1, until] { b.out.packet.push_u64_be(part) }
+    for part in [key, proof] { put(mut b.out.packet, part.len()); b.out.packet.push_bytes(part) }
+    send(mut b.out)?
+}
+
+priv fn letter(v: Voice, who: (u64, u64), text: str, now: u64, salt: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(1)
+    for part in [who.0, who.1, v.id.0, v.id.1] { out.push_u64_be(part) }
+    out.push_u32_be(v.said)
+    out.push_u64_be(salt)
+    out.push_u64_be(now / 1000)
+    out.push_u32_be(text.len().to_u32())
+    out.push_str(text)
+    out.push_u32_be(0)
+    move out
+}
+
+priv fn spoken_in(command: str) -> Option<(str, str)> {
+    let words = std.text.split_once(command, " ") ?? return .None
+    match words.before {
+        "me" => .Some(("action", words.after.clone())),
+        "say" | "teammsg" | "tm" => .Some(("message", words.after.clone())),
+        "msg" | "tell" | "w" => { let rest = std.text.split_once(words.after, " ") ?? return .None; .Some(("message", rest.after.clone())) },
+        _ => .None,
+    }
+}
+
+priv fn talk(mut b: Bot) needs { std.sys.Clock, std.sys.Stdio, std.sys.Random } fails { Bad } {
+    if b.lines.is_empty() { return }
+    let now = (std.time.wall_ns() / 1000000).to_u64()
+    if b.held && now + 60000 >= b.voice.until { open_voice(mut b, now)? }
+    if b.tick < b.voice.from { return }
+    for line in std.mem.take(mut b.lines) { speak(mut b, line, now)? }
+}
+
+priv fn speak(mut b: Bot, line: str, now: u64) needs { std.sys.Stdio, std.sys.Random } fails { Bad } {
+    let signed = b.voice.id != no_uuid()
+    let command = line.starts_with("/")
+    let text: str = if command { line[1..].clone() } else { line.clone() }
+    let part = if command { spoken_in(text) } else { Option.Some(("", text.clone())) }
+    if command && (!signed || part.is_none()) {
+        b.out.packet.push_byte(7)
+        put_text(mut b.out.packet, text)
+        return send(mut b.out)?
+    }
+    let (name, spoken) = part ?? ("", text.clone())
+    let salt = random_word()?
+    b.out.packet.push_byte(if command { 8 } else { 9 })
+    put_text(mut b.out.packet, text)
+    b.out.packet.push_u64_be(now)
+    b.out.packet.push_u64_be(salt)
+    b.out.packet.push_byte(if signed { 1 } else { 0 })
+    if command { put_text(mut b.out.packet, name) }
+    if signed {
+        let seal = unhex(ask_holder("sign ${std.enc.hex_str(letter(b.voice, b.uid, spoken, now, salt).view_of())}")?)?
+        if seal.len() != 256 { fail Bad { why: "bad signature for the chat" } }
+        b.out.packet.push_bytes(seal)
+        b.voice.said += 1
+    }
+    put(mut b.out.packet, std.mem.replace(mut b.voice.heard, 0))
+    b.out.packet.push_bytes([0, 0, 0, 0])
+    send(mut b.out)?
+}
+
+priv fn hears(mut b: Bot, seal: u64) fails { Bad } {
+    if std.mem.replace(mut b.voice.last, seal) == seal { return }
+    b.voice.heard += 1
+    if b.voice.heard < LISTENED { return }
+    b.out.packet.push_byte(6)
+    put(mut b.out.packet, std.mem.replace(mut b.voice.heard, 0))
+    send(mut b.out)?
+}

@@ -30,12 +30,22 @@ VERBS = {
     "equip": ("Takes an item into the hand.", ["item"], []),
     "eat": ("Eats until he is full.", [], []),
     "fight": ("Fights the nearest creature of a kind, such as zombie.", ["who"], ["radius"]),
+    "trade": ("Buys from the villagers around, or sells to them, until the bag holds this many. `spell` asks for an enchantment on it, such as mending.", ["item"], ["count", "spell"]),
+    "enchant": ("Enchants an item of the bag at the nearest enchanting table.", ["item"], []),
+    "interact": ("Uses an item of the bag on the nearest creature of a kind, such as shears on a sheep. Without an item he uses an empty hand.", ["who"], ["item", "radius"]),
+    "ride": ("Sits on the nearest horse, boat or minecart. `who` names the kind, such as oak_boat.", ["who"], ["radius"]),
+    "steer": ("Steers the boat or horse he sits on to a place, in a straight line.", ["at"], []),
+    "dismount": ("Gets off.", [], []),
+    "drop": ("Throws this many of an item away.", ["item", "count"], []),
+    "wear": ("Puts on armour, or takes a shield into the other hand.", ["item"], []),
+    "sleep": ("Sleeps until morning, in the nearest bed without a place.", [], ["at"]),
+    "fish": ("Catches this many things with the fishing rod in the bag.", [], ["count"]),
     "say": ("Writes a line in chat, or runs a command when it starts with /.", ["text"], []),
     "wait": ("Waits some ticks, 20 are one second.", ["ticks"], []),
     "block": ("Answers the name of the block at a place.", ["at"], []),
     "find": ("Answers the nearest blocks whose name fits, such as *_ore or chest.", ["item"], ["count", "radius"]),
 }
-KINDS = {"item": str, "from": str, "who": str, "text": str, "count": int, "radius": int, "within": int, "ticks": int}
+KINDS = {"item": str, "from": str, "spell": str, "who": str, "text": str, "count": int, "radius": int, "within": int, "ticks": int}
 
 
 class Trouble(Exception):

@@ -1,0 +1,57 @@
+namespace live
+
+pub fn market(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.trade("emerald", 3)?
+    bot.trade("bread", 12)?
+    bot.trade("enchanted_book", 1, spell: "mending")?
+    bot.trade("diamond", 1) catch { sinew.Stop.Trouble { why, .. } => bot.say(why)?, _ => ? }
+}
+
+pub fn wizard(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.enchant("diamond_sword")?
+    bot.enchant("book", most: 1)?
+    bot.enchant("iron_axe", least: 30) catch { sinew.Stop.Trouble { why, .. } => bot.say(why)?, _ => ? }
+}
+
+pub fn sailor(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let boat = bot.nearest("oak_boat")?
+    bot.ride(boat)?
+    bot.say("aboard")?
+    bot.steer(sinew.at(2, 150, 30))?
+    let there = bot.here()?
+    bot.say("rowed to ${there.x} ${there.z}")?
+    bot.dismount()?
+    bot.goto(sinew.at(8, 151, 30))?
+}
+
+pub fn rider(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    let horse = bot.nearest("horse")?
+    bot.ride(horse)?
+    bot.steer(sinew.at(30, 151, 0))?
+    bot.say("rode there")?
+    bot.steer(sinew.at(30, 151, 60)) catch { sinew.Stop.Trouble { why, .. } => bot.say(why)?, _ => ? }
+    bot.goto(sinew.at(20, 151, 0))?
+}
+
+pub fn household(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.wear("iron_chestplate")?
+    bot.wear("shield")?
+    bot.goto(sinew.at(0, 151, -8))?
+    bot.drop("dirt", 10)?
+    bot.drop("gravel")?
+    let sheep = bot.nearest("sheep")?
+    bot.interact(sheep, "shears")?
+    bot.sleep()?
+    bot.say("good morning")?
+}
+
+pub fn angler(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.fish(3)?
+}
+
+pub fn traveller(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.collect("netherrack", 4)?
+    bot.goto(sinew.at(9, 101, 9))?
+    bot.place("netherrack", sinew.at(9, 101, 11))?
+    bot.say("hot here")?
+}

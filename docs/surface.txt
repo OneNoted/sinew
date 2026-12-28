@@ -44,11 +44,25 @@ body:
 pub service Body
 pub layer Body.Live: Body needs { marrow.Core, marrow.Data, marrow.Input, marrow.InputWrite, marrow.MenuWrite, marrow.Ui, marrow.WorldRead }
 
+chores:
+pub fn Bot.drop(mut bot: Bot, item: str, count: u32 = 0) needs { Body } fails { Stop }
+pub fn Bot.wear(mut bot: Bot, item: str) needs { Body } fails { Stop }
+pub fn Bot.sleep(mut bot: Bot, at: Option<Pos> = .None) needs { Body } fails { Stop }
+pub fn Bot.fish(mut bot: Bot, count: u32 = 1) needs { Body } fails { Stop }
+
 clear:
 pub fn Bot.clear(mut bot: Bot, where: Area) -> Report needs { Body } fails { Stop }
 
 craft:
 pub fn Bot.craft(mut bot: Bot, item: str, count: u32 = 1) needs { Body } fails { Stop }
+
+deal:
+pub fn Bot.interact(mut bot: Bot, who: Entity, with: str = "") needs { Body } fails { Stop }
+pub struct Deal {
+    pub with: Option<Entity> = .None
+    pub spell: str = ""
+}
+pub fn Bot.trade(mut bot: Bot, item: str, count: u32 = 1, o: Deal = Deal {}) needs { Body } fails { Stop }
 
 fight:
 pub fn Bot.fight(mut bot: Bot, who: Entity) needs { Body } fails { Stop }
@@ -79,6 +93,14 @@ pub fn Bot.player(mut bot: Bot, name: str) -> Entity needs { Body } fails { Stop
 pub fn Bot.here(mut bot: Bot) -> Pos fails { Stop }
 pub fn Bot.health(mut bot: Bot) -> f32 fails { Stop }
 pub fn Bot.food(mut bot: Bot) -> u32 fails { Stop }
+
+magic:
+pub struct Magic {
+    pub most: u32 = 3
+    pub least: u32 = 1
+    pub at: Option<Pos> = .None
+}
+pub fn Bot.enchant(mut bot: Bot, item: str, o: Magic = Magic {}) needs { Body } fails { Stop }
 
 out:
 pub fn Bot.dig_out(mut bot: Bot) needs { Body } fails { Stop }
@@ -142,6 +164,8 @@ pub struct Now {
     pub dead: bool = false
     pub screen_open: bool = false
     pub target: Option<Pos> = .None
+    pub riding: bool = false
+    pub sleeping: bool = false
 }
 pub enum Goal {
     On { to: Pos }
@@ -172,8 +196,13 @@ pub fn Bot.tunnel_floors(bot: Bot) -> [Pos] from
 pub fn Bot.new() -> Bot
 pub struct Terrain { priv land: Land = Land { shared: true } }
 pub fn Terrain.new() -> Terrain
-pub fn Terrain.renew(mut t: Terrain, cx: i32, cz: i32)
+pub fn Terrain.renew(mut t: Terrain, cx: i32, cz: i32, low: i32, tall: u64)
 pub fn Bot.exchange(mut bot: Bot, mut terrain: Terrain)
+
+saddle:
+pub fn Bot.ride(mut bot: Bot, who: Entity) needs { Body } fails { Stop }
+pub fn Bot.dismount(mut bot: Bot) needs { Body } fails { Stop }
+pub fn Bot.steer(mut bot: Bot, to: Pos, within: u32 = 3) needs { Body } fails { Stop }
 
 script:
 pub enum Kind {
@@ -257,6 +286,8 @@ pub fn Bot.follow(mut bot: Bot, who: Entity, ticks: u32 = 0) needs { Body } fail
 
 yard:
 pub fn Stage.fill(mut g: Stage, at: Pos, item: str, count: u32)
+pub fn Stage.villager(mut g: Stage, at: Pos, deals: Vec<(str, u32, str, u32, u32)>) -> Entity needs { marrow.WorldWrite }
+pub fn Stage.vehicle(mut g: Stage, kind: str, at: Pos) -> Entity needs { marrow.WorldWrite }
 pub fn Stage.holds(g: Stage, at: Pos, item: str) -> u32
 pub fn Stage.carries(g: Stage, item: str) -> u32
 pub fn Stage.block(g: Stage, at: Pos) -> str

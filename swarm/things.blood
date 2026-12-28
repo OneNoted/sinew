@@ -33,7 +33,8 @@ priv fn component(mut r: std.bytes.Reader) -> str fails { Bad } {
     move line
 }
 
-priv fn message(mut scene: Scene, id: u64, mut r: std.bytes.Reader) fails { Bad } {
+priv fn message(mut scene: Scene, id: u64, mut r: std.bytes.Reader) -> Option<u64> fails { Bad } {
+    let seal: Option<u64> = .None
     let info = marrow.client_message_empty()
     let line = ""
     if id == 67 {
@@ -41,7 +42,7 @@ priv fn message(mut scene: Scene, id: u64, mut r: std.bytes.Reader) fails { Bad 
         info.sender_hi = word(mut r)?
         info.sender_lo = word(mut r)?
         let _ = number(mut r)?
-        if byte(mut r)? != 0 { skip(mut r, 256)? }
+        if byte(mut r)? != 0 { seal = .Some(word(mut r)?); skip(mut r, 248)? }
         line = "<${scene.players.get((info.sender_hi, info.sender_lo)) ?? "?"}> ${text(mut r, 1024)?}"
     } else {
         line = component(mut r)?
@@ -54,6 +55,7 @@ priv fn message(mut scene: Scene, id: u64, mut r: std.bytes.Reader) fails { Bad 
     info.text_len = line.len().to_u32()
     if scene.chat.len() >= 64 { let _ = try scene.chat.remove(0) }
     scene.chat.push(Message { info, line })
+    seal
 }
 
 priv fn uuid(mut r: std.bytes.Reader) -> (u64, u64) fails { Bad } {
@@ -133,7 +135,7 @@ priv fn metadata(mut e: Thing, f: Facts, spells: [u64], mut r: std.bytes.Reader)
         if i == 255 { return }
         let kind = number(mut r)?
         match kind {
-            0 | 8 => skip(mut r, 1)?
+            0 | 8 => { let v = byte(mut r)?; if i == 9 && kind == 8 && e.info.type_hash == prim.id_hash_full("minecraft:fishing_bobber") { e.info.vel.y = if v != 0 { -0.4 } else { 0.0 } } }
             1 | 12 | 14 | 15 | 19 | 20 => {
                 let v = number(mut r)?
                 if i == 6 && e.info.type_hash == prim.id_hash_full("minecraft:player") {
@@ -145,8 +147,9 @@ priv fn metadata(mut e: Thing, f: Facts, spells: [u64], mut r: std.bytes.Reader)
             5 => { let _ = component(mut r)? }
             6 => { let value = if byte(mut r)? != 0 { component(mut r)? } else { "" }; if i == 2 { e.name = move value } }
             7 => {
-                let .Ok(item) = try stack(mut r, spells) else { e.main = marrow.stack_handle_empty(); return }
+                let item = stack(mut r, spells)?
                 if i == 8 { e.main = item.handle(f) }
+                if item.odd { return }
             }
             _ => return
         }
@@ -155,7 +158,7 @@ priv fn metadata(mut e: Thing, f: Facts, spells: [u64], mut r: std.bytes.Reader)
 
 priv fn creature_flags(kind: u64) -> u32 {
     if kind == prim.id_hash_full("minecraft:player") { return marrow.ENTITY_FLAG_PLAYER }
-    for name in ["zombie", "skeleton", "creeper", "spider", "cave_spider", "drowned", "husk", "stray", "bogged", "witch", "slime", "phantom", "pillager", "vindicator", "zombie_villager", "silverfish"] {
+    for name in ["zombie", "skeleton", "creeper", "spider", "cave_spider", "drowned", "husk", "stray", "bogged", "witch", "slime", "phantom", "pillager", "vindicator", "zombie_villager", "silverfish", "blaze", "ghast", "magma_cube", "wither_skeleton", "hoglin", "zoglin", "piglin_brute", "guardian", "elder_guardian", "shulker", "evoker", "ravager", "vex", "endermite", "breeze", "creaking", "parched", "warden", "wither"] {
         if kind == prim.id_hash_full("minecraft:$name") { return marrow.ENTITY_FLAG_HOSTILE }
     }
     0
@@ -168,20 +171,36 @@ priv fn entities(mut scene: Scene, own: u64, mut vitals: marrow.PlayerVitals, f:
         return
     }
     let who = number(mut r)?
-    if id == 102 && who == own { own_air(mut vitals, mut r)?; return }
+    if id == 102 && who == own { own_state(mut vitals, mut r)?; return }
+    if id == 104 && who == own {
+        let blow = motion(mut r)?
+        vitals.vx = blow.x
+        vitals.vy = blow.y
+        vitals.vz = blow.z
+        return
+    }
     if id == 1 { appear(mut scene, who, f, mut r)? }
     let slot = scene.entities.index_of_opt(who) ?? return
     let all = scene.entities.values_view_mut()
     alter_entity(mut all[slot], f, spells, id, mut r)?
 }
 
-priv fn own_air(mut vitals: marrow.PlayerVitals, mut r: std.bytes.Reader) fails { Bad } {
-    let index = byte(mut r)?
-    if index == 0 && number(mut r)? == 0 {
-        skip(mut r, 1)?
-        index = byte(mut r)?
+priv fn own_state(mut vitals: marrow.PlayerVitals, mut r: std.bytes.Reader) fails { Bad } {
+    for _ in 0..256 {
+        let i = byte(mut r)?
+        if i == 255 { return }
+        let kind = number(mut r)?
+        match kind {
+            0 | 8 => skip(mut r, 1)?
+            1 | 20 => {
+                let v = number(mut r)?
+                if i == 1 { vitals.air = v.to_i32() }
+                if i == 6 { if v == 2 { vitals.flags |= marrow.PLAYER_FLAG_SLEEPING } else { vitals.flags &= ~marrow.PLAYER_FLAG_SLEEPING } }
+            }
+            3 => skip(mut r, 4)?
+            _ => return
+        }
     }
-    if index == 1 && number(mut r)? == 1 { vitals.air = number(mut r)?.to_i32() }
 }
 
 priv fn appear(mut scene: Scene, who: u64, f: Facts, mut r: std.bytes.Reader) fails { Bad } {
@@ -232,14 +251,10 @@ priv fn alter_entity(mut e: Thing, f: Facts, spells: [u64], id: u64, mut r: std.
         105 => {
             for _ in 0..8 {
                 let hand = byte(mut r)?
-                let .Ok(s) = try stack(mut r, spells) else {
-                    e.main = marrow.stack_handle_empty()
-                    e.off = marrow.stack_handle_empty()
-                    return
-                }
+                let s = stack(mut r, spells)?
                 if hand & 127 == 0 { e.main = s.handle(f) }
                 if hand & 127 == 1 { e.off = s.handle(f) }
-                if hand < 128 { break }
+                if hand < 128 || s.odd { break }
             }
         }
         129 => {

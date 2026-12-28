@@ -42,25 +42,25 @@ def duel(g, kind):
     result(g, 1)
 
 
-@case("live.duel")
+@case("live.duel", light=True)
 def zombie(g):
     """Fights a zombie at night."""
     duel(g, "zombie")
 
 
-@case("live.duel")
+@case("live.duel", light=True)
 def skeleton(g):
     """Gets past a skeleton's bow."""
     duel(g, "skeleton")
 
 
-@case("live.duel")
+@case("live.duel", light=True)
 def creeper(g):
     """Kills a creeper before it can explode."""
     duel(g, "creeper")
 
 
-@case("live.night_shift")
+@case("live.night_shift", light=True)
 def night_shift(g):
     """Three zombies interrupt a woodcutter. He still puts the logs away."""
     forest_of_one(g)
@@ -69,7 +69,7 @@ def night_shift(g):
     g.check("four logs in the chest", g.saved().items((-3, 151, 0)).get("oak_log") == 4)
 
 
-@case("live.night_shift")
+@case("live.night_shift", light=True)
 def spider(g):
     """A spider comes for a woodcutter at night."""
     forest_of_one(g)
@@ -77,7 +77,7 @@ def spider(g):
     result(g, 1)
 
 
-@case("live.night_shift")
+@case("live.night_shift", light=True)
 def grudge(g):
     """A zombified piglin stands beside a woodcutter in peace until it gets angry with him."""
     forest_of_one(g)

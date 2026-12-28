@@ -108,7 +108,7 @@ fn Bot.unattended(mut bot: Bot, touch: bool) -> bool needs { Body } {
         bot.run.note = ""
         bot.note("five quiet seconds, taking control again")
     }
-    if !bot.tick.now.screen_open || bot.kit.hand.own && Body.menu_info().is_some() {
+    if !bot.tick.now.screen_open || bot.tick.now.sleeping || bot.kit.hand.own && Body.menu_info().is_some() {
         bot.run.recovery.screen = 0
         return true
     }
