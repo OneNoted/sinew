@@ -8,5 +8,5 @@ Mod {
     caps: [.Files, .Hud, .Input, .InputWrite, .MenuWrite, .Render, .WorldRead]
     hooks: [.ClientTick, .Hud2d, .WorldRenderInstanced, .Shutdown]
     keeps_state: true
-    deps: [Dep { id: "sinew", req: "^0.0.4" }]
+    deps: [Dep { id: "sinew", req: "^0.0.5" }]
 }
