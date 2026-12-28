@@ -201,6 +201,9 @@ priv fn props(mut bot: Bot, on: Pos, to: Pos) -> Option<f64> needs { Body } {
 
 /// The face to click from an eye, plain blocks before those that open, and the smallest turn first.
 priv fn face_for(mut bot: Bot, eye: marrow.Vec3d, to: Pos) -> Option<Face> needs { Body } {
+    if stuff_at(mut bot, to) is .Plant && facts_of(state_at(bot, to)).flags & marrow.BLOCK_REPLACEABLE != 0 && aim_at(mut bot, eye, to, 1) is .Some(aim) {
+        return .Some(Face { on: to, side: prim.FACE_UP, point: aim.point, sneak: false })
+    }
     let (best, least): (Option<Face>, f32) = (.None, 1.0e9)
     let around = sides(to)
     let faces: [u8; 6] = [prim.FACE_UP, prim.FACE_DOWN, prim.FACE_SOUTH, prim.FACE_NORTH, prim.FACE_EAST, prim.FACE_WEST]

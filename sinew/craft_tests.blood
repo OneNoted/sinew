@@ -270,3 +270,15 @@ test "craft saves the planks that only one recipe takes when two kinds are equal
         assert g.carries("oak_boat") == 1 && g.carries("oak_planks") == 0
     }
 }
+
+test "craft places the table within reach in a field of short grass" {
+    let g = Stage.flat()
+    defer g.close()
+    tools(mut g)
+    g.give(0, "oak_log", 3)
+    g.build("short_grass", at(-8, 64, -8), at(8, 64, 8))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 500) { bot => try bot.craft("wooden_pickaxe") } == "test: done"
+        assert g.carries(TABLE) == 1 && g.carries("wooden_pickaxe") == 1
+    }
+}
