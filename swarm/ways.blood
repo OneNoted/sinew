@@ -133,7 +133,7 @@ priv fn leftover(mut crew: Crew, mut clients: Vec<Client>, now: u64) -> bool {
         let p = drop.at
         if clients.any({ c => c.job.name == "pickup" && c.job.to is .Some(q) && p.distance(q) < 6.0 }) { continue }
         for i in 0..clients.len() {
-            if !eligible(clients[i]) || clients[i].stranded || clients[i].trapped || clients[i].rests > now || !clients[i].job.name.is_empty() || crew.swept.contains((id, i)) { continue }
+            if !eligible(clients[i]) || clients[i].luck.stranded || clients[i].luck.trapped || clients[i].luck.rests > now || !clients[i].job.name.is_empty() || crew.swept.contains((id, i)) { continue }
             let distance = location(clients[i].bot).distance(p)
             if distance < best { best = distance; choice = .Some((i, id, p)) }
         }

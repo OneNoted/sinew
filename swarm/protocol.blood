@@ -43,9 +43,6 @@ priv struct Bot {
     clock: u64 = 0
     heard: u64 = 0
     due: u64 = 0
-    step: u64 = 0
-    dx: f64 = 0.0
-    dz: f64 = 0.0
 }
 
 priv fn hello(mut out: Out, name: str, host: str, port: u16) fails { Bad } {

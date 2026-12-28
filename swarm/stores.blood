@@ -108,14 +108,14 @@ priv fn supplies(box: Chest, bag: Bag, j: Job) -> Vec<str> {
 }
 
 priv fn release_visit(mut crew: Crew, mut c: Client, reason: str, blame: bool = true) {
-    if c.job.name == "approach" { c.approached = !c.trapped }
+    if c.job.name == "approach" { c.luck.approached = !c.luck.trapped }
     if c.visit is .Some(i) {
         crew.boxes[i].busy = false
         if reason != "done" && blame {
             crew.boxes[i].failures.push(c.bot.view.id)
         } else if reason == "done" && !c.job.give.is_empty() {
             c.over = true
-            c.approached = false
+            c.luck.approached = false
         }
     }
     c.visit = .None
@@ -151,10 +151,10 @@ priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: 
         c.job = move job
     } else {
         if deliver && !waiting {
-            if crew.boxes.any({ box => bag.deliver.any({ name => fits(box, name) }) }) { c.stranded = true }
+            if crew.boxes.any({ box => bag.deliver.any({ name => fits(box, name) }) }) { c.luck.stranded = true }
             else { crew.stop = "No reachable chest has room for ${bag.deliver[0]}." }
         }
-        c.waiting = c.stranded || waiting && deliver || !bag.tool && j.name == "mine"
+        c.waiting = c.luck.stranded || waiting && deliver || !bag.tool && j.name == "mine"
         return false
     }
     begin(mut c, now)
@@ -163,14 +163,14 @@ priv fn send_to_store(mut crew: Crew, mut c: Client, bag: Bag, j: Job, deliver: 
 
 priv fn errands(mut crew: Crew, mut clients: Vec<Client>, f: Facts, j: Job, now: u64, closing: bool) -> bool {
     for c in mut clients {
-        if !eligible(c) || c.stranded || c.trapped || !c.job.name.is_empty() { continue }
+        if !eligible(c) || c.luck.stranded || c.luck.trapped || !c.job.name.is_empty() { continue }
         let bag = stock(c.bot.menu, f, j)
         if closing && bag.deliver.is_empty() { continue }
         c.waiting = false
         if bag.tool { c.crafted = false }
         let deliver = !crew.boxes.is_empty() && !bag.deliver.is_empty() && (closing || bag.slots >= 31 || bag.wood >= 256 || bag.minerals >= 24)
         if !deliver && (closing || bag.tool && bag.food) { continue }
-        if deliver && !c.approached {
+        if deliver && !c.luck.approached {
             let p = crew.boxes[c.bot.view.id % crew.boxes.len()].at
             if location(c.bot).distance(p) > 10.0 {
                 c.job = Job { name: "approach", to: .Some(p), way: c.way.clone() }

@@ -172,11 +172,11 @@ test "a blocked way back affects one miner while a full store stops the order" {
     let j = Job { name: "mine", item: "*iron_ore" }
     let bag = Bag { deliver: ["raw_iron"], tool: true }
     assert !send_to_store(mut crew, mut c, bag, j, true, 1)
-    assert c.stranded && crew.stop.is_empty()
+    assert c.luck.stranded && crew.stop.is_empty()
     let b = worker(1, 0.0)
     crew.boxes[0].room = 0
     assert !send_to_store(mut crew, mut b, bag, j, true, 2)
-    assert !b.stranded && !crew.stop.is_empty()
+    assert !b.luck.stranded && !crew.stop.is_empty()
 }
 
 priv fn hills() -> World fails { Bad } {
@@ -248,7 +248,7 @@ test "a vein is not blamed for a worker in a bad spot" {
         release_lot(mut crew, mut bots[0], "gave up, no safe tunnel to 0 0 0", 1000)
         assert crew.lots[0].tried.is_empty() && crew.lots[0].slips == i
     }
-    assert bots[0].rests > 1000 && choose(crew, bots, 1000).is_none()
+    assert bots[0].luck.rests > 1000 && choose(crew, bots, 1000).is_none()
     bots[0].lot = .Some(0)
     release_lot(mut crew, mut bots[0], "gave up, lava or danger", 1000)
     assert crew.lots[0].tried.len() == 1
@@ -260,14 +260,14 @@ test "a worker who finds no way three times in a row digs himself out and spoils
     for k in 0..3u64 {
         c.lot = .Some(k)
         release_lot(mut crew, mut c, "gave up, 9 64 0 no way to within 5 of 9 64 0", 1000)
-        assert c.trapped == (k == 2)
+        assert c.luck.trapped == (k == 2)
     }
     assert crew.lots[0].tried == [7] && crew.lots[1].tried == [7] && crew.lots[2].tried.is_empty()
-    c.trapped = false
+    c.luck.trapped = false
     for (why, lost) in [("no way to within 5 of 27 64 0", 1u64), ("no way to within 5 of 27 64 0", 2), ("next to oak_planks", 0), ("no way to within 5 of 27 64 0", 1)] {
         c.lot = .Some(3)
         release_lot(mut crew, mut c, "gave up, 27 64 0 $why", 1000)
-        assert !c.trapped && c.lost == lost
+        assert !c.luck.trapped && c.luck.lost == lost
     }
 }
 
@@ -280,7 +280,7 @@ test "a trapped miner digs himself out before he gets new work, and the order st
         bots[0].lot = .Some(0)
         bots[0].job = Job { name: "harvest" }
         release_lot(mut crew, mut bots[0], "gave up, could not get to the mine: I am shut in at 0 0 0", 0)
-        assert bots[0].trapped
+        assert bots[0].luck.trapped
         let now: u64 = 1000000000
         for i in 1..=4u64 {
             assert choose(crew, bots, now).is_none()
@@ -289,10 +289,10 @@ test "a trapped miner digs himself out before he gets new work, and the order st
             now += 121000000000
             bots[0].bot.tick += 2401
             assert !dispatch(mut crew, mut bots, w, o, now)?
-            assert bots[0].climbs == i && bots[0].job.name.is_empty()
+            assert bots[0].luck.climbs == i && bots[0].job.name.is_empty()
             now += 11000000000
         }
-        assert bots[0].stranded && choose(crew, bots, now).is_none()
+        assert bots[0].luck.stranded && choose(crew, bots, now).is_none()
         assert dispatch(mut crew, mut bots, w, o, now)? && !crew.stop.is_empty()
     }
 }
@@ -374,7 +374,7 @@ test "who gets no tree brings his wood home while others still cut" {
         for name in ["oak_log", "iron_axe", "bread"] { w.facts.items.push(Item { name: name.clone(), key: 1, stack: 64, durability: 0, food: if name == "bread" { 5 } else { 0 }, saturation: 0.0 }) }
         let crew = Crew { divided: true, started: 1, boxes: [Chest { at: sinew.at(2, 64, 2) }], lots: [Lot { at: sinew.at(4, 64, 4), group: 1, tried: [0] }] }
         let bots: Vec<Client> = [worker(0, 0.0), worker(1, 0.0)]
-        for c in mut bots { c.bot.v.flags = marrow.PLAYER_FLAG_ON_GROUND; c.bot.tick = 7; c.approached = true }
+        for c in mut bots { c.bot.v.flags = marrow.PLAYER_FLAG_ON_GROUND; c.bot.tick = 7; c.luck.approached = true }
         bots[1].job = Job { name: "harvest" }
         bots[1].lot = .Some(0)
         bots[1].bot.tick = 7
@@ -415,9 +415,9 @@ test "few workers left are enough to finish a hopeless vein" {
     let bots: Vec<Client> = [worker(0, 0.0), worker(1, 0.0), worker(2, 0.0)]
     let lot = Lot { at: sinew.at(0, 0, 0), tried: [0] }
     assert available(lot, usable(bots))
-    bots[1].stranded = true
+    bots[1].luck.stranded = true
     bots[2].bot.phase = .Closed
-    bots[2].retries = 3
+    bots[2].tries = TRIES
     assert usable(bots) == 1 && !available(lot, usable(bots))
 }
 

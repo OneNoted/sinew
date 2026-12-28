@@ -1,4 +1,3 @@
-import math
 import os
 import random
 import re
@@ -95,31 +94,14 @@ def check_map(server, wait):
     print("1000 random block checks, fill and setblock passed", flush=True)
 
 
-def check_walk(server, wait, count):
-    starts = wait(r"loaded (Worker\d+) (\S+) (\S+) (\S+) \d+", count)
-    for step, distance in ((50, 10), (220, 0)):
-        wait(fr"step {step} Worker\d+ ", count)
-        time.sleep(0.3)
-        rows = query(server, [f"data get entity {name} Pos" for name, *_ in starts],
-                     r"(Worker\d+) has the following entity data: \[([^\]]+)\]", count)
-        positions = {name: [float(n.rstrip("d")) for n in values.split(", ")] for name, values in rows}
-        for name, x, y, z in starts:
-            angle = math.tau * (int(name[6:]) - 1) / count
-            expected = (float(x) + distance * math.cos(angle), float(y), float(z) + distance * math.sin(angle))
-            assert math.dist(positions[name], expected) < 0.0001, (name, positions[name], expected)
-        print(f"server confirmed {count} positions at step {step}", flush=True)
-
-
-def play(folder, binary, count, walk):
+def play(folder, binary, count):
     server = Server(folder / "world", SETTINGS, heap="4G")
     log = folder / "client.log"
     client = None
     try:
         server.tell("setworldspawn 0 -60 0")
         args = [binary, "--server", f"localhost:{server.port}", "--bots", str(count), "--name", "Worker"]
-        if walk:
-            args.append("--walk")
-        elif count == 100:
+        if count == 100:
             args.append("--probe")
         with log.open("w") as out:
             client = subprocess.Popen(args, stdout=out, stderr=out)
@@ -136,12 +118,9 @@ def play(folder, binary, count, walk):
         print(f"joined {count}, decoded {decoded}, reused {shared}", flush=True)
         names = {f"Worker{i+1}" for i in range(count)}
         assert online(server, count) == names
-        if walk:
-            check_walk(server, wait, count)
-        else:
-            measure(server, client, wait, count, joined)
+        measure(server, client, wait, count, joined)
         assert online(server, count) == names
-        if count == 100 and not walk:
+        if count == 100:
             assert int(shared) > 0
             check_map(server, wait)
             server.tell("kick Worker1 end of shift")
@@ -169,15 +148,15 @@ def run_sizes(sizes):
         binary = folder / "swarm"
         common.run(common.blood("build", "swarm.main", "-o", str(binary)), check=True)
         for size in sizes:
-            play(folder / size, binary, 100 if size == "walk" else int(size), size == "walk")
+            play(folder / size, binary, int(size))
 
 
-SIZES = ["1", "10", "100", "walk"]
+SIZES = ["1", "10", "100"]
 
 
 @case("", single=False, runner=True, named=True)
 def swarm(g):
-    """A hundred bodies share their chunks, walk out and back and survive a kick."""
+    """A hundred bodies share their chunks and survive a kick."""
     try:
         run_sizes(SIZES)
     except AssertionError as error:

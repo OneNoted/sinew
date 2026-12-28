@@ -210,9 +210,7 @@ Without a script the players stay until the server closes. This needs no facts f
 blood run swarm.main -- --server localhost:25565 --bots 100 --name Worker
 ```
 
-Add `--walk` on flat ground to walk ten blocks in a different direction for each player, wait six seconds and come back. The names run from Worker1 to Worker100.
-
-`tools/live swarm` starts its own servers and checks the map, both ends of each walk and what happens when one player is kicked. On Linux it measures 1, 10 and 100 players standing for a minute each. Memory is the highest resident size sampled once a second. A client tick times one player's actions and socket write. Receiving packets runs between ticks. Traffic counts bytes in both directions after joining. Server tick time averages twelve `tick query` readings.
+`tools/live swarm` starts its own servers and checks the map and what happens when one player is kicked. On Linux it measures 1, 10 and 100 players standing for a minute each. Memory is the highest resident size sampled once a second. A client tick times one player's actions and socket write. Receiving packets runs between ticks. Traffic counts bytes in both directions after joining. Server tick time averages twelve `tick query` readings.
 
 Run `python3 live/wire.py` with `TMPDIR` set to a working directory to run the five area cases on the wire. Name `lumber`, `table`, `real-forest`, `walk`, `one` or `hundred` for the other checks. See [the wire notes](docs/wire.md) for what the client understands.
 

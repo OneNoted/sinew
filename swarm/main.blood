@@ -4,6 +4,7 @@ priv const period: u64 = 50000000
 priv const MANY: u64 = 150
 priv const READS: u64 = 65536
 priv const JOINS: u64 = 25000000
+priv const TRIES: u64 = 4
 priv const DOORWAY: u64 = 64
 
 priv struct Options {
@@ -13,7 +14,6 @@ priv struct Options {
     name: str = "Worker"
     stores: Vec<sinew.Pos> = []
     crew: bool = false
-    walk: bool = false
     probe: bool = false
     job: Job = Job {}
     facts: str = ".work/facts.bin"
@@ -43,7 +43,6 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         if arg == "--home" { o.job.home = true; continue }
         if arg == "--wait" { o.wait = true; continue }
         if arg == "--single" { o.single = true; continue }
-        if arg == "--walk" { o.walk = true; continue }
         if arg == "--probe" { o.probe = true; continue }
         if i >= args.len() { return .None }
         if arg == "--server" {
@@ -82,7 +81,7 @@ priv fn options(args: Vec<str>) -> Option<Options> {
     if o.single && o.count > 1 { return .None }
     if o.job.area.is_some() && !(o.job.name is "fell" | "mine" | "clear") { return .None }
     if o.job.name.is_empty() && o.wait { return .None }
-    if !valid(o.job) || o.walk && !o.job.name.is_empty() { return .None }
+    if !valid(o.job) { return .None }
     .Some(move o)
 }
 
@@ -123,7 +122,7 @@ priv fn sample(w: World) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(line.to_str() ?? "invalid map")
 }
 
-priv fn tick(mut b: Bot, now: u64, walk: bool, w: World, mut brain: sinew.Bot, o: Options, mut time: Timing, job: Job) needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
+priv fn tick(mut b: Bot, now: u64, w: World, mut brain: sinew.Bot, o: Options, mut time: Timing, job: Job) needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
     if !(b.phase is .Play) { return }
     if b.pending is .Some(id) && now >= b.accept_at && (!b.active || b.batch > 0 || now - b.accept_at > 2000000000) { accept(mut b, id)? }
     if !b.loaded && b.pending.is_none() && b.positioned && b.view.keys.len() >= 49 && b.batch > 0 && now - b.batch >= 150000000 {
@@ -144,52 +143,41 @@ priv fn tick(mut b: Bot, now: u64, walk: bool, w: World, mut brain: sinew.Bot, o
                 b.finished = true
             } else if (!o.crew || o.wait) && b.tick % 100 == 0 { std.sys.Stdio.eprintln("${b.name} ${state.doing} ${b.x} ${b.y} ${b.z}") }
         }
-    } else if b.loaded {
-        let moving = walk && (b.step < 50 || (b.step >= 170 && b.step < 220))
-        if moving {
-            let sign = if b.step < 50 { 1.0f64 } else { -1.0f64 }
-            b.x += sign * b.dx
-            b.z += sign * b.dz
-        }
-        if moving || b.tick % 20 == 0 {
-            b.out.packet.push_byte(30)
-            position(mut b.out, b.x, b.y, b.z)
-            b.out.packet.push_byte(1)
-            send(mut b.out)?
-        }
-        if walk && b.step < 220 {
-            b.step += 1
-            if b.step == 50 || b.step == 220 {
-                std.sys.Stdio.eprintln("step ${b.step} ${b.name} ${b.x} ${b.y} ${b.z}")
-            }
-        }
+    } else if b.loaded && b.tick % 20 == 0 {
+        b.out.packet.push_byte(30)
+        position(mut b.out, b.x, b.y, b.z)
+        empty(mut b.out, 1)?
     }
     empty(mut b.out, 13)?
+}
+
+priv struct Luck {
+    approached: bool = false
+    stranded: bool = false
+    trapped: bool = false
+    lost: u64 = 0
+    climbs: u64 = 0
+    rests: u64 = 0
 }
 
 priv struct Client {
     bot: Bot
     brain: sinew.Bot = sinew.Bot.new()
     rx: std.bytes.Bytes = std.bytes.Bytes.new()
-    last: u64
+    last: u64 = 0
+    tries: u64 = 0
+    luck: Luck = Luck {}
     visit: Option<u64> = .None
     waiting: bool = false
     crafted: bool = false
-    approached: bool = false
-    stranded: bool = false
-    lost: u64 = 0
-    trapped: bool = false
     landing: bool = false
-    climbs: u64 = 0
     over: bool = false
-    rests: u64 = 0
     way: Vec<sinew.Pos> = []
     lot: Option<u64> = .None
     job: Job = Job {}
     saved: u64 = 0
     since: u64 = 0
     began: u64 = 0
-    retries: u64 = 0
     reviving: bool = false
 }
 
@@ -206,7 +194,7 @@ priv fn eof(rx: std.bytes.Bytes) -> Bad {
     Bad { why: if rx.is_empty() { "connection closed" } else { "cut frame" } }
 }
 
-priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: World, mut stats: Stats, walk: bool, o: Options, mut boxes: Vec<Chest>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { Bad } {
+priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: World, mut stats: Stats, o: Options, mut boxes: Vec<Chest>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { Bad } {
     let now = std.sys.Clock.now()
     if now - c.last > 45000000000 { fail Bad { why: "server timed out" } }
     if now >= c.bot.due {
@@ -230,7 +218,7 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
         if c.bot.finished || stalled(c.bot, now) { empty(mut c.bot.out, 13)? } else {
             c.brain.exchange(mut w.terrain)
             defer c.brain.exchange(mut w.terrain)
-            tick(mut c.bot, now, walk, w, mut c.brain, o, mut stats.time, if o.crew { c.job } else { o.job })?
+            tick(mut c.bot, now, w, mut c.brain, o, mut stats.time, if o.crew { c.job } else { o.job })?
         }
         if o.crew { remember(mut w.ways, mut c, now) }
         let sent = std.sys.Clock.now()
@@ -261,12 +249,62 @@ priv fn close_fd(move fd: Option<std.os.Fd>) needs { std.sys.Net } {
     }
 }
 
+priv fn new_client(o: Options, id: u64) -> Client {
+    let name = if o.single { o.name.clone() } else { "${o.name}${id + 1}" }
+    Client { bot: Bot { name, member: o.crew, calm: o.count > MANY, active: !o.job.name.is_empty(), scene: Scene { alone: o.job.name == "clear" }, view: View { id }, phase: .Closed } }
+}
+
+priv fn enter(mut c: Client, o: Options, now: u64) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Stdio } fails { Bad } {
+    let (id, tries) = (c.bot.view.id, c.tries + 1)
+    c = new_client(o, id)
+    c.tries = tries
+    c.last = now
+    hello(mut c.bot.out, c.bot.name, o.host, o.port)?
+    let fd = connect(o.port) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("Could not connect ${c.bot.name} to the local server.")
+            c.last = now + 2000000000
+            return .None
+        }
+    }
+    c.bot.phase = .Login
+    c.bot.due = now / period * period + id * period / o.count
+    .Some(move fd)
+}
+
+priv fn departs(mut c: Client, mut crew: Crew, mut w: World, reason: str, now: u64) {
+    let _ = w.ways.feet.remove(c.bot.view.id)
+    if !crew.lots.is_empty() {
+        crew.gone += 1
+        release_lot(mut crew, mut c, reason, now)
+        release_visit(mut crew, mut c, reason, false)
+    }
+    c.last = now + 2000000000
+    c.bot.loaded = false
+    c.bot.phase = .Closed
+    leave(mut w, mut c.bot.view)
+}
+
+priv fn dies(mut c: Client, mut crew: Crew, mut w: World, now: u64) {
+    crew.dead += 1
+    c.reviving = true
+    keep_road(mut w.ways, mut c.way)
+    release_lot(mut crew, mut c, "died", now)
+    release_visit(mut crew, mut c, "died", false)
+    c.luck = Luck {}
+    c.brain = sinew.Bot.new()
+}
+
 priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, Bad } {
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer { let _ = try std.sys.Signals.close(move signals) }
     let sockets = Vec.new_linear<Option<std.os.Fd>>()
     defer sockets.drain_with({ move fd => close_fd(move fd) })
-    let clients = Vec.new<Client>()
+    let clients: Vec<Client> = []
+    for id in 0..o.count {
+        clients.push(new_client(o, id))
+        sockets.push_linear(.None)
+    }
     let world = World {}
     if !o.job.name.is_empty() {
         world.facts = load_facts(o.facts)?
@@ -275,20 +313,15 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
     }
     let crew = if o.crew && o.job.area is .Some(a) { if o.job.name == "clear" { shares(a, o.count) } else { order(a) } } else { Crew {} }
     for p in o.stores { crew.boxes.push(Chest { at: p }) }
-    let d = Decoder {}
-    let stats = Stats {}
+    let (d, stats) = (Decoder {}, Stats {})
     let start = std.sys.Clock.now()
-    let notice = start
-    let join = start
-    let alive: u64 = 0
-    let inside: u64 = 0
-    let completed: u64 = 0
-    let revision: u64 = 0
+    let (notice, join) = (start, start)
+    let (alive, inside, completed, revision) = (0u64, 0u64, 0u64, 0u64)
     loop {
         let now = std.sys.Clock.now()
         if std.sys.Signals.try_recv(signals)?.is_some() {
             crew.stop = "Order interrupted."
-            for i in 0..clients.len() {
+            for i in 0..o.count {
                 if clients[i].bot.loaded && sockets.view_linear()[i] is .Some(fd) {
                     let _ = try stop_work(mut clients[i])
                     let _ = try flush(fd, mut clients[i].bot.out, mut stats)
@@ -296,108 +329,53 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
             }
             break
         }
-        if o.crew && crew.started > 0 && now >= notice {
+        if crew.started > 0 && now >= notice {
             progress(crew, clients, world, now)
             notice = now + 5000000000
         }
-        if clients.len() < o.count && now >= join && alive < inside + DOORWAY {
-            let id = clients.len()
-            let angle = 6.283185307179586 * id.to_f64() / o.count.to_f64()
-            let name = if o.single { "${o.name}" } else { "${o.name}${id + 1}" }
-            let bot = Bot { member: o.crew, scene: Scene { alone: o.job.name == "clear" }, calm: o.count > MANY, active: !o.job.name.is_empty(), name: name.clone(), view: View { id }, dx: angle.cos() * 0.2, dz: angle.sin() * 0.2, due: start + (now - start) / period * period + id * period / o.count }
-            hello(mut bot.out, name, o.host, o.port)?
-            match move try connect(o.port) {
-                .Ok(fd) => {
-                    sockets.push_linear(.Some(move fd))
-                    alive += 1
-                }
-                .Err(_) => {
-                    std.sys.Stdio.eprintln("Could not connect $name to the local server.")
-                    bot.phase = .Closed
-                    sockets.push_linear(.None)
-                }
-            }
-            clients.push(Client { bot: move bot, last: now })
-            join = now + JOINS
-        }
-        let next = if clients.len() < o.count && alive < inside + DOORWAY { join } else { now + period }
-        let loaded: u64 = 0
-        for i in 0..clients.len() {
+        let next = now + period
+        let (loaded, hopes) = (0u64, 0u64)
+        for i in 0..o.count {
             if clients[i].bot.phase is .Closed {
-                if o.crew && clients[i].retries < 3 && now >= clients[i].last + 2000000000 && now >= join && alive < inside + DOORWAY {
-                    clients[i].last = now
-                    clients[i].retries += 1
-                    join = now + 100000000
-                    match move try connect(o.port) {
-                        .Ok(fd) => {
-                            let name = clients[i].bot.name.clone()
-                            let retries = clients[i].retries
-                            close_fd(std.mem.replace(mut sockets[i], .Some(move fd)))
-                            let bot = Bot { name: name.clone(), member: true, scene: Scene { alone: o.job.name == "clear" }, calm: o.count > MANY, active: true, view: View { id: i }, due: now }
-                            hello(mut bot.out, name, o.host, o.port)?
-                            clients[i] = Client { bot: move bot, last: now, retries }
-                            alive += 1
-                        }
-                        .Err(_) => ()
-                    }
-                }
+                if clients[i].tries >= (if o.crew { TRIES } else { 1 }) { continue }
+                hopes += 1
+                if alive >= inside + DOORWAY || now < join || now < clients[i].last { continue }
+                join = now + JOINS
+                let fd = enter(mut clients[i], o, now)?
+                if fd.is_some() { alive += 1 }
+                close_fd(std.mem.replace(mut sockets[i], move fd))
                 continue
             }
             if clients[i].bot.due <= now || !clients[i].bot.out.data.is_empty() {
                 let reason = ""
                 if sockets.view_linear()[i] is .Some(fd) {
-                    service_client(fd, mut clients[i], mut d, mut world, mut stats, o.walk && stats.start > 0, o, mut crew.boxes) catch {
+                    service_client(fd, mut clients[i], mut d, mut world, mut stats, o, mut crew.boxes) catch {
                         Bad { why } => { reason = if why.is_empty() { "disconnected" } else { why.clone() } }
                     }
                 }
                 if !reason.is_empty() {
-                    let socket = sockets.take(i) ?? .None
-                    close_fd(move socket)
+                    close_fd(sockets.take(i) ?? .None)
                     if clients[i].bot.finished && clients[i].brain.standing().doing == "done" { completed += 1 }
-                    if o.crew {
-                        let _ = world.ways.feet.remove(i)
-                        crew.gone += 1
-                        release_lot(mut crew, mut clients[i], reason, now)
-                        release_visit(mut crew, mut clients[i], reason, false)
-                        clients[i].last = now
-                        clients[i].bot.loaded = false
-                        clients[i].reviving = false
-                    }
-                    clients[i].bot.phase = .Closed
-                    leave(mut world, mut clients[i].bot.view)
+                    departs(mut clients[i], mut crew, mut world, reason, now)
                     alive -= 1
                     std.sys.Stdio.eprintln("left ${clients[i].bot.name} teleports ${clients[i].bot.teleports} corrections ${clients[i].bot.corrections} remaining $alive $reason")
                     continue
                 }
             }
-            if o.crew && clients[i].bot.v.flags & marrow.PLAYER_FLAG_DEAD != 0 && !clients[i].reviving {
-                crew.dead += 1
-                clients[i].reviving = true
-                keep_road(mut world.ways, mut clients[i].way)
-                clients[i].stranded = false
-                clients[i].trapped = false
-                clients[i].lost = 0
-                clients[i].climbs = 0
-                clients[i].rests = 0
-                clients[i].approached = false
-                release_lot(mut crew, mut clients[i], "died", now)
-                release_visit(mut crew, mut clients[i], "died", false)
-                clients[i].brain = sinew.Bot.new()
-            }
-            if clients[i].bot.loaded {
-                loaded += 1
-                if clients[i].bot.v.flags & marrow.PLAYER_FLAG_DEAD == 0 { clients[i].reviving = false }
-            }
+            let dead = clients[i].bot.v.flags & marrow.PLAYER_FLAG_DEAD != 0
+            if o.crew && dead && !clients[i].reviving { dies(mut clients[i], mut crew, mut world, now) }
+            if clients[i].bot.loaded { loaded += 1; clients[i].reviving = dead }
             next = std.num.min(next, clients[i].bot.due)
         }
         inside = loaded
-        if clients.len() == o.count && alive == 0 && (!o.crew || !clients.any({ c => c.retries < 3 })) { break }
+        if hopes > 0 && alive < inside + DOORWAY { next = std.num.min(next, join) }
+        if alive == 0 && hopes == 0 { break }
         if o.crew && now >= crew.next {
             world.ways.cuts.retain { cut => cut.until > now }
             world.ways.last = crew.divided && !crew.lots.any({ l => available(l, usable(clients)) })
         }
         if o.crew && stats.start != 0 && dispatch(mut crew, mut clients, world, o, now)? { break }
-        if stats.start == 0 && clients.len() == o.count && alive == loaded {
+        if stats.start == 0 && alive == loaded && !clients.any({ c => c.tries == 0 }) {
             stats.start = std.sys.Clock.now()
             stats.bytes = 0
             std.sys.Stdio.eprintln("ready $alive join_ms ${(stats.start - start) / 1000000} chunks ${world.chunks.len()} decoded ${world.decoded} shared ${world.shared}")
@@ -422,7 +400,7 @@ priv fn run(o: Options) needs { std.sys.Signals, std.sys.Fs, std.sys.Net, std.sy
 pub fn main() -> u8 needs { std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net } {
     let .Some(o) = options(std.os.args()) else {
         std.sys.Stdio.eprintln("Usage: swarm fell|mine [ore]|clear --area \"x y z x y z\" [--store \"x y z\"]... [--bots 1..1024] [--server localhost:25565]")
-        std.sys.Stdio.eprintln("       swarm --server localhost:25565 [--bots 1..1024] [--name Worker] [--walk] [--probe] [--script fell|mine|collect|craft|lumber|goto|spread] [--area \"x y z x y z\"] [--to \"x y z\"] [--item name] [--count n] [--store \"x y z\"] [--home] [--facts file] [--wait]")
+        std.sys.Stdio.eprintln("       swarm --server localhost:25565 [--bots 1..1024] [--name Worker] [--probe] [--script fell|mine|collect|craft|lumber|goto|spread] [--area \"x y z x y z\"] [--to \"x y z\"] [--item name] [--count n] [--store \"x y z\"] [--home] [--facts file] [--wait]")
         return 2
     }
     if o.check {

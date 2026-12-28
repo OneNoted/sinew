@@ -84,7 +84,7 @@ priv fn follow(way: [sinew.Pos], shut: Set<sinew.Pos>, from: sinew.Pos, target: 
 
 priv fn descend(mut crew: Crew, clients: Vec<Client>, w: World, i: u64, target: sinew.Pos) -> Vec<sinew.Pos> {
     let from = location(clients[i].bot)
-    if clients[i].lost == 0 && (from.y <= target.y + 4 || !under_sky(w, from)) { return [] }
+    if clients[i].luck.lost == 0 && (from.y <= target.y + 4 || !under_sky(w, from)) { return [] }
     let door = entrance(w, crew.doors, from, target, target)
     if door is .None { door = entrance(w, crew.doors, from, target, from) }
     let least = if door is .Some(d) { d.1 } else { 1.0e20 }
@@ -122,11 +122,11 @@ priv fn walled_in(reason: str) -> bool {
 }
 
 priv fn climbed(mut c: Client, reason: str, now: u64) {
-    if reason == "done" { c.climbs = 0; return }
-    c.climbs += 1
-    c.trapped = true
-    c.rests = now + 10000000000
-    if c.climbs > 3 { c.stranded = true; c.trapped = false }
+    if reason == "done" { c.luck.climbs = 0; return }
+    c.luck.climbs += 1
+    c.luck.trapped = true
+    c.luck.rests = now + 10000000000
+    if c.luck.climbs > 3 { c.luck.stranded = true; c.luck.trapped = false }
 }
 
 priv const NOT_THE_PIECE: [str; 7] = ["I am shut in", "water carries me off", "a player is in the way", "a player needs this block", "died", "time limit", "shift"]
