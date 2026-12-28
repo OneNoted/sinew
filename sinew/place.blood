@@ -51,8 +51,7 @@ priv fn puts(mut bot: Bot, at: Pos, tower: bool) needs { Body } {
 fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
     let feet = bot.tick.now.feet
     let here = if tower && bot.tick.now.on_ground { stands(bot) } else { pos_of(feet) }
-    let floats = afloat(bot)
-    let below = if floats && bot.tick.now.target is .Some(t) && t.x == here.x && t.z == here.z { t.up() } else { here }
+    let below = if !bot.tick.now.on_ground && bot.tick.now.target is .Some(t) && t.x == here.x && t.z == here.z { t.up() } else { here }
     let cell = bot.kit.hands.fill ?? below
     if bot.tick.now.on_ground {
         if bot.kit.hands.fill is .Some(f) {
@@ -84,7 +83,7 @@ fn step_up(mut bot: Bot, slot: u32, tower: bool) -> Step<bool> needs { Body } {
         if seen { bot.tick.press(marrow.ACTION_ATTACK) }
         return .More { why: "clearing the ground under my feet" }
     }
-    if floats { bot.tick.press(marrow.ACTION_JUMP) }
+    if afloat(bot) { bot.tick.press(marrow.ACTION_JUMP) }
     if feet.y >= cell.y.to_f64() + 1.0 && bot.kit.ground.room(cell) is .Open | .Water && bot.tick.ticks % 2 == 0 { puts(mut bot, cell, tower) }
     .More { why: "going up" }
 }
