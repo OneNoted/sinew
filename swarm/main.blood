@@ -150,7 +150,7 @@ priv fn sample(w: World) needs { std.sys.Stdio } {
 
 priv fn tick(mut b: Bot, now: u64, w: World, mut brain: sinew.Bot, o: Options, mut time: Timing, job: Job) needs { std.sys.Clock, std.sys.Stdio } fails { Bad } {
     if !(b.phase is .Play) { return }
-    if b.pending is .Some(id) && now >= b.accept_at && (!b.active || b.batch > 0 || now - b.accept_at > 2000000000) { accept(mut b, id)? }
+    if b.pending is .Some(id) && now >= b.accept_at && (b.batch > 0 || now - b.accept_at > 2000000000) { accept(mut b, id)? }
     if !b.loaded && b.pending.is_none() && b.positioned && b.view.keys.len() >= 49 && b.batch > 0 && now - b.batch >= 150000000 {
         empty(mut b.out, 44)?
         b.loaded = true
