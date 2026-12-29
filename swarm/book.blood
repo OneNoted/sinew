@@ -105,7 +105,7 @@ priv fn display(book: Book, f: Facts, mut r: std.bytes.Reader, depth: u32) -> (u
     if kind == 5 {
         let s = Stack { id: number(mut r)?, count: bounded(mut r, 99)?.to_u32() }
         patch(mut r, book.spells, mut s)?
-        if s.odd { fail Bad { why: ODD } }
+        if s.odd > 0 { fail Bad { why: ODD } }
         return (item_key(f, s.id), s.count)
     }
     if kind == 6 { let items = ingredient(book, f, mut r)?; return (items.get(0) ?? 0, 1) }

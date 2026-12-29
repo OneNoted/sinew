@@ -1,6 +1,7 @@
 import base64
 import calendar
 import hashlib
+import http.client
 import json
 import time
 import urllib.error
@@ -74,3 +75,5 @@ class Account:
             return f"Mojang answered {no.code}"
         except OSError:
             return "Mojang does not answer"
+        except (http.client.HTTPException, KeyError, TypeError, ValueError):
+            return "Mojang gave an answer I do not know"

@@ -44,15 +44,15 @@ def enchant(g):
     """Enchants a sword and a book and says why the axe has to wait."""
     g.flat()
     g.tell("clear Dev", "setblock 0 151 5 enchanting_table", "fill -2 151 7 2 152 7 bookshelf", "fill -2 151 3 -2 152 7 bookshelf", "fill 2 151 3 2 152 7 bookshelf", "xp set Dev 31 levels")
-    for slot, (item, number) in enumerate({"diamond_sword": 1, "book": 3, "iron_axe": 1, "lapis_lazuli": 20}.items()):
+    for slot, (item, number) in enumerate({"diamond_sword": 1, "book": 3, "iron_axe": 1, "lapis_lazuli": 4}.items()):
         g.give(slot, item, number)
     g.play()
     said = g.finish(60)
     g.check("the script finished", said.endswith(": done"), said)
     bag, raw = g.bag(), g.ask("data get entity Dev Inventory", r"entity data: (\[.*\])").group(1)
     g.check("the sword is enchanted", re.search(r'"minecraft:enchantments": \{[^}]+\}\}, count: 1, Slot: \S+ id: "minecraft:diamond_sword"', raw), raw[-600:])
-    g.check("one book too, and nothing got lost", bag.get("enchanted_book") == 1 and bag.get("book") == 2 and bag.get("iron_axe") == 1 and bag.get("lapis_lazuli") == 16, bag)
-    g.check("he says why the axe has to wait", any("level" in line for line in g.chat()), g.chat())
+    g.check("one book too, and nothing got lost", bag.get("enchanted_book") == 1 and bag.get("book") == 2 and bag.get("iron_axe") == 1 and "lapis_lazuli" not in bag, bag)
+    g.check("he says why the axe has to wait", [line.split(",")[0] for line in g.chat()] == ["no offer needs 31 levels", "no lapis_lazuli in the bag"], g.chat())
 
 
 @case("live.sailor", light=True)
@@ -89,8 +89,8 @@ def horse(g):
 def chores(g):
     """Dresses, throws things away, shears a sheep and sleeps until morning."""
     g.flat()
-    g.tell("clear Dev", "setblock 4 151 5 red_bed[part=foot,facing=south]", "setblock 4 151 6 red_bed[part=head,facing=south]", "summon sheep -3.5 151 5.5 {NoAI:1b,Color:0b}", "gamerule advance_time true", "time set 13000")
-    for slot, (item, number) in enumerate({"dirt": 30, "gravel": 64, "shears": 1}.items()):
+    g.tell("clear Dev", "setblock 4 151 5 red_bed[part=foot,facing=south]", "setblock 4 151 6 red_bed[part=head,facing=south]", "summon sheep -3.5 151 5.5 {NoAI:1b,Color:0b}", "summon cow 7.5 151 7.5 {NoAI:1b}", "gamerule advance_time true", "time set 13000")
+    for slot, (item, number) in enumerate({"dirt": 30, "gravel": 64, "shears": 1, "bucket": 1}.items()):
         g.give(slot, item, number)
     g.tell("item replace entity Dev inventory.3 with iron_chestplate", "item replace entity Dev inventory.4 with shield")
     g.play()
@@ -100,6 +100,7 @@ def chores(g):
     bag = g.bag()
     g.check("twenty dirt are left and no gravel", bag.get("dirt") == 20 and "gravel" not in bag, bag)
     g.check("the sheep is shorn", "1b" in g.ask("data get entity @e[type=sheep,limit=1] Sheared", r"entity data: (\S+)").group(1))
+    g.check("the last thing he did was to milk the cow", bag.get("milk_bucket") == 1, bag)
     g.check("he said good morning", "good morning" in g.chat(), g.chat())
 
 
@@ -116,16 +117,18 @@ def fishing(g):
 
 @case("live.traveller", light=True)
 def nether(g):
-    """Digs, walks and builds in the nether."""
+    """Goes to the nether in the middle of a script, and digs, walks and builds there."""
     g.flat()
     g.tell("clear Dev")
     g.give(0, "iron_pickaxe")
     there = "execute in the_nether run"
     g.tell(f"{there} forceload add -16 -16 16 16")
     time.sleep(3)
-    g.tell(f"{there} fill -12 99 -12 12 100 12 netherrack", f"{there} fill -12 101 -12 12 106 12 air", f"{there} tp Dev 0.5 101 0.5")
-    time.sleep(4)
+    g.tell(f"{there} fill -12 99 -12 12 100 12 netherrack", f"{there} fill -12 101 -12 12 106 12 air")
+    time.sleep(1)
     g.play()
+    time.sleep(1)
+    g.tell(f"{there} tp Dev 0.5 101 0.5")
     said = g.finish(60)
     g.check("the script finished", said.endswith(": done"), said)
     x, y, z = g.where()

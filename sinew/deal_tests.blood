@@ -54,3 +54,53 @@ test "he throws away as much as he is told" {
         assert g.carries("dirt") == 0 && g.hands_off()
     }
 }
+
+test "with a full bag he does not trade, because the rest of the emeralds would fall on the ground" {
+    let g = Stage.flat()
+    defer g.close()
+    g.give(0, "emerald", 64)
+    for i in 1..36u32 { g.give(i, "dirt", 64) }
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let _ = g.villager(at(3, 64, 4), [("emerald", 1, "bread", 6, 9)])
+        assert plays(mut g, 400) { bot => try bot.trade("bread", 6) } == "test: gave up, the bag is full, no room for bread"
+        g.run(5) { => play("other") { _ => .Ok(()) } }
+        assert g.carries("emerald") == 64 && g.carries("bread") == 0 && !menu_open(g.sim)
+    }
+}
+
+test "a bucket on a cow is used also when it is the last thing he does" {
+    let g = Stage.flat()
+    defer g.close()
+    g.give(5, "bucket", 1)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        let boat = g.vehicle("oak_boat", at(2, 64, 3))
+        assert plays(mut g, 200) { bot => try bot.interact(boat, "bucket") } == "test: done"
+        assert riding() == .Some(boat.id) && g.slot == 5
+    }
+}
+
+test "he puts on armour and takes the shield into the other hand" {
+    let g = Stage.flat()
+    defer g.close()
+    g.give(12, "iron_chestplate", 1)
+    g.give(3, "shield", 1)
+    g.give(38, "leather_chestplate", 1)
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        assert plays(mut g, 200) { bot => try { bot.wear("iron_chestplate")?; bot.wear("shield")? } } == "test: done"
+        assert Body.player_slot_get(ME, 38).key.bits == hash_of("iron_chestplate") && shield() && g.carries("leather_chestplate") == 1
+    }
+}
+
+test "he does not lie down where beds explode, and stays out of the way of a wall" {
+    let g = Stage.flat()
+    defer g.close()
+    g.put("red_bed", at(2, 64, 3))
+    provide { marrow.SimHost(g.sim), Body.Live } {
+        g.sim.with_mutex { st => st.dim = -1 }
+        assert plays(mut g, 20) { bot => try bot.sleep() } == "test: gave up, I only sleep in the overworld, a bed explodes elsewhere"
+        g.sim.with_mutex { st => st.dim = 0 }
+        g.build("stone", at(-3, 64, 6), at(3, 66, 6))
+        let horse = g.vehicle("horse", at(0, 64, 4))
+        assert plays(mut g, 200) { bot => try { bot.ride(horse)?; bot.steer(at(0, 64, 20))? } }.contains("stone is in the way at 0 64")
+    }
+}

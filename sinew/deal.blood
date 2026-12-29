@@ -28,12 +28,17 @@ fn touch(mut bot: Bot, who: u64) -> Step<bool> needs { Body } {
 pub fn Bot.interact(mut bot: Bot, who: Entity, with: str = "") needs { Body } fails { Stop } {
     let _ = bot.work<bool>("use $with on ${who.id}", 600) { bot =>
         if bot.fresh { bot.kit.hands.start() }
+        if bot.kit.hands.busy > 0 { return if bot.run.ticks > bot.kit.hands.until { .Done { value: true } } else { .More { why: "using $with" } } }
         let hand = if with == "" { safer_hand(mut bot) } else {
             let .Some(slot) = bot.items(with).slot() else { return .Failed { kind: .Missing, why: "no $with in the bag" } }
             in_hand(mut bot, slot)
         }
         if hand is .Some(why) { return .More { why } }
-        touch(mut bot, who.id)
+        let step = touch(mut bot, who.id)
+        if !(step is .Done { .. }) { return step }
+        bot.kit.hands.busy = 1
+        bot.kit.hands.until = bot.run.ticks + 3
+        .More { why: "using $with" }
     }?
 }
 
@@ -49,7 +54,8 @@ pub struct Deal {
 /// `bot.trade("bread", 6)` buys, and `bot.trade("emerald", 10)` sells whatever a villager gives emeralds for.
 pub fn Bot.trade(mut bot: Bot, item: str, count: u32 = 1, o: Deal = Deal {}) needs { Body } fails { Stop } {
     let _ = bot.part<bool>("trade $count $item") { bot =>
-        if bot.count(item)? >= count { return true }
+        let have = bot.drive<u32>("have $item", 1) { bot => .Done { value: bot.items(item).charmed(o.spell) } }?
+        if have >= count { return true }
         let people: Vec<Entity> = if o.with is .Some(e) { [e] } else { bot.traders()? }
         let reason: str = if o.spell == "" { "nobody here sells $item" } else { "nobody here sells $item with ${o.spell}" }
         for who in people {
@@ -57,7 +63,10 @@ pub fn Bot.trade(mut bot: Bot, item: str, count: u32 = 1, o: Deal = Deal {}) nee
                 Stop.Trouble { why, .. } => { bot.close_screen()?; reason = why.clone(); continue },
                 _ => ?,
             }
-            let why = bot.attend<str>("buy $item", 1200) { bot => buy(mut bot, item, count, o.spell) }?
+            let why = bot.attend<str>("buy $item", 1200) { bot => buy(mut bot, item, count, o.spell) } catch {
+                Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
+                _ => ?,
+            }
             bot.close_screen()?
             if why == DONE { return true }
             if why != NOTHING { reason = why }
@@ -99,19 +108,20 @@ priv fn buy(mut bot: Bot, item: str, count: u32, spell: str) -> Step<str> needs 
     if m.slot_count != 39 || Body.menu_slots(mut slots) != 39 { return .More { why: "looking at the offers" } }
     let (items, held) = (bot.items(item), Body.menu_carried())
     let mine = if held.amount > 0 { held.amount.to_u32() } else { 0 }
-    let have = items.count() + (if items.has(held.key.bits) { mine } else { 0 })
-    if mine == 0 && have >= count { return .Done { value: DONE } }
+    let have = items.charmed(spell) + (if items.has(held.key.bits) { mine } else { 0 })
     if bot.tick.count > 0 { bot.tick.count -= 1; return .More { why: "trading for $item" } }
     bot.tick.count = 4
+    if mine == 0 && have >= count { return if comes_back(m.container_id, slots, 2) { .Done { value: DONE } } else { .More { why: "taking the rest back" } } }
+    let full = "the bag is full, no room for $item"
     let ready = slots[2].amount > 0 && items.has(slots[2].key.bits) && (spell == "" || carries_spell(2, spell))
     let most = if Body.menu_item_details(2) is .Some(d) { d.max_stack.to_i64() } else { 64 }
     if mine > 0 && (have >= count || !ready || held.key.bits != slots[2].key.bits || held.amount + slots[2].amount > most) {
-        let .Some(i) = free_slot(slots, 3, 39, held.key.bits) else { return .Failed { kind: .Full, why: "the bag is full, no room for $item" } }
+        let .Some(i) = free_slot(slots, 3, 39, held.key.bits) else { return .Failed { kind: .Full, why: full } }
         let _ = Body.menu_click(m.container_id, i.to_i32(), 0, marrow.MENU_CLICK_PICKUP)
         return .More { why: "putting $item into the bag" }
     }
     if ready {
-        if !items.room() { return .Failed { kind: .Full, why: "the bag is full, no room for $item" } }
+        if !spare_room(slots, 3, 2, slots[2], mine) { return .Failed { kind: .Full, why: full } }
         bot.kit.hands.busy = 0
         bot.kit.hands.item = 0
         let _ = Body.menu_click(m.container_id, 2, 0, marrow.MENU_CLICK_PICKUP)
@@ -126,7 +136,7 @@ priv fn buy(mut bot: Bot, item: str, count: u32, spell: str) -> Step<str> needs 
         bot.kit.hands.busy = 0
     }
     let (best, why) = choose_offer(bot, items, item)
-    let .Some(i) = best else { return .Done { value: why } }
+    let .Some(i) = best else { return if comes_back(m.container_id, slots, 2) { .Done { value: why } } else { .More { why: "taking the rest back" } } }
     bot.kit.hands.item = i + 1
     let _ = Body.menu_select_trade(m.container_id, i.to_u32())
     .More { why: "asking for $item" }
@@ -163,6 +173,35 @@ priv fn in_menu(item: u64) -> u32 needs { Body } {
     let _ = Body.menu_slots(mut slots)
     let sum: u32 = 0
     for s in slots { if s.amount > 0 && s.key.bits == item { sum += s.amount.to_u32() } }
+    sum
+}
+
+fn comes_back(menu: i32, slots: [marrow.StackHandle], first: u64) -> bool needs { Body } {
+    for i in 0..first { if slots[i].amount > 0 { let _ = Body.menu_click(menu, i.to_i32(), 0, marrow.MENU_CLICK_QUICK_MOVE); return false } }
+    true
+}
+
+fn spare_room(slots: [marrow.StackHandle], bag: u64, lent: u64, item: marrow.StackHandle, held: u32) -> bool needs { Body } {
+    let (free, owed): (u64, u64) = (0, 0)
+    for i in bag..slots.len() {
+        if slots[i].amount <= 0 { free += 1; continue }
+        let most = if Body.menu_item_details(i.to_u32()) is .Some(d) { d.max_stack.to_i64() } else { 64 }
+        if slots[i].key.bits == item.key.bits && slots[i].amount + held.to_i64() + item.amount <= most { return true }
+    }
+    for i in 0..lent { if slots[i].amount > 0 { owed += 1 } }
+    free > owed
+}
+
+fn Items.charmed(items: Items, spell: str) -> u32 needs { Body } {
+    if spell == "" { return items.count() }
+    let sum: u32 = 0
+    for slot in 0..36u16 {
+        let s = Body.player_slot_get(ME, slot)
+        if s.amount <= 0 || !items.has(s.key.bits) { continue }
+        let all: [marrow.ItemEnchantment; 16] = [marrow.item_enchantment_empty(); 16]
+        let n = Body.player_item_enchantments(ME, slot, mut all).to_u64()
+        for e in all[..std.num.min(n, 16)] { if e.hash == hash_of(spell) { sum += s.amount.to_u32() } }
+    }
     sum
 }
 

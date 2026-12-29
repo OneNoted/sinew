@@ -48,11 +48,9 @@ priv fn charm(mut bot: Bot, item: str, o: Magic) -> Step<bool> needs { Body } {
     if bot.tick.count > 0 { bot.tick.count -= 1; return .More { why: "enchanting $item" } }
     bot.tick.count = 4
     let (lapis, items) = (hash_of("lapis_lazuli"), bot.items(item))
-    if bot.tick.phase == 2 {
-        if slots[0].amount <= 0 { return .Done { value: true } }
-        if !room_for(slots[0].key.bits) { return .Failed { kind: .Full, why: "the bag is full, no room for $item" } }
-        let _ = Body.menu_click(m.container_id, 0, 0, marrow.MENU_CLICK_QUICK_MOVE)
-        return .More { why: "taking $item back" }
+    if bot.tick.phase == 2 || slots[0].amount > 0 && changed(slots[0], items) {
+        bot.tick.phase = 2
+        return if comes_back(m.container_id, slots, 2) { .Done { value: true } } else { .More { why: "taking $item back" } }
     }
     if slots[0].amount <= 0 || slots[1].amount <= 0 {
         bot.kit.hands.busy += 1
@@ -63,7 +61,6 @@ priv fn charm(mut bot: Bot, item: str, o: Magic) -> Step<bool> needs { Body } {
         }
         return .More { why: "putting $item on the table" }
     }
-    if changed(slots[0], items) { bot.tick.phase = 2; return .More { why: "taking $item back" } }
     let costs: [i32; 10] = [0; 10]
     if Body.menu_data(mut costs) < 3 || costs[0] + costs[1] + costs[2] == 0 {
         bot.kit.hands.wrong += 1
@@ -76,7 +73,7 @@ priv fn charm(mut bot: Bot, item: str, o: Magic) -> Step<bool> needs { Body } {
         if costs[i] > level { why = "this needs level ${costs[i]}, I have $level" } else if slots[1].amount <= i.to_i64() { why = "this needs ${i + 1} lapis_lazuli" } else { row = .Some(i) }
     }
     let .Some(i) = row else { return .Failed { kind: .Missing, why } }
-    bot.tick.phase = 1
+    if !spare_room(slots, 2, 1, marrow.stack_handle_empty(), 0) { return .Failed { kind: .Full, why: "the bag needs two free slots to take $item back" } }
     bot.kit.hands.spent += 1
     if bot.kit.hands.spent > 5 { return .Failed { kind: .Refused, why: "the table does not enchant $item" } }
     bot.tick.count = 8

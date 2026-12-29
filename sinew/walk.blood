@@ -599,6 +599,7 @@ pub fn Bot.follow(mut bot: Bot, who: Entity, ticks: u32 = 0) needs { Body } fail
     let _ = bot.drive<bool>("follow", limit) { bot =>
         if ticks > 0 && bot.tick.ticks >= ticks { return .Done { value: true } }
         if bot.shuts() { return .More { why: "closing the screen" } }
+        if bot.gets_off() { return .More { why: "getting off" } }
         match walk(mut bot, .Beside { who: who.id, within: 3 }) {
             .Failed { kind, why } => .Failed { kind, why },
             .More { why } => .More { why },

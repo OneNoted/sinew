@@ -183,7 +183,7 @@ fn Bot.attend<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) 
 
 @inline
 fn Bot.work<T: std.Json>(mut bot: Bot, name: str, limit: u32, body: (mut Bot) -> Step<T>) -> T needs { Body } fails { Stop } {
-    bot.attend<T>(name, limit) { bot => if bot.shuts() { .More { why: "closing the screen" } } else if bot.gets_off() { bot.doing = ""; .More { why: "getting off" } } else { body(mut bot) } }?
+    bot.attend<T>(name, limit) { bot => if bot.shuts() { .More { why: "closing the screen" } } else if bot.fresh && bot.gets_off() { bot.doing = ""; .More { why: "getting off" } } else { body(mut bot) } }?
 }
 
 priv fn rewind(mut bot: Bot) {

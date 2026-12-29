@@ -47,7 +47,8 @@ def read_session(lines):
 
 
 def play(order, account, write, stopping):
-    delay = 5
+    delay, bots = 5, []
+    threading.Thread(target=lambda: (stopping.wait(), [bot.send_signal(signal.SIGINT) for bot in bots if bot.poll() is None]), daemon=True).start()
     while not stopping.is_set():
         began, last = time.monotonic(), ""
         name = ["--session", "--name", account.name] if account else ["--single", "--name", order["name"]]
@@ -61,7 +62,9 @@ def play(order, account, write, stopping):
                     bot.stdin.flush()
 
         threading.Thread(target=answer, daemon=True).start()
-        threading.Thread(target=lambda: (stopping.wait(), bot.poll() is None and bot.send_signal(signal.SIGINT)), daemon=True).start()
+        bots[:] = [bot]
+        if stopping.is_set():
+            bot.send_signal(signal.SIGINT)
         for line in bot.stderr:
             line = line.rstrip()
             end = FINAL.match(line)
@@ -73,13 +76,15 @@ def play(order, account, write, stopping):
                 last = line.split(" ", 8)[-1]
             elif not re.match(r"facts |ready |ticks |mean_ns |loaded |All connections|\d+ of \d+ jobs", line):
                 write(line)
-        bot.wait()
+        if bot.wait() == 2:
+            write("The player could not be started with this name and server.")
+            return 1
         if stopping.is_set():
             break
         if any(word in last.lower() for word in ("banned", "whitelist", "white-list", "outdated", "incompatible", "duplicate_login", "refused", "requires")):
             write(f"The server does not let me in: {last}")
             return 1
-        delay = 5 if time.monotonic() - began > 300 else min(delay * 2, 300)
+        delay = 10 if time.monotonic() - began > 600 else min(delay * 2, 300)
         write(f"{last or 'The connection is gone.'} Trying again in {delay} seconds.")
         stopping.wait(delay)
     write("Stopped.")

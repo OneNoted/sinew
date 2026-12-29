@@ -84,8 +84,8 @@ test "an item he cannot read hides only what comes behind it, and he stays" {
     let r = std.bytes.Reader.new(raw.view_of())
     menu(mut m, [], 19, mut r)?
     assert known == 3 && m.bag.len() == 46
-    assert m.bag[0].id == 7 && m.bag[0].count == 2 && !m.bag[0].odd
-    assert m.bag[1].id == 8 && m.bag[2].id == 9 && m.bag[2].count == 3 && m.bag[2].odd
+    assert m.bag[0].id == 7 && m.bag[0].count == 2 && m.bag[0].odd == 0
+    assert m.bag[1].id == 8 && m.bag[2].id == 9 && m.bag[2].count == 3 && m.bag[2].odd == 121 && m.strange == 121 && m.bag[45].handle(Facts {}).amount == 1
 }
 
 test "only a player with an account leaves this computer" {
@@ -95,5 +95,6 @@ test "only a player with an account leaves this computer" {
         ("--server play.example.org:25565 --address 203.0.113.5:25565", false), ("--session --server play.example.org:25565", false),
         ("--session --server play.example.org:25565 --address 203.0.113.5:25565", true), ("--session --server a:25565 --address [2001:db8::5]:25565", true),
         ("--session --bots 2 --server localhost:25565", false),
+        ("--single --name SixteenLetters16", true), ("--single --name SeventeenLetters1", false), ("--name SixteenLetters16", false),
     ] { assert options(words.split(" ")).is_some() == fine }
 }

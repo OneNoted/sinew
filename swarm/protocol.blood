@@ -32,6 +32,7 @@ priv struct Bot {
     held: bool = false
     voice: Voice = Voice {}
     lines: Vec<str> = []
+    strange: u32 = 0
     x: f64 = 0.0
     y: f64 = 0.0
     z: f64 = 0.0
@@ -261,12 +262,14 @@ priv fn packet(mut w: World, mut b: Bot, data: [u8], now: u64) fails { Bad } {
             b.positioned = false
             b.pending = .None
             b.batch = 0
-            if id == 85 { dimension(mut w, mut b, mut r, false)?; b.v = healthy(); b.respawn = false; b.hand = Hand {}; b.scene.entities.clear(); b.menu.hide() }
-            else { b.v = healthy(); b.hand = Hand {}; b.scene = Scene { alone: b.scene.alone }; b.menu = Menu {}; b.book = Book {}; b.voice = Voice {}; empty(mut b.out, 16)?; configure(mut b)? }
+            if id == 85 { dimension(mut w, mut b, mut r, false)?; b.v = healthy(); b.respawn = false; b.hand = kept_hand(b); b.scene.entities.clear(); b.menu.hide() }
+            else { b.v = healthy(); b.hand = kept_hand(b); b.scene = Scene { alone: b.scene.alone }; b.menu = Menu {}; b.book = Book {}; b.voice = Voice {}; empty(mut b.out, 16)?; configure(mut b)? }
         }
         _ => ()
     }
 }
+
+priv fn kept_hand(b: Bot) -> Hand { if b.member { Hand {} } else { Hand { start: b.hand.start, setup: b.hand.setup, seq: b.hand.seq, acked: b.hand.seq } } }
 
 priv const HASTE: u64 = 2
 

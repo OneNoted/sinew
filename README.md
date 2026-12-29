@@ -191,7 +191,7 @@ tools/light cookbook.woodcutter --server play.example.org --account
 
 It takes your own scripts as they are. With `--account` PrismLauncher logs in and starts the program in place of the game. A small helper then tells Mojang about the join. The program that plays never gets to see your login. One account is one player at a time.
 
-Before it joins a server on another computer it asks once whether you are allowed to run a bot there. After a kick or a lost connection it comes back and goes on, with the same waits as `tools/alone`. Ctrl C stops it.
+Before it joins a server on another computer it asks once whether you are allowed to run a bot there. After a kick or a lost connection it comes back with the same waits as `tools/alone` and starts the script over. What the bag already holds still counts, but a script that throws something away does it again. Ctrl C stops it.
 
 It plays in the nether and the end too, signs its chat for the servers that want that, and rows boats. What it cannot do yet: steer a horse, it can only sit on one.
 

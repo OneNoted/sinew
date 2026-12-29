@@ -71,6 +71,7 @@ priv fn own_bag(mut bot: Bot) -> Option<marrow.MenuInfo> needs { Body } {
 /// Sleeps until he wakes up, in the nearest bed within 32 blocks or in the one at a place.
 pub fn Bot.sleep(mut bot: Bot, at: Option<Pos> = .None) needs { Body } fails { Stop } {
     let _ = bot.part<bool>("sleep") { bot =>
+        let _ = bot.drive<bool>("where the bed is", 1) { bot => if bot.kit.dim == 0 { .Done { value: true } } else { .Failed { kind: .Danger, why: "I only sleep in the overworld, a bed explodes elsewhere" } } }?
         let bed = if at is .Some(p) { p } else { bot.find("*_bed")?.at }
         bot.goto(near(bed, 2))?
         let _ = bot.work<bool>("lie down at ${bed.text()}", 2400) { bot =>
@@ -87,7 +88,11 @@ pub fn Bot.sleep(mut bot: Bot, at: Option<Pos> = .None) needs { Body } fails { S
 pub fn Bot.fish(mut bot: Bot, count: u32 = 1) needs { Body } fails { Stop } {
     let _ = bot.part<bool>("fish $count") { bot =>
         for i in 0..count {
-            let _ = bot.work<bool>("catch ${i + 1}", 2400) { bot => angle_for(mut bot) }?
+            let _ = bot.drive<bool>("catch ${i + 1}", 2400) { bot =>
+                if bot.shuts() { return .More { why: "closing the screen" } }
+                if bot.fresh && bot.gets_off() { bot.doing = ""; return .More { why: "getting off" } }
+                angle_for(mut bot)
+            }?
             bot.wait(20)?
         }
         true
@@ -100,20 +105,23 @@ priv fn angle_for(mut bot: Bot) -> Step<bool> needs { Body } {
     if bot.fresh { bot.kit.hands.start() }
     let .Some(slot) = slot_with(hash_of("fishing_rod")) else { return .Failed { kind: .Missing, why: "no fishing_rod in the bag" } }
     if in_hand(mut bot, slot) is .Some(why) { return .More { why } }
-    let float = around(bot, "fishing_bobber", Search { radius: 12, height: 8 }).get_cloned(0)
+    let floats = around(bot, "fishing_bobber", Search { radius: 16, height: 16 })
     if bot.kit.hands.until == 0 {
-        if float.is_some() { bot.tick.tap(marrow.ACTION_USE); bot.kit.hands.until = bot.run.ticks + 10; return .More { why: "pulling the line in" } }
         let .Some(water) = pond(mut bot) else { return .Failed { kind: .Missing, why: "no open water within 6 blocks" } }
         bot.tick.look(marrow.Vec3d { y: water.y.to_f64() + 1.6, ..water.middle() })
         bot.tick.phase += 1
         if bot.tick.phase < 5 || !calm(bot) { return .More { why: "looking at the water" } }
         bot.tick.tap(marrow.ACTION_USE)
         bot.tick.phase = 0
+        bot.kit.hands.lost.clear()
+        for f in floats { bot.kit.hands.lost.push(f.id) }
         bot.kit.hands.until = bot.run.ticks + 40
         return .More { why: "casting the line" }
     }
     if bot.run.ticks < bot.kit.hands.until { return .More { why: "waiting for a bite" } }
-    let .Some(f) = float else { bot.kit.hands.until = 0; bot.kit.hands.wrong += 1; return if bot.kit.hands.wrong > 5 { .Failed { kind: .Blocked, why: "the line does not reach the water" } } else { .More { why: "casting again" } } }
+    let mine: Option<Entity> = .None
+    for f in floats { if mine is .None && !bot.kit.hands.lost.contains(f.id) { mine = .Some(f) } }
+    let .Some(f) = mine else { bot.kit.hands.until = 0; bot.kit.hands.wrong += 1; return if bot.kit.hands.wrong > 5 { .Failed { kind: .Blocked, why: "the line does not reach the water" } } else { .More { why: "casting again" } } }
     let .Some(e) = Body.entity_get(ai.EntityId { bits: f.id }) else { return .More { why: "waiting for a bite" } }
     if e.vel.y > BITE { return .More { why: "waiting for a bite" } }
     bot.tick.tap(marrow.ACTION_USE)

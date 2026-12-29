@@ -36,7 +36,7 @@ VERBS = {
     "ride": ("Sits on the nearest horse, boat or minecart. `who` names the kind, such as oak_boat.", ["who"], ["radius"]),
     "steer": ("Steers the boat or horse he sits on to a place, in a straight line.", ["at"], []),
     "dismount": ("Gets off.", [], []),
-    "drop": ("Throws this many of an item away.", ["item", "count"], []),
+    "drop": ("Throws this many of an item away. 0 means all of it.", ["item", "count"], []),
     "wear": ("Puts on armour, or takes a shield into the other hand.", ["item"], []),
     "sleep": ("Sleeps until morning, in the nearest bed without a place.", [], ["at"]),
     "fish": ("Catches this many things with the fishing rod in the bag.", [], ["count"]),

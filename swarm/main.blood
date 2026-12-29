@@ -6,6 +6,7 @@ priv const READS: u64 = 65536
 priv const JOINS: u64 = 25000000
 priv const TRIES: u64 = 4
 priv const DOORWAY: u64 = 64
+priv const ANSWERS: u64 = 40
 
 priv struct Options {
     host: str = "localhost"
@@ -106,7 +107,7 @@ priv fn options(args: Vec<str>) -> Option<Options> {
         } else { return .None }
         i += 1
     }
-    if o.count == 0 || o.count > 1024 || o.name.is_empty() || "${o.name}${o.count}".len() > 16 { return .None }
+    if o.count == 0 || o.count > 1024 || o.name.is_empty() || (if o.single { o.name.clone() } else { "${o.name}${o.count}" }).len() > 16 { return .None }
     if o.crew && wish.area is .Some(a) {
         if a.low.y < -64 || a.high.y > 319 || a.high.x - a.low.x >= 1024 || a.high.z - a.low.z >= 1024 { return .None }
     }
@@ -164,6 +165,11 @@ priv fn tick(mut b: Bot, now: u64, w: World, mut brain: sinew.Bot, o: Options, m
         if !o.crew || o.wait { std.sys.Stdio.eprintln("loaded ${b.name} ${b.x} ${b.y} ${b.z} ${b.view.keys.len()}") }
     }
     b.tick += 1
+    if b.menu.strange > 0 && b.menu.strange != b.strange {
+        b.strange = b.menu.strange
+        if !o.crew { std.sys.Stdio.eprintln("An item has the property ${b.strange - 1}, which I cannot read. The slots behind it count as full.") }
+    }
+    if b.menu.waits > 0 && b.tick - b.menu.asked < ANSWERS { return empty(mut b.out, 13)? }
     if b.loaded && b.active {
         if o.crew && b.v.flags & marrow.PLAYER_FLAG_DEAD != 0 {
             if !b.respawn { interact(mut b, w.facts, Controls { respawn: true }, .None)?; b.respawn = true }
@@ -172,7 +178,7 @@ priv fn tick(mut b: Bot, now: u64, w: World, mut brain: sinew.Bot, o: Options, m
             drive(w, mut b, mut brain, mut time, if o.crew { "order" } else if job is .Own { TITLE } else { o.script }, job)?
             talk(mut b)?
             let state = brain.standing()
-            if state.mode == "off" {
+            if state.mode == "off" && b.lines.is_empty() {
                 if !o.crew || o.wait { std.sys.Stdio.eprintln("result ${b.name} ${state.name}: ${state.doing} ticks ${b.tick - b.hand.start} at ${b.x} ${b.y} ${b.z} corrections ${b.corrections - b.hand.setup} ${b.report}") }
                 b.finished = true
             } else if (!o.crew || o.wait) && b.tick % 100 == 0 { std.sys.Stdio.eprintln("${b.name} ${state.doing} ${b.x} ${b.y} ${b.z}") }
@@ -270,8 +276,7 @@ priv fn service_client(fd: std.os.Fd, mut c: Client, mut d: Decoder, mut w: Worl
         let late = from - c.bot.due
         c.bot.due += (late / c.bot.interval + 1) * c.bot.interval
         let working = !c.bot.finished
-        if c.bot.finished && !o.crew && !o.wait && c.bot.out.data.is_empty() && c.bot.lines.is_empty() { fail Bad { why: "script ended" } }
-        if c.bot.finished && !c.bot.lines.is_empty() { c.bot.tick += 1; talk(mut c.bot)? }
+        if c.bot.finished && !o.crew && !o.wait && c.bot.out.data.is_empty() { fail Bad { why: "script ended" } }
         if c.bot.finished || stalled(c.bot, now) { empty(mut c.bot.out, 13)? } else {
             c.brain.exchange(mut w.terrain)
             defer c.brain.exchange(mut w.terrain)

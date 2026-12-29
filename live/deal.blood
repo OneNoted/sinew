@@ -8,9 +8,10 @@ pub fn market(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
 }
 
 pub fn wizard(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.enchant("iron_axe", least: 31) catch { sinew.Stop.Trouble { why, .. } => bot.say(why)?, _ => ? }
     bot.enchant("diamond_sword")?
     bot.enchant("book", most: 1)?
-    bot.enchant("iron_axe", least: 30) catch { sinew.Stop.Trouble { why, .. } => bot.say(why)?, _ => ? }
+    bot.enchant("iron_axe") catch { sinew.Stop.Trouble { why, .. } => bot.say(why)?, _ => ? }
 }
 
 pub fn sailor(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
@@ -43,6 +44,7 @@ pub fn household(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
     bot.interact(sheep, "shears")?
     bot.sleep()?
     bot.say("good morning")?
+    bot.interact(bot.nearest("cow")?, "bucket")?
 }
 
 pub fn angler(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
@@ -50,6 +52,7 @@ pub fn angler(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
 }
 
 pub fn traveller(mut bot: sinew.Bot) needs { sinew.Body } fails { sinew.Stop } {
+    bot.wait(160)?
     bot.collect("netherrack", 4)?
     bot.goto(sinew.at(9, 101, 9))?
     bot.place("netherrack", sinew.at(9, 101, 11))?

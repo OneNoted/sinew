@@ -75,8 +75,9 @@ priv fn steer(mut bot: Bot, to: Pos, within: u32) -> Step<bool> needs { Body } {
     let yaw = (std.f64.atan2(-(goal.x - e.pos.x), goal.z - e.pos.z) * 180.0 / std.f64.PI).to_f32()
     let off = turn_between(e.yaw, yaw)
     bot.tick.look(marrow.Vec3d { x: goal.x, y: bot.tick.now.feet.y + EYE, z: goal.z })
-    let reach = 1.5 + std.f64.hypot(e.vel.x, e.vel.z) * 8.0
+    let reach = std.num.min(1.5 + std.f64.hypot(e.vel.x, e.vel.z) * 8.0, left)
     let ahead = pos_of(marrow.Vec3d { x: e.pos.x + (goal.x - e.pos.x) / left * reach, y: e.pos.y, z: e.pos.z + (goal.z - e.pos.z) / left * reach })
+    if bot.kit.ground.room(if boat { ahead } else { ahead.up() }) is .Floor | .Wall { return .Failed { kind: .Blocked, why: "${block_name(bot, if boat { ahead } else { ahead.up() })} is in the way at ${ahead.text()}" } }
     if precipice(mut bot, ahead) is .Some(why) { return .Failed { kind: .Danger, why: "$why at ${ahead.text()}" } }
     if boat {
         if off > 4.0 { bot.tick.press(marrow.ACTION_RIGHT) }

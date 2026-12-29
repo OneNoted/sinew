@@ -362,6 +362,13 @@ fn Stage.menu(mut g: Stage) {
                 for r in st.recipes.entries { if r.info.id == a.recipe_id { lay_out(mut all, first, r) } }
                 continue
             }
+            if a.kind == marrow.MENU_CLICK_SWAP && first == 9 && (a.button == 40 || a.slot >= 5 && a.slot < 9) {
+                let (worn, from) = if a.button == 40 { (40u64, a.slot.to_u64()) } else { ((44 - a.slot).to_u64(), first + 27 + a.button.to_u64()) }
+                let was = st.players[0].inv[worn]
+                st.players[0].inv[worn] = all[from]
+                all[from] = was
+                continue
+            }
             click_slot(mut all, mut hand, a.slot.to_u64(), a.kind, a.button.to_u64(), first, craft)
         }
         st.menu_actions.clear()

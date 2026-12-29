@@ -22,10 +22,11 @@ def build(script):
     name = script.rpartition(".")[2]
     shutil.copytree(common.ROOT / "swarm", folder / "swarm", ignore=shutil.ignore_patterns("*tests.blood"))
     hooks = (folder / name / "hooks.blood").read_text()
-    starts, rules = re.search(r"try (\w+)\(mut bot\)", hooks), re.search(r"rules: (sinew\.Rules \{[^}]*\})", hooks)
+    starts = re.search(r"sinew\.play\((.*?)\)\s*\{\s*bot\s*=>\s*try (\w+)\(mut bot\)", hooks, re.S)
     if not starts:
         common.stop(f"{script} has no line in hooks.blood that starts a script")
-    common.change(folder / "swarm/own.blood", 'bot.log("tools/light puts a script here")?', f"{name}.{starts[1]}(mut bot)?")
+    common.change(folder / "swarm/own.blood", 'bot.log("tools/light puts a script here")?', f"{name}.{starts[2]}(mut bot)?")
+    rules = re.search(r"rules: (sinew\.Rules \{[^}]*\})", starts[1])
     if rules:
         common.change(folder / "swarm/own.blood", "-> sinew.Rules { sinew.Rules {} }", f"-> sinew.Rules {{ {rules[1]} }}")
     common.change(folder / "swarm/own.blood", 'TITLE: str = "own"', f'TITLE: str = "{common.title(name)}"')

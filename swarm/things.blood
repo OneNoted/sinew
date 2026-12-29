@@ -149,7 +149,7 @@ priv fn metadata(mut e: Thing, f: Facts, spells: [u64], mut r: std.bytes.Reader)
             7 => {
                 let item = stack(mut r, spells)?
                 if i == 8 { e.main = item.handle(f) }
-                if item.odd { return }
+                if item.odd > 0 { return }
             }
             _ => return
         }
@@ -254,7 +254,7 @@ priv fn alter_entity(mut e: Thing, f: Facts, spells: [u64], id: u64, mut r: std.
                 let s = stack(mut r, spells)?
                 if hand & 127 == 0 { e.main = s.handle(f) }
                 if hand & 127 == 1 { e.off = s.handle(f) }
-                if hand < 128 || s.odd { break }
+                if hand < 128 || s.odd > 0 { break }
             }
         }
         129 => {

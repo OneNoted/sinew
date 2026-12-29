@@ -39,7 +39,7 @@ def die(g, instant):
     g.check("he comes back", g.wait_for("back in the world", 10), g.lines())
 
 
-@case("live.errand", single=False, alone=True)
+@case("live.errand", single=False, alone=True, light=True)
 def alone_death(g):
     """Respawns, collects the diamonds and starts over."""
     die(g, False)
@@ -49,7 +49,7 @@ def alone_death(g):
     g.check("he started over", g.lines().count("first line") == 2, g.lines())
 
 
-@case("live.errand", single=False, alone=True)
+@case("live.errand", single=False, alone=True, light=True)
 def alone_twice(g):
     """Dies on the way back and leaves the diamonds behind."""
     die(g, True)

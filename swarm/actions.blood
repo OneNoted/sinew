@@ -126,7 +126,7 @@ priv fn dig(mut b: Bot, f: Facts, hit: Option<Hit>, attack: bool) fails { Bad } 
     empty(mut b.out, 46)?
 }
 
-priv fn use_item(mut b: Bot, hit: Option<Hit>, held: bool) fails { Bad } {
+priv fn use_item(mut b: Bot, hit: Option<Hit>, held: bool, other: bool = false) fails { Bad } {
     b.hand.seq += 1
     if !held && hit is .Some(h) {
         b.out.packet.push_bytes([66, 0])
@@ -136,13 +136,19 @@ priv fn use_item(mut b: Bot, hit: Option<Hit>, held: bool) fails { Bad } {
         b.out.packet.push_bytes([0, 0])
         put(mut b.out.packet, b.hand.seq)
     } else {
-        b.out.packet.push_bytes([67, 0])
+        b.out.packet.push_bytes([67, if other { 1 } else { 0 }])
         put(mut b.out.packet, b.hand.seq)
         b.out.packet.push_u32_be(b.yaw.to_bits())
         b.out.packet.push_u32_be(b.pitch.to_bits())
     }
     send(mut b.out)?
     if !held { empty(mut b.out, 46)? }
+}
+
+priv fn shielded(b: Bot, f: Facts) -> bool {
+    let (main, other) = (b.menu.item(b.slot.to_u64()), b.menu.item(40))
+    let eats = main.count > 0 && main.id < f.items.len() && f.items[main.id].food > 0
+    !eats && other.count > 0 && other.id < f.items.len() && f.items[other.id].key == prim.id_hash_full("minecraft:shield")
 }
 
 priv fn pours(b: Bot, f: Facts, hit: Hit) -> bool {
@@ -156,9 +162,15 @@ priv fn pours(b: Bot, f: Facts, hit: Hit) -> bool {
 }
 
 priv fn click(mut b: Bot, op: (i32, i32, u32)) fails { Bad } {
+    let revision = if b.menu.id == 0 { b.menu.bag_revision } else { b.menu.revision }
+    if !b.member {
+        revision = (revision + 16384) & 32767
+        b.menu.waits += 1
+        b.menu.asked = b.tick
+    }
     b.out.packet.push_byte(18)
     put(mut b.out.packet, b.menu.id)
-    put(mut b.out.packet, if b.menu.id == 0 { b.menu.bag_revision } else { b.menu.revision })
+    put(mut b.out.packet, revision)
     b.out.packet.push_u16_be(op.0.to_u16())
     b.out.packet.push_byte(op.1.to_u8())
     put(mut b.out.packet, op.2.to_u64())
@@ -218,7 +230,7 @@ priv fn interact(mut b: Bot, f: Facts, c: Controls, hit: Option<Hit>) fails { Ba
     let held = pressed(c.keys, marrow.ACTION_USE)
     if !held && b.hand.used > 0 { action(mut b, 6, .None)?; b.hand.used = 0 }
     if pressed(c.clicks, marrow.ACTION_USE) || held && (b.hand.used == 0 || b.tick - b.hand.used >= 33) {
-        use_item(mut b, hit, held)?
+        use_item(mut b, hit, held, held && shielded(b, f))?
         if !held && hit is .Some(h) && pours(b, f, h) { use_item(mut b, .None, held)? }
         if held { b.hand.used = b.tick }
     }

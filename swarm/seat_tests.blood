@@ -41,7 +41,9 @@ test "who sits where comes from the server" {
     b.active = true
     b.own = 7
     packet(mut w, mut b, [110, 40, 2, 9, 7], 0)?
-    assert b.v.vehicle.bits == 40
+    assert b.v.vehicle.bits == 40 && !b.seat.steers
+    packet(mut w, mut b, [110, 40, 1, 7], 0)?
+    assert b.seat.steers
     packet(mut w, mut b, [110, 41, 0], 0)?
     assert b.v.vehicle.bits == 40
     packet(mut w, mut b, [110, 40, 1, 9], 0)?
@@ -83,4 +85,44 @@ test "an offer tells what it costs now, what it gives and whether it is sold out
     assert first.cost_a.amount == 12 && first.base_cost_a_count == 10 && first.cost_b.amount == 2 && first.cost_b.key.bits == f.items[3].key
     assert first.result.amount == 6 && first.result.key.bits == f.items[2].key && !first.out_of_stock && first.max_uses == 12
     assert second.out_of_stock && second.result.key.bits == f.items[1].key && second.cost_b.amount == 0
+}
+
+test "a single player waits until the server has answered each click" {
+    let (w, b) = (World {}, test_bot(0))
+    b.active = true
+    b.menu.bag = Vec.filled(46, Stack {})
+    b.menu.bag_revision = 5
+    click(mut b, (36, 0, marrow.MENU_CLICK_THROW))?
+    let told: [u8; 9] = [18, 0, 133, 128, 1, 0, 36, 0, 4]
+    assert b.menu.waits == 1 && b.out.data.view_of()[1..10] == told[..]
+    let all = std.bytes.Bytes.new()
+    all.push_bytes([19, 0, 6, 46])
+    for _ in 0..47 { all.push_byte(0) }
+    packet(mut w, mut b, all.view_of(), 0)?
+    assert b.menu.waits == 0 && b.menu.bag_revision == 6
+    b.member = true
+    click(mut b, (36, 0, marrow.MENU_CLICK_THROW))?
+    assert b.menu.waits == 0
+}
+
+test "a player who dies or changes the dimension does not press his key again" {
+    let b = test_bot(0)
+    b.hand = Hand { start: 40, setup: 2, seq: 9, keys: 5, eye: 1.0 }
+    let h = kept_hand(b)
+    assert h.start == 40 && h.setup == 2 && h.seq == 9 && h.acked == 9 && h.keys == 0
+    b.member = true
+    assert kept_hand(b).start == 0
+}
+
+test "the shield is in the other hand, and food in the first one goes before it" {
+    let f = Facts {}
+    for (name, food) in [("air", 0u32), ("shield", 0), ("bread", 5), ("iron_sword", 0)] { f.items.push(Item { name: name.clone(), key: prim.id_hash_full("minecraft:$name"), stack: 64, durability: 0, food }) }
+    let b = test_bot(0)
+    b.menu.bag = Vec.filled(46, Stack {})
+    b.menu.bag[36] = Stack { id: 3, count: 1 }
+    assert !shielded(b, f)
+    b.menu.bag[45] = Stack { id: 1, count: 1 }
+    assert shielded(b, f)
+    b.menu.bag[36] = Stack { id: 2, count: 1 }
+    assert !shielded(b, f)
 }

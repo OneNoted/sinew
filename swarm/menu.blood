@@ -12,11 +12,14 @@ struct Stack {
     enchanted: u32 = 0
     spells: [(u64, u32); 16] = empty_spells()
     flags: u32 = 0
-    odd: bool = false
+    odd: u32 = 0
 }
 
+priv const STRANGE: u64 = std.u64.MAX
+
 fn Stack.handle(s: Stack, f: Facts) -> marrow.StackHandle {
-    if s.count == 0 || s.id >= f.items.len() { return marrow.stack_handle_empty() }
+    if s.count == 0 { return marrow.stack_handle_empty() }
+    if s.id >= f.items.len() { return marrow.StackHandle { key: resource.ResourceKey { bits: 1 }, amount: s.count.to_i64(), aux_val: 0 } }
     marrow.StackHandle { key: resource.ResourceKey { bits: f.items[s.id].key }, amount: s.count.to_i64(), aux_val: s.damage.to_u64() }
 }
 
@@ -100,7 +103,7 @@ priv fn pass_profile(mut r: std.bytes.Reader) fails { Bad } {
     if byte(mut r)? != 0 { skip(mut r, 1)? }
 }
 
-priv fn pass_items(mut r: std.bytes.Reader, spells: [u64], number_of: u64, gaps: bool, deep: u64) -> bool fails { Bad } {
+priv fn pass_items(mut r: std.bytes.Reader, spells: [u64], number_of: u64, gaps: bool, deep: u64) -> u32 fails { Bad } {
     if deep > 16 { fail Bad { why: "items inside items without an end" } }
     for _ in 0..number_of {
         if gaps && byte(mut r)? == 0 { continue }
@@ -108,22 +111,22 @@ priv fn pass_items(mut r: std.bytes.Reader, spells: [u64], number_of: u64, gaps:
         let _ = bounded(mut r, 99)?
         let inner = Stack {}
         patch(mut r, spells, mut inner, deep + 1)?
-        if inner.odd { return true }
+        if inner.odd > 0 { return inner.odd }
     }
-    false
+    0
 }
 
 priv fn patch(mut r: std.bytes.Reader, spells: [u64], mut s: Stack, deep: u64 = 0) fails { Bad } {
     let n = bounded(mut r, 128)?
     let removed = bounded(mut r, 128)?
     parts(mut r, spells, mut s, n, deep)?
-    if s.odd { return }
+    if s.odd > 0 { return }
     for _ in 0..removed { let _ = number(mut r)? }
 }
 
 priv fn parts(mut r: std.bytes.Reader, spells: [u64], mut s: Stack, n: u64, deep: u64) fails { Bad } {
     for _ in 0..n {
-        if s.odd { return }
+        if s.odd > 0 { return }
         let component = number(mut r)?
         match component {
             1 => s.limit = bounded(mut r, 99)?.to_u32()
@@ -188,7 +191,7 @@ priv fn parts(mut r: std.bytes.Reader, spells: [u64], mut s: Stack, n: u64, deep
             78 => { let size = bounded(mut r, 256)?; s.odd = pass_items(mut r, spells, size, true, deep)? }
             79 => { let size = bounded(mut r, 256)?; for _ in 0..size { let _ = text(mut r, 32767)?; let _ = text(mut r, 32767)? } }
             80 => { let bees = bounded(mut r, 256)?; for _ in 0..bees { let _ = number(mut r)?; pass_tag(mut r)?; let _ = number(mut r)?; let _ = number(mut r)? } }
-            _ => s.odd = true
+            _ => s.odd = component.to_u32() + 1
         }
     }
 }
@@ -213,6 +216,9 @@ struct Menu {
     data: Vec<i32> = []
     offers: Vec<marrow.MenuOffer> = []
     chosen: u64 = 0
+    waits: u64 = 0
+    asked: u64 = 0
+    strange: u32 = 0
 }
 
 fn Menu.hide(mut m: Menu) {
@@ -222,6 +228,7 @@ fn Menu.hide(mut m: Menu) {
     m.slots.clear()
     m.data.clear()
     m.offers.clear()
+    m.waits = 0
     m.held = Stack {}
 }
 
@@ -287,7 +294,7 @@ priv fn offers(mut m: Menu, f: Facts, spells: [u64], mut r: std.bytes.Reader) fa
         let o = marrow.menu_offer_empty()
         o.cost_a = wanted(mut r, spells, f)?
         let result = stack(mut r, spells)?
-        if result.odd { return }
+        if result.odd > 0 { m.strange = result.odd; return }
         o.result = result.handle(f)
         if byte(mut r)? != 0 { o.cost_b = wanted(mut r, spells, f)? }
         o.out_of_stock = byte(mut r)? != 0
@@ -336,13 +343,17 @@ priv fn menu(mut m: Menu, spells: [u64], id: u64, mut r: std.bytes.Reader) fails
         if i >= 0 { m.set(which, i.to_u64(), stack(mut r, spells)?) }
         return
     }
+    if which == m.id { m.waits = m.waits.saturating_sub(1) }
     let n = bounded(mut r, 256)?
     if which == 0 && n != 46 || which != 0 && n < 36 { fail Bad { why: "invalid slot count" } }
     if which != 0 { m.slots = Vec.filled(n, Stack {}) }
     for i in 0..n {
         let s = stack(mut r, spells)?
         m.set(which, i, s)
-        if s.odd { return }
+        if s.odd == 0 { continue }
+        m.strange = s.odd
+        for behind in i + 1..n { m.set(which, behind, Stack { id: STRANGE, count: 1 }) }
+        return
     }
     let held = stack(mut r, spells)?
     if which == m.id { m.held = held }
