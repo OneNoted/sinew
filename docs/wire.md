@@ -8,7 +8,7 @@ The swarm speaks the protocol of Minecraft 26.4.1 itself. One program on one thr
 
 Every tick a player reads what arrived, thinks, and sends. Packets that no player needs are passed over by their number, without unpacking them. A chunk that six others already watch is not unpacked again.
 
-`tools/facts` reads the block states, collision boxes, items and creatures from the game itself. The properties of an item have no length on the wire, so one it does not know hides the items behind it until the server sends them again. The effects of potions apart from haste are not in there.
+`tools/facts` reads the block states, collision boxes, items and creatures from the game itself. The properties of an item have no length on the wire, so one it does not know hides the items behind it. Those slots then count as full, and the log names the number of the property. The effects of potions apart from haste are not in there.
 
 ## An account
 
@@ -17,6 +17,8 @@ A server that checks accounts sends a key. Both sides make a shared secret, and 
 The server refuses the first message when it arrives together with the key, and then every later one, because each signature counts on the one before. So a bot shows his key and speaks a second later.
 
 In a boat it is the player who moves the boat and not the server. The swarm therefore works out the water, the push of the oars and the walls itself. A horse would need its own legs.
+
+A single player waits for the answer to each click in a menu before he thinks on. Otherwise a slow line would make him throw or buy twice. He sends an old revision with the click, because the server then always answers with the whole menu.
 
 ## One land for everybody
 
