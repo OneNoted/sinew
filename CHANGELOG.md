@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.0.6
 
 - `tools/light` runs any script without the game. With `--account` it plays on servers that check accounts, with 20 MB for a player. It signs its chat, fights back, rows boats and plays in every dimension.
 - `trade` buys from villagers and sells to them, also one book with a certain enchantment. `enchant` takes the best offer of a table he can pay.
@@ -8,6 +8,9 @@
 - `wear`, `drop`, `sleep`, `fish` and `interact` with an animal.
 - An agent can give all of these orders too.
 - A script can ask `now.riding` and `now.sleeping`.
+- `tools/live --light` plays the live cases without the game, for those that can.
+- Tests of your own scripts can have villagers and things to sit on, with `stage.villager` and `stage.vehicle`.
+- Built and tried with Marrow 0.3.22.
 
 ## 0.0.5
 
