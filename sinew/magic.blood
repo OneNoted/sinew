@@ -24,10 +24,10 @@ pub fn Bot.enchant(mut bot: Bot, item: str, o: Magic = Magic {}) needs { Body } 
         let table = if o.at is .Some(p) { p } else { bot.find(MAGIC)?.at }
         bot.open(table)?
         let _ = bot.attend<bool>("enchant $item", 600) { bot => charm(mut bot, item, o) } catch {
-            Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
+            Stop.Trouble { kind, why } => { bot.take_rest()?; fail .Trouble { kind, why } },
             _ => ?,
         }
-        bot.close_screen()?
+        bot.take_rest()?
         true
     }?
 }
@@ -41,17 +41,14 @@ priv fn plain_one(items: Items) -> Option<u32> needs { Body } {
 }
 
 priv fn charm(mut bot: Bot, item: str, o: Magic) -> Step<bool> needs { Body } {
-    if bot.fresh { bot.kit.hands.start(); bot.tick.count = 0; bot.tick.phase = 0 }
+    if bot.fresh { bot.kit.hands.start(); bot.tick.count = 0 }
     let slots: [marrow.StackHandle; 38] = [marrow.stack_handle_empty(); 38]
     let .Some(m) = Body.menu_info() else { return .Failed { kind: .Blocked, why: "the table closed" } }
     if m.slot_count != 38 || Body.menu_slots(mut slots) != 38 { return .More { why: "looking at the table" } }
     if bot.tick.count > 0 { bot.tick.count -= 1; return .More { why: "enchanting $item" } }
     bot.tick.count = 4
     let (lapis, items) = (hash_of("lapis_lazuli"), bot.items(item))
-    if bot.tick.phase == 2 || slots[0].amount > 0 && changed(slots[0], items) {
-        bot.tick.phase = 2
-        return if comes_back(m.container_id, slots, 2) { .Done { value: true } } else { .More { why: "taking $item back" } }
-    }
+    if slots[0].amount > 0 && changed(slots[0], items) { return .Done { value: true } }
     if slots[0].amount <= 0 || slots[1].amount <= 0 {
         bot.kit.hands.busy += 1
         if bot.kit.hands.busy > 12 { return .Failed { kind: .Refused, why: "the table does not take $item" } }

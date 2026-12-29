@@ -64,10 +64,10 @@ pub fn Bot.trade(mut bot: Bot, item: str, count: u32 = 1, o: Deal = Deal {}) nee
                 _ => ?,
             }
             let why = bot.attend<str>("buy $item", 1200) { bot => buy(mut bot, item, count, o.spell) } catch {
-                Stop.Trouble { kind, why } => { bot.close_screen()?; fail .Trouble { kind, why } },
+                Stop.Trouble { kind, why } => { bot.take_rest()?; fail .Trouble { kind, why } },
                 _ => ?,
             }
-            bot.close_screen()?
+            bot.take_rest()?
             if why == DONE { return true }
             if why != NOTHING { reason = why }
         }
@@ -111,7 +111,7 @@ priv fn buy(mut bot: Bot, item: str, count: u32, spell: str) -> Step<str> needs 
     let have = items.charmed(spell) + (if items.has(held.key.bits) { mine } else { 0 })
     if bot.tick.count > 0 { bot.tick.count -= 1; return .More { why: "trading for $item" } }
     bot.tick.count = 4
-    if mine == 0 && have >= count { return if comes_back(m.container_id, slots, 2) { .Done { value: DONE } } else { .More { why: "taking the rest back" } } }
+    if mine == 0 && have >= count { return .Done { value: DONE } }
     let full = "the bag is full, no room for $item"
     let ready = slots[2].amount > 0 && items.has(slots[2].key.bits) && (spell == "" || carries_spell(2, spell))
     let most = if Body.menu_item_details(2) is .Some(d) { d.max_stack.to_i64() } else { 64 }
@@ -136,7 +136,7 @@ priv fn buy(mut bot: Bot, item: str, count: u32, spell: str) -> Step<str> needs 
         bot.kit.hands.busy = 0
     }
     let (best, why) = choose_offer(bot, items, item)
-    let .Some(i) = best else { return if comes_back(m.container_id, slots, 2) { .Done { value: why } } else { .More { why: "taking the rest back" } } }
+    let .Some(i) = best else { return .Done { value: why } }
     bot.kit.hands.item = i + 1
     let _ = Body.menu_select_trade(m.container_id, i.to_u32())
     .More { why: "asking for $item" }
@@ -176,9 +176,15 @@ priv fn in_menu(item: u64) -> u32 needs { Body } {
     sum
 }
 
-fn comes_back(menu: i32, slots: [marrow.StackHandle], first: u64) -> bool needs { Body } {
-    for i in 0..first { if slots[i].amount > 0 { let _ = Body.menu_click(menu, i.to_i32(), 0, marrow.MENU_CLICK_QUICK_MOVE); return false } }
-    true
+fn Bot.take_rest(mut bot: Bot) needs { Body } fails { Stop } {
+    let _ = bot.drive<bool>("take the rest back", 80) { bot =>
+        let slots: [marrow.StackHandle; 2] = [marrow.stack_handle_empty(); 2]
+        let .Some(m) = Body.menu_info() else { return .Done { value: true } }
+        if Body.menu_slots(mut slots) < 2 || slots[0].amount <= 0 && slots[1].amount <= 0 || bot.tick.ticks > 60 { return .Done { value: true } }
+        if bot.tick.ticks % 4 == 1 { let _ = Body.menu_click(m.container_id, if slots[0].amount > 0 { 0 } else { 1 }, 0, marrow.MENU_CLICK_QUICK_MOVE) }
+        .More { why: "taking the rest back" }
+    }?
+    bot.close_screen()?
 }
 
 fn spare_room(slots: [marrow.StackHandle], bag: u64, lent: u64, item: marrow.StackHandle, held: u32) -> bool needs { Body } {
