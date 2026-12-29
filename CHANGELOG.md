@@ -8,6 +8,7 @@
 - `wear`, `drop`, `sleep`, `fish` and `interact` with an animal.
 - An agent can give all of these orders too.
 - A script can ask `now.riding` and `now.sleeping`.
+- The loading screen on the way to another dimension no longer pauses a script.
 - `tools/live --light` plays the live cases without the game, for those that can.
 - Tests of your own scripts can have villagers and things to sit on, with `stage.villager` and `stage.vehicle`.
 - Built and tried with Marrow 0.3.22.

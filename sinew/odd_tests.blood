@@ -201,6 +201,11 @@ test "the key belongs to the bag while it is open, and whoever opens a screen ha
         stage.tap('T')
         stage.run(20) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
         assert !stage.hands_off()
+        stage.sim.with_mutex { st => st.gui_screen_open = true; st.dim = -1 }
+        stage.run(3) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
+        stage.sim.with_mutex { st => st.gui_screen_open = false; st.dim = 0 }
+        stage.run(3) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
+        assert last(stage) != "test paused: you have control"
         stage.sim.with_mutex { st => st.gui_screen_open = true }
         stage.run(3) { => play("test", key: 'T') { bot => try wanders(mut bot) } }
         stage.sim.with_mutex { st => st.gui_screen_open = false }

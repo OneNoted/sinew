@@ -190,7 +190,7 @@ priv fn Bot.speak(mut bot: Bot) needs { Body } {
 
 priv fn Bot.ready(mut bot: Bot, name: str, o: Play) -> bool needs { Body } {
     let mine = bot.run.name == name && bot.run.mode != .Off
-    let opened = mine && bot.opened()
+    let opened = mine && bot.opened() && Body.player_dim(ME) == bot.kit.dim
     if Body.key_just_pressed(o.key) && bot.listens(name, o.key, mine) {
         let shift = Body.mods_mask() & marrow.MOD_SHIFT != 0
         if !shift && (!mine || bot.run.mode == .Asking) { bot.begin(name, o); return false }
