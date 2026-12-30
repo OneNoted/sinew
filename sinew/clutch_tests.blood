@@ -32,7 +32,7 @@ test "without water he says that there is no way down, and in the Nether as well
             marrow.WorldWrite.fill_box(dim, -24, 63, -24, 24, 63, 24, stage.state("stone"))
             marrow.WorldWrite.fill_box(dim, -24, 64, -24, 24, 72, 5, stage.state("stone"))
         }
-        stage.sim.with_mutex { st => st.dim = dim }
+        stage.enter(dim)
         let trip = travel(mut stage, at(0, 64, 16).goal())
         dbg("$bucket in $dim: ${trip.said}, fell ${trip.fell}")
         assert trip.said.starts_with("test: gave up, no way to")

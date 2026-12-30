@@ -199,7 +199,7 @@ test "alone he leaves the things in another dimension" {
         fell_dead(g)
         alone_tick(5)
         spawn_at(mut g, -12.5)
-        g.sim.with_mutex { st => st.dim = 1 }
+        g.enter(1)
         alone_run(mut g, 80)
         assert g.log().contains("my things are in another dimension, leaving them there")
         assert last(g) == "test: done"

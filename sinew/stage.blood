@@ -87,6 +87,13 @@ pub fn Stage.give(mut g: Stage, slot: u32, item: str, count: u32) {
     g.sim.with_mutex { st => st.players[0].inv[slot.to_u64()] = marrow.StackHandle { key, amount: count.to_i64(), aux_val: 0 } }
 }
 
+fn Stage.enter(g: Stage, dim: i32) {
+    g.sim.with_mutex { st =>
+        st.dim = dim
+        for one in mut st.players { one.dim = dim }
+    }
+}
+
 fn Stage.lay(mut g: Stage, item: str, at: Pos) { let _ = g.state(item); provide { marrow.SimHost(g.sim) } { g.drop(hash_of(item), marrow.Vec3d { y: at.y.to_f64() + 0.1, ..at.middle() }) } }
 
 /// Sets the food bar.

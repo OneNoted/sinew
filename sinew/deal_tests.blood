@@ -96,9 +96,9 @@ test "he does not lie down where beds explode, and stays out of the way of a wal
     defer g.close()
     g.put("red_bed", at(2, 64, 3))
     provide { marrow.SimHost(g.sim), Body.Live } {
-        g.sim.with_mutex { st => st.dim = -1 }
+        g.enter(-1)
         assert plays(mut g, 20) { bot => try bot.sleep() } == "test: gave up, I only sleep in the overworld, a bed explodes elsewhere"
-        g.sim.with_mutex { st => st.dim = 0 }
+        g.enter(0)
         g.build("stone", at(-3, 64, 6), at(3, 66, 6))
         let horse = g.vehicle("horse", at(0, 64, 4))
         assert plays(mut g, 200) { bot => try { bot.ride(horse)?; bot.steer(at(0, 64, 20))? } }.contains("stone is in the way at 0 64")
